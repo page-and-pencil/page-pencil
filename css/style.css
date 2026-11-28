@@ -4539,3 +4539,14 @@ html.pp-wordapp-off [data-wordapp]{display:none!important;}
 .wt-fu-acts .btn{min-height:32px;}
 .wt-done{font-size:var(--fs-md);color:var(--text);padding:6px 0;}
 .dash-wt{display:block;}
+
+/* ── 단어장 — 나온 곳·처음 나온 날·지난 앱 학습 기록 (2026-11-28) ── */
+.sp-vtbl .sp-vs{max-width:170px;}
+.sp-vtbl .sp-vd{white-space:nowrap;font-variant-numeric:tabular-nums;}
+.sp-past{margin-top:8px;}
+.sp-past .sp-sum .pl-muted{font-weight:400;margin-left:4px;}
+.sp-past-b{padding:8px 0 4px;}
+.sp-past-stats{margin-bottom:8px;}
+.sp-past-rows .pl-row-sub{white-space:normal;}
+.sp-past-aux,.sp-past-rows .pl-row-aux{flex-shrink:0;font-size:12px;color:var(--text-muted);font-variant-numeric:tabular-nums;}
+.sp-past-n{font-size:12px;color:var(--text-muted);margin-top:6px;line-height:1.5;}
