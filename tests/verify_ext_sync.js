@@ -606,6 +606,58 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
     await ctx.close();
     FN.needToken = false;
   }
+    // ═══ ④ 저장 없이 실제 자료에 돌려 본 뒤 고친 것 — active · 제목 견주기 · 휴지통 단어 ═══
+    console.log('\n[④ active 그대로 · 제목 느슨하게 · 휴지통 단어]');
+    {
+      const { ctx, page } = await mk({ role: 'teacher' });
+      const r = await page.evaluate(() => {
+        const T = '2026-11-20';
+        const a = { schedule: [
+          { date: '2026-10-01', book: '지어낸 교재 바', unit: 'U1', done: true, doneBy: 'class5', doneAt: '2026-10-01T11:00:00.000Z' },
+          { date: '2026-10-02', book: '지어낸 교재 바', unit: 'U2', done: true, doneBy: 'class5', doneAt: '2026-10-02T11:00:00.000Z' },
+          { date: '2026-11-01', book: '지어낸 교재 사', unit: 'U1', done: true, doneBy: 'class5', doneAt: '2026-11-01T11:00:00.000Z' },
+          { date: '2026-11-02', book: '지어낸 교재 사', unit: 'U2', done: true, doneBy: 'class5', doneAt: '2026-11-02T11:00:00.000Z' },
+        ] };
+        const tbs = [
+          { sid: 's', id: 'tb-ba', title: '지어낸 교재 바', via: 'class5', type: '교재', active: true, completed: true, completedDate: '2026-10-02', currentUnit: '' },          // 완료·active:true
+          { sid: 's', id: 'tb-sa', title: '지어낸 교재 사', via: 'class5', type: '교재', active: true, completed: false, startUnit: 'U1', currentUnit: 'U1' },             // 진행 중이던 교재
+        ];
+        const out = ppExtC5Books(tbs, a, 's', null, T);
+        const fresh = ppExtC5Books([], a, 's', null, T);
+        const n = ppExtMergeReadingn({ sid: 's', readings: [{ sid: 's', date: '2026-11-15', title: 'Abc Def' }], textbooks: [{ sid: 's', title: 'Abc Def', type: '원서', completed: true }],
+          library: [{ id: 'lb-x', title: 'ghi JKL' }], assigns: [], cards: [] },
+          [{ date: '2026-11-15', books: [{ title: 'Abc, Def!', completed: true }, { title: 'Ghi-jkl!', completed: true }] }], [], T);
+        return { out, fresh, rd: n.readings.map(x => x.title), tb: n.textbooks.map(x => x.title + '|' + x.bookId) };
+      });
+      ok('완료·active:true 인 교재를 다시 합쳐도 저장할 줄 0개', !r.out.some(t => t.title === '지어낸 교재 바'), JSON.stringify(r.out.map(t => t.title)));
+      const sa = r.out.find(t => t.title === '지어낸 교재 사');
+      ok("진행 중이던 교재가 모두 끝나면 completed:true · active 는 true 그대로 · currentUnit '' · startUnit 그대로", sa && sa.completed === true && sa.active === true && sa.currentUnit === '' && sa.startUnit === 'U1' && sa.completedDate === '2026-11-02', JSON.stringify(sa));
+      ok('새로 만드는 교재만 active:true (완료로 생기면 currentUnit \'\')', r.fresh.length === 2 && r.fresh.every(t => t.active === true && t.completed === true && t.currentUnit === ''), JSON.stringify(r.fresh));
+      ok("앱에 'Abc Def' 로 있는 책을 리딩앤이 'Abc, Def!' 로 주면 읽기 기록·완료 원서가 새로 생기지 않는다", !r.rd.includes('Abc, Def!') && !r.tb.some(x => x.startsWith('Abc')), JSON.stringify(r));
+      ok("원서 DB 도 느슨하게 — 'Ghi-jkl!' 는 'ghi JKL' 의 bookId 를 잇고, 저장하는 제목은 리딩앤 것 그대로", JSON.stringify(r.tb) === '["Ghi-jkl!|lb-x"]' && JSON.stringify(r.rd) === '["Ghi-jkl!"]', JSON.stringify(r));
+      await ctx.close();
+    }
+    {
+      // 휴지통 단어 — 맞추기는 되살리지 않고, 수업 기록 저장은 전처럼 되살린다
+      D.vocab_cards.push({ id: 'xs-vt', sid: 'xs-s1', word: 'floppy', meaning: '(지어낸 이름)', source: '리딩앤', srcType: 'readingn', _deleted: true, _deletedAt: '2026-11-20T00:00:00Z' });
+      FN.c5Empty = true; FN.rnDays = [];
+      FN.rnWords = [{ word: 'Floppy', registeredAt: Date.now() + 5000 }];
+      const { ctx, page } = await mk({ role: 'teacher' }, null, { fnRoute, settings: { extSyncAt: { at: new Date(Date.now() - 600e3).toISOString(), rnWordsSince: Date.now() - 60000 } } });
+      await wait(3500);
+      writes.n = 0; writes.by = {}; writes.bodies = [];
+      await page.evaluate(async () => { await extSyncRun({}); });
+      const card = D.vocab_cards.find(c => c.id === 'xs-vt');
+      ok('휴지통에 있는 단어를 맞추기가 다시 받아도 vocab_cards 쓰기 0건 · 휴지통 표시 그대로', !writes.by.vocab_cards && card._deleted === true && !D.vocab_cards.some(c => c.id !== 'xs-vt' && c.sid === 'xs-s1' && String(c.word).toLowerCase() === 'floppy' && !c._deleted), JSON.stringify(writes.by));
+      writes.n = 0; writes.by = {}; writes.bodies = [];
+      await page.evaluate(async () => {
+        const tb = _cache.globalTextbooks.find(b => b.id === 'xs-tb1'); tb.units['Unit 2'] = (tb.units['Unit 2'] || []).concat([{ word: 'floppy', ko: '(지어낸 이름)' }]);
+        await addUnitWordsToVocab('xs-s1', { v: { book: '보기 어휘 2', unit: 'Unit 2' } }, ppToday());
+      });
+      const back = D.vocab_cards.find(c => c.id === 'xs-vt');
+      ok('수업 기록 저장으로 같은 단어가 들어오면 전처럼 되살아난다', writes.by.vocab_cards >= 1 && back && !back._deleted, JSON.stringify({ w: writes.by, del: back && back._deleted }));
+      await ctx.close();
+      FN.c5Empty = false; FN.rnWords = null; FN.rnDays = null;
+    }
     // 함수가 아직 없으면 '연동 준비 중'
     {
       FN.status = 404;

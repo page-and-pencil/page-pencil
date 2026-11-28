@@ -29683,7 +29683,7 @@ async function extSyncRun(opts){
         const words=[];
         // source = 교재 이름 · srcUnit = 단원 · addedDate = 그 단원을 끝낸 날 (오늘이 아니다)
         fresh.forEach(x=>{const dd=_extDoneDay(x);_unitWordsOf(s.id,{book:x.book,unit:x.unit},x.date).forEach(w=>words.push({...w,source:x.book,date:dd}));});
-        if(words.length)await syncVocabCards(s.id,words,[],today,'클래스5','expose',{noExternal:true,via:'class5'});
+        if(words.length)await syncVocabCards(s.id,words,[],today,'클래스5','expose',{noExternal:true,via:'class5',skipTrashed:true});
         const ids=new Set(fresh.map(x=>x.hwIdx));
         a.schedule.forEach(x=>{if(ids.has(x.hwIdx))x.vocabAt=today;});
         m.changed=true;
@@ -29723,7 +29723,7 @@ async function extSyncRun(opts){
       // wordsSince 가 비어 있으면(첫 실행·전체 다시) 이미 카드가 있는 단어는 건드리지 않는다 — 없는 단어만 새로
       const words=(sentSince>0?m.expose.map(w=>({word:w})):[]).concat(m.add.map(w=>{const lm=ppLocalWordMeaning(w.word);
         return {word:w.word,ko:(lm&&lm.ko)||'',pos:(lm&&lm.pos)||'',srcType:'readingn',srcUnit:w.srcUnit,date:w.date};}));
-      if(words.length)await syncVocabCards(rn.id,words,[],today,'리딩앤','expose',{noExternal:true,via:'readingn'});
+      if(words.length)await syncVocabCards(rn.id,words,[],today,'리딩앤','expose',{noExternal:true,via:'readingn',skipTrashed:true});
       (d.words||[]).forEach(w=>{if(+w.registeredAt>rnSince)rnSince=+w.registeredAt;});
       res.rnBooks+=m.stats.books;res.newWords+=m.stats.newWords;
     }catch(e){res.codes.push(e.message);res.errors.push('리딩앤 '+(EXT_WHY[e.message]||e.message));}

@@ -1707,6 +1707,7 @@ async function refreshVocabExamples(sid){
 // mode: 'study'=시험·복습 결과(hits/misses 반영) / 'expose'=등록·노출만(학습 상태 불변, seen만 +1)
 // opts.noExternal — 뜻을 사전·번역·AI 에 묻지 않는다 (클래스5·리딩앤 맞추기). 못 찾으면 뜻을 비워 둔다.
 // opts.via        — 새 카드에 어디서 왔는지 적는다 ('class5' 등, 단어장 출처 거르기에 쓴다)
+// opts.skipTrashed — 휴지통에 있는 단어는 되살리지도 새로 만들지도 않는다 (클래스5·리딩앤 맞추기 — 선생님이 지운 단어다)
 async function syncVocabCards(sid,allWords,wrongWords,date,source='',mode='study',opts){
   const _noExt=!!(opts&&opts.noExternal);
   const stu=(_cache.students||[]).find(s=>s.id===sid);
@@ -1725,7 +1726,12 @@ async function syncVocabCards(sid,allWords,wrongWords,date,source='',mode='study
     const meta=typeof entry==='string'?{}:entry;
     // 대소문자·따옴표 모양을 무시하고 찾는다 — 'Sunday' 와 'sunday' 는 같은 카드다
     const wk=_wkey(wordText);
-    const found=existing.find(c=>_wkey(c.word)===wk);
+    let found=existing.find(c=>_wkey(c.word)===wk);
+    if(found&&found._deleted&&opts&&opts.skipTrashed){
+      const live=existing.find(c=>!c._deleted&&_wkey(c.word)===wk);   // 살아 있는 같은 단어 카드가 있으면 그것을 쓴다
+      if(!live)continue;
+      found=live;
+    }
     const isWrong=wrongSet.has(wk);
     if(found){
       const updated=mode==='expose'

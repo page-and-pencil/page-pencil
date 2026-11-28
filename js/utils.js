@@ -4405,6 +4405,9 @@ function ppExtMergeClass5(assign,rows,gone,today,opts){
 //   · 완료 = 숙제 줄에 있는 그 교재의 줄을 모두 끝냄 (클래스5 는 단원을 건너뛰며 내므로 교재 DB 단원 수와 견주지 않는다)
 //     완료일 = 마지막으로 끝낸 줄의 날. 이미 완료로 적힌 교재는 줄이 다시 미완료가 되지 않는 한 그대로(완료일도)
 //   · 손으로 넣은 같은 이름의 교재(via 없음)는 건드리지 않는다
+//   · active 는 건드리지 않는다 — 지금 자료는 '완료한 책도 active:true' 이고 학생 교재 목록이 active!==false 로 고른다
+//     (새로 만드는 줄만 active:true). 완료한 교재의 currentUnit 은 ''. startUnit 은 새로 만들 때와 진행 중일 때만
+//   · 이미 완료로 적혀 있고 지금도 줄이 모두 끝나 있으면 저장 목록에 넣지 않는다 (쓰기 0)
 // 돌려주는 값: 저장할 줄 목록 (바뀐 것만)
 function ppExtC5Books(textbooks,assign,sid,unitsOf,today){
   const sch=(assign&&assign.schedule)||[];
@@ -4417,16 +4420,20 @@ function ppExtC5Books(textbooks,assign,sid,unitsOf,today){
     if(!done.length&&!lines.some(x=>String(x.date)<=today))return;     // 앞으로만 잡힌 교재 (오늘 시작한 교재는 '진행')
     const mine=(textbooks||[]).filter(t=>t&&!t._deleted&&t.sid===sid&&_extNorm(t.title)===k);
     if(mine.some(t=>t.via!=='class5'))return;
-    const cur=mine[0]?{...mine[0]}:{sid,title:b.title,type:'교재',via:'class5',active:true,completed:false,currentUnit:''};
+    const isNew=!mine[0];
+    const cur=isNew?{sid,title:b.title,type:'교재',via:'class5',active:true,completed:false,currentUnit:''}:{...mine[0]};
     const allDone=done.length===lines.length;
+    if(allDone&&!isNew&&cur.completed===true)return;                     // 이미 완료 · 지금도 모두 끝남 → 쓰기 0
     const doneSorted=done.slice().sort((x,y)=>_extDoneDay(x).localeCompare(_extDoneDay(y))||String(x.date).localeCompare(String(y.date)));
     const lastDay=doneSorted.length?_extDoneDay(doneSorted[doneSorted.length-1]):'';
-    const next={...cur,startUnit:String(lines[0].unit||''),currentUnit:done.length?String(done[done.length-1].unit||''):''};
+    const next={...cur};
     if(allDone){
-      next.completed=true;next.active=false;
-      if(!(cur.completed===true&&cur.completedDate))next.completedDate=lastDay||today;   // 이미 완료면 완료일을 바꾸지 않는다
+      next.completed=true;next.currentUnit='';next.completedDate=lastDay||today;
+      if(isNew)next.startUnit=String(lines[0].unit||'');
     }else{
-      next.completed=false;next.active=true;delete next.completedDate;
+      next.completed=false;delete next.completedDate;
+      next.startUnit=String(lines[0].unit||'');
+      next.currentUnit=done.length?String(done[done.length-1].unit||''):'';
     }
     const same=['startUnit','currentUnit','completed','completedDate','active'].every(f=>String(next[f]==null?'':next[f])===String(cur[f]==null?'':cur[f]));
     if(!mine[0]||!same)out.push(next);
@@ -4441,16 +4448,17 @@ function ppExtC5Books(textbooks,assign,sid,unitsOf,today){
 function ppExtMergeReadingn(state,days,words,today){
   const st=state||{};const sid=st.sid;
   const out={readings:[],textbooks:[],assigns:[],expose:[],add:[],stats:{books:0,newWords:0},other:[]};
-  const rKey=new Set((st.readings||[]).filter(r=>r&&!r._deleted&&r.sid===sid).map(r=>_extNorm(r.title)+'|'+r.date));
-  const tbHave=new Set((st.textbooks||[]).filter(t=>t&&!t._deleted&&t.sid===sid).map(t=>_extNorm(t.title)));
-  const libByTitle=new Map((st.library||[]).filter(b=>b&&!b._deleted&&b.title).map(b=>[_extNorm(b.title),b]));
+  // 제목은 느슨하게 견준다 — 앱 'What a DIN' 과 리딩앤 'What a Din!' 은 같은 책 (저장하는 제목은 리딩앤 것 그대로)
+  const rKey=new Set((st.readings||[]).filter(r=>r&&!r._deleted&&r.sid===sid).map(r=>_extLoose(r.title)+'|'+r.date));
+  const tbHave=new Set((st.textbooks||[]).filter(t=>t&&!t._deleted&&t.sid===sid).map(t=>_extLoose(t.title)));
+  const libByTitle=new Map((st.library||[]).filter(b=>b&&!b._deleted&&b.title).map(b=>[_extLoose(b.title),b]));
   const readOn=new Map();      // 날짜 → 읽은 책 제목들
   (days||[]).forEach(d=>{
     if(!d||!d.date||d.date>today)return;
     (d.books||[]).forEach(b0=>{
       const b=b0&&{...b0,title:String(b0.title||'').trim()};
       if(!b||!b.title)return;
-      const k=_extNorm(b.title);
+      const k=_extLoose(b.title);
       if(!readOn.has(d.date))readOn.set(d.date,[]);
       if(!readOn.get(d.date).includes(b.title))readOn.get(d.date).push(b.title);
       if(!rKey.has(k+'|'+d.date)){
