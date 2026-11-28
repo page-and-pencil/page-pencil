@@ -505,6 +505,7 @@ async function initApp(){
   _safe('dtGroup',()=>dtGroup(_dtGroupOf(_dataTab),true));  // 교재·문제 탭 줄을 묶음 하나로 (2026-11-15)
   _safe('cfgGroup',()=>cfgGroup(_cfgGroup));                // 설정 카드를 묶음 칸으로 옮긴다
   _safe('renderSettingsWhatsNew',()=>renderSettingsWhatsNew());
+  _safe('extAuto',()=>setTimeout(()=>{extAutoMaybe().catch(()=>{});},3000));   // 클래스5·리딩앤 — 6시간이 지났으면 뒤에서 한 번
   const kk=DB.kakao();
   if(kk.phone){const ph=document.getElementById('cfg-kakao-phone');if(ph)ph.value=kk.phone;}
   if(kk.openchat){const oc=document.getElementById('cfg-kakao-openchat');if(oc)oc.value=kk.openchat;}
@@ -974,6 +975,8 @@ function renderSpVocab(sid){
   const p2=allCards.filter(c=>_eff(c)===2).length;
   // 출처는 다섯 갈래로 거른다 (카드의 source 값은 그대로 두고 보는 갈래만 정한다)
   const srcList=PP_VSRC_CATS.filter(([k])=>allCards.some(c=>ppVocabSrcCat(c)===k));
+  // 뜻을 못 찾은 카드 (클래스5·리딩앤 맞추기는 외부에 묻지 않는다) — 따로 걸러 볼 수 있게
+  if(allCards.some(c=>!String(c.meaning||'').trim()))srcList.push(['nomean','뜻 없음']);
   const spStu=(_cache.students||[]).find(s=>s.id===sid);
   const vocabMode=spStu?.vocabMode||'intermediate';
   // 오늘의 20개 — 학생 앱 '오늘의 20개'와 같은 계산(utils.dailyVocabPick) 공유: 어떤 단어가 할당되는지 그대로 보임
@@ -1459,7 +1462,8 @@ function renderVocabList(sid){
   let cards=[...allCards];
   if(_vocabFilter.search){const q=_vocabFilter.search.toLowerCase();cards=cards.filter(c=>(c.word||'').toLowerCase().includes(q)||(c.meaning||'').toLowerCase().includes(q));}
   if(_vocabFilter.phase!==''){const ph=parseInt(_vocabFilter.phase);cards=cards.filter(c=>effPh(c)===ph);}
-  if(_vocabFilter.src)cards=cards.filter(c=>ppVocabSrcCat(c)===_vocabFilter.src);
+  if(_vocabFilter.src==='nomean')cards=cards.filter(c=>!String(c.meaning||'').trim());
+  else if(_vocabFilter.src)cards=cards.filter(c=>ppVocabSrcCat(c)===_vocabFilter.src);
   if(_vocabFilter.sort==='alpha')cards.sort((a,b)=>(a.word||'').localeCompare(b.word));
   else if(_vocabFilter.sort==='recent')cards.sort((a,b)=>(b.id||'').localeCompare(a.id||''));
   else if(_vocabFilter.sort==='misses')cards.sort((a,b)=>(b.misses||0)-(a.misses||0)||(a.word||'').localeCompare(b.word));
@@ -2323,6 +2327,7 @@ function openEditStu(id){
   document.getElementById('es-paid-receipt').value='none';
   document.getElementById('es-paid-memo').value='';
   renderPayList(s.id, s.payments||[]);
+  esExtFill(s);
   openM('m-edit-stu');
 }
 const PAY_METHOD_LBL={transfer:'계좌이체',cash:'현금',card:'카드',kakaopay:'카카오페이',other:'기타',wonju:'원주사랑상품권',gangwon:'강원상품권'};
@@ -2437,7 +2442,8 @@ async function addStu(){
 async function updStu(){
   const id=document.getElementById('es-id').value;
   const idx=_cache.students.findIndex(s=>s.id===id);if(idx<0)return;
-  _cache.students[idx]={..._cache.students[idx],name:document.getElementById('es-name').value.trim(),grade:document.getElementById('es-grade').value,school:document.getElementById('es-school').value.trim(),pin:document.getElementById('es-pin').value.trim(),enrollDate:document.getElementById('es-enroll').value,fee:parseInt(document.getElementById('es-fee').value)||0,payday:parseInt(document.getElementById('es-payday').value)||0,memo:document.getElementById('es-memo').value.trim(),trackOverride:_esReadTrack(),scoreGoals:_esReadGoals(),parentName:document.getElementById('es-parent-name').value.trim(),parentPhone:document.getElementById('es-parent-phone').value.trim()};
+  _cache.students[idx]={..._cache.students[idx],name:document.getElementById('es-name').value.trim(),grade:document.getElementById('es-grade').value,school:document.getElementById('es-school').value.trim(),pin:document.getElementById('es-pin').value.trim(),enrollDate:document.getElementById('es-enroll').value,fee:parseInt(document.getElementById('es-fee').value)||0,payday:parseInt(document.getElementById('es-payday').value)||0,memo:document.getElementById('es-memo').value.trim(),trackOverride:_esReadTrack(),scoreGoals:_esReadGoals(),parentName:document.getElementById('es-parent-name').value.trim(),parentPhone:document.getElementById('es-parent-phone').value.trim(),ext:esExtRead(_cache.students[idx])};
+  if(!_cache.students[idx].ext)delete _cache.students[idx].ext;
   await supaUpsert('students',id,_cache.students[idx],null);
   closeM('m-edit-stu');renderStus();populateSels();toast('수정되었습니다');
 }
@@ -7343,24 +7349,31 @@ function tuImportTxt(e){
   };
   reader.readAsText(file,'UTF-8');e.target.value='';
 }
-async function addUnitWordsToVocab(sid,materials,date){
+async function addUnitWordsToVocab(sid,materials,date,opts){
   if(!materials||!sid)return;
   for(const mat of Object.values(materials)){
-    if(!mat.book||!mat.unit)continue;
+    const words=_unitWordsOf(sid,mat,date);
+    if(words.length)await syncVocabCards(sid,words,[],date,mat.book||'수업','expose',opts);
+  }
+}
+// 교재 한 권·단원(쉼표로 여럿)의 단어 목록 — addUnitWordsToVocab 와 클래스5 맞추기가 같이 쓴다
+function _unitWordsOf(sid,mat,date){
+  {
+    if(!mat||!mat.book||!mat.unit)return [];
     // 교재명: 괄호 레벨 제거 후 매칭 (e.g. "EFL Phonics (Level 1)" → "EFL Phonics")
     const bookBase=mat.book.replace(/\s*\(.*\)\s*$|^\s*\(.*\)\s*/,'').trim().toLowerCase();
     const tb=(_cache.globalTextbooks||[]).find(b=>b.title.trim().toLowerCase()===bookBase||b.title.trim().toLowerCase()===mat.book.trim().toLowerCase());
-    if(!tb?.units)continue;
+    if(!tb?.units)return [];
     // 단원 매칭은 공용 ppMatchUnit 으로 (2026-11-08).
     // 전에는 '중간 포함'까지 허용해 엉뚱한 단원에 붙을 수 있었고, 'Unit 4, Unit 6' 처럼
     // 여러 단원을 적은 기록은 맨 앞 하나만 반영됐다. 이제 쉼표를 나눠 전부 반영한다.
     const matchKeys=(typeof ppMatchUnitCtx==='function')?ppMatchUnitCtx(tb,mat.unit,{sid:sid,date:date}):[];
-    if(!matchKeys.length)continue;
+    if(!matchKeys.length)return [];
     const words=[];
     matchKeys.forEach(mk=>{
       tuNormWords(tb.units[mk]||[]).forEach(w=>words.push({...(w&&typeof w==='object'?w:{word:String(w)}),srcId:tb.id,srcType:'textbook',srcUnit:mk}));
     });
-    if(words.length)await syncVocabCards(sid,words,[],date,mat.book||'수업','expose');
+    return words;
   }
 }
 function updateTbookDatalist(){
@@ -7583,6 +7596,7 @@ function clearColF(key){
 // 새 기능이 어디 있는지 알려 주는 곳이 없었다. 선생님 눈에 보이는 기능을 더하거나 옮기면
 // 여기에 한 줄을 넣는다(공통 규칙). go 는 [함수 이름, 인자…] — 실제로 있는 함수여야 한다.
 const PP_WHATSNEW=[
+ {date:'2026-11-28',title:'숙제 — 클래스5·리딩앤 기록을 단추 하나로 맞춰요',where:'숙제 → 머리 오른쪽',tab:'t-assign',go:['swTab','t-assign']},
  {date:'2026-11-28',title:'단어장 — 나온 곳·날짜가 보이고 CSV 로 내려받을 수 있어요',where:'학생 → 단어장',tab:'t-stu',go:['swTab','t-stu']},
  {date:'2026-11-28',title:'단어 — 앱 학습 대신 수업에서 테스트로 확인해요(설정에서 다시 켤 수 있어요)',where:'설정 → 수업 운영 → 앱 단어 학습',tab:'t-cfg',go:['cfgGoto','cfg-wordapp']},
  {date:'2026-11-28',title:'수업 기록 — 단어 테스트 점수를 한 줄로 적어요',where:'클래스 → 수업 기록',tab:'t-class',go:['swTab','t-class']},
@@ -13494,6 +13508,7 @@ function renderAssignLive(){
 }
 function renderAssignTab(){
   recurAutoMaintain(); // 자동 진행 숙제의 밀린 단원을 먼저 재배치
+  try{extPaint();if(!_ext.probe&&_extLinked())extProbe();}catch(e){}
   renderAssignStats();
   renderAssignLive();
   const el=document.getElementById('assign-list');if(!el)return;
@@ -29522,3 +29537,291 @@ document.addEventListener('DOMContentLoaded',()=>{
     f.appendChild(b);box.appendChild(f);
   });
 });
+
+// ── 클래스5·리딩앤 맞추기 (2026-11-28) ──────────────────────────────────
+// 선생님이 [클래스5·리딩앤 맞추기] 를 누르거나, 앱을 열었을 때 마지막 맞춤에서 6시간이 지났으면 뒤에서 한 번.
+// 바깥 사이트는 Edge Function ext-sync 가 읽기만 하고, 합치는 규칙은 utils.js ppExtMerge* 가 정한다.
+// 학생·학부모 화면·체험 모드에서는 돌지 않는다. AI 는 부르지 않는다(새 단어의 뜻은 앱 안 자료에서만).
+const EXT_EVERY_MS=6*3600*1000;
+const EXT_WHY={login:'로그인 실패',changed:'사이트 화면이 바뀜',blocked:'사이트가 막음',timeout:'시간 초과',nosecret:'연동 준비 중',auth:'선생님 로그인 필요',none:'연동 준비 중',bad:'요청 오류'};
+let _ext={probe:null,c5:false,rn:false,running:false,msg:'',last:'',fail:'',res:null,otherOpen:false};
+async function _extCall(body){
+  try{if(typeof ppEnsureFresh==='function')await ppEnsureFresh();}catch(e){}
+  const t=(typeof ppAccessToken==='function')?ppAccessToken():'';
+  let r;
+  try{
+    r=await fetch(SUPA_URL+'/functions/v1/ext-sync',{method:'POST',
+      headers:{'Content-Type':'application/json','apikey':SUPA_KEY,'Authorization':'Bearer '+(t||SUPA_KEY)},body:JSON.stringify(body)});
+  }catch(e){return {error:'timeout'};}
+  if(r.status===404)return {error:'none'};
+  if(r.status===401||r.status===403)return {error:'auth'};
+  const d=await r.json().catch(()=>null);
+  if(!r.ok||!d)return {error:'blocked'};
+  return d;
+}
+// 함수가 있는지·시크릿이 있는지만 묻는다 (바깥 사이트는 부르지 않는다)
+function _extLinked(){return DB.stus().some(s=>!s.inactive&&s.ext&&(s.ext.class5Idx||s.ext.readingn===true));}
+async function extProbe(force){
+  if(_ext.probe&&!force)return _ext.probe;
+  // 연동한 학생이 없으면 함수를 부르지 않는다 (요청 0 · 단추는 '연동 준비 중')
+  if(!_extLinked()){_ext.probe=null;extPaint();return 'unlinked';}
+  const d=await _extCall({probe:true});
+  if(d&&d.ok&&(d.class5||d.readingn)){_ext.probe='ready';_ext.c5=!!d.class5;_ext.rn=!!d.readingn;}
+  else _ext.probe=(d&&d.error==='auth')?'auth':'none';
+  extPaint();
+  return _ext.probe;
+}
+function _extOff(){return (typeof ppLimited==='function'&&ppLimited())||(typeof ppSandbox==='function'&&ppSandbox());}
+function _extFmt(iso){
+  if(!iso)return '';
+  const d=new Date(iso);if(isNaN(d))return '';
+  return (d.getMonth()+1)+'/'+d.getDate()+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+}
+function extPaint(){
+  const el=document.getElementById('ext-head');if(!el)return;
+  const off=_extOff();
+  if(!off&&_ext.probe==='auth'&&_extLinked()){
+    el.innerHTML='<button type="button" class="btn bo bsm ext-btn" id="ext-btn" onclick="extLoginOpen()">선생님 로그인 후 맞추기</button>';
+  }else if(off||_ext.probe!=='ready'){
+    const why=off?'지금은 맞출 수 없어요 (사용량 제한·체험 모드)':(!_extLinked()?'학생 수정 창의 연동 칸에 클래스5 번호나 리딩앤을 넣으면 켜져요':_ext.probe==='auth'?'선생님 계정으로 로그인하면 쓸 수 있어요':'Edge Function ext-sync 와 시크릿을 넣으면 켜져요');
+    el.innerHTML='<button type="button" class="btn bo bsm ext-btn" id="ext-btn" disabled title="'+escAttr(why)+'">'+(off?'클래스5·리딩앤 맞추기':'연동 준비 중')+'</button>';
+  }else{
+    const small=_ext.running?escAttr(_ext.msg||'맞추는 중…')
+      :_ext.fail?'<button type="button" class="pl-textbtn ext-retry" title="'+escAttr(EXT_WHY[_ext.fail]||_ext.fail)+'" onclick="extSyncRun({})">맞추지 못함 · 다시</button>'
+      :(_ext.last?'마지막 맞춤 '+escAttr(_extFmt(_ext.last)):'아직 맞춘 적 없음');
+    el.innerHTML='<span class="ext-small" id="ext-small">'+small+'</span>'
+      +'<button type="button" class="btn bo bsm ext-btn" id="ext-btn"'+(_ext.running?' disabled':'')+' onclick="extSyncRun({})">클래스5·리딩앤 맞추기</button>'
+      +'<button type="button" class="pl-more ext-more" aria-label="맞추기 더 보기" title="전체 다시 맞추기"'+(_ext.running?' disabled':'')+' onclick="extMoreMenu(this)">⋯</button>';
+  }
+  const rs=document.getElementById('ext-res');if(!rs)return;
+  const r=_ext.res;
+  if(!r){rs.innerHTML='';return;}
+  const parts=['클래스5 완료 '+r.c5done+'건','새 과제 '+r.newHw+'건','리딩앤 '+r.rnBooks+'권','새 단어 '+r.newWords+'개'];
+  rs.innerHTML='<div class="ext-res-line"><span>'+parts.join(' · ')+' · </span>'
+    +(r.other.length?'<button type="button" class="pl-textbtn ext-other-btn" aria-expanded="'+_ext.otherOpen+'" onclick="_ext.otherOpen=!_ext.otherOpen;extPaint()">다른 곳 '+r.other.length+'건</button>':'<span>다른 곳 0건</span>')
+    +(r.errors.length?'<span class="ext-err"> · '+escAttr(r.errors.join(' · '))+'</span>':'')+'</div>'
+    +(_ext.otherOpen&&r.other.length?'<div class="ext-other">'+r.other.map(o=>'<div class="pl-row pl-row-static"><span class="pl-row-time">'+escAttr(String(o.date||'').slice(5).replace('-','/'))+'</span>'
+      +'<span class="pl-row-main"><span class="pl-row-t">'+escAttr([o.name,o.book,o.unit].filter(Boolean).join(' · '))+'</span><span class="pl-row-sub">'+escAttr(o.why||'')+'</span></span></div>').join('')+'</div>':'');
+}
+function extMoreMenu(btn){
+  _spMenu(btn,[['전체 다시 맞추기','extSyncRun({full:true})']]);
+}
+// 그 학생의 클래스5 숙제 한 줄 — 맞추기로 만든 것(syncedFrom) 먼저, 없으면 가장 최근 것
+function _extC5Assign(sid){
+  const l=ppLive(_cache.assignments).filter(a=>a.sid===sid&&(a.type==='class5'||a.category==='class5'));
+  return l.find(a=>a.syncedFrom==='class5')||l.sort((x,y)=>String(y.due||'').localeCompare(String(x.due||'')))[0]||null;
+}
+// 새 단어의 뜻 — 앱 안 자료에서만 (교재 단어 · 원서 단어 · 다른 학생 카드). 외부 호출 없음.
+function ppLocalWordMeaning(word){
+  const k=String(word||'').trim().toLowerCase();if(!k)return null;
+  for(const b of (_cache.globalTextbooks||[])){
+    for(const arr of Object.values((b&&b.units)||{})){
+      for(const w of (Array.isArray(arr)?arr:[])){
+        if(w&&typeof w==='object'&&String(w.word||'').trim().toLowerCase()===k&&w.ko)return {ko:w.ko,pos:w.pos||''};
+      }
+    }
+  }
+  for(const b of (_cache.library||[])){
+    for(const w of ((b&&b.vocab)||[])){if(w&&String(w.word||'').trim().toLowerCase()===k&&w.ko)return {ko:w.ko,pos:w.pos||''};}
+  }
+  const c=(_cache.vocab_cards||[]).find(x=>x&&!x._deleted&&String(x.word||'').trim().toLowerCase()===k&&x.meaning);
+  return c?{ko:c.meaning,pos:c.pos||''}:null;
+}
+async function _extSaveRow(table,row){
+  if(!row.id)row.id=uid();
+  if(!_cache[table])_cache[table]=[];
+  const i=_cache[table].findIndex(x=>x.id===row.id);
+  if(i>=0)_cache[table][i]=row;else _cache[table].unshift(row);
+  await supaUpsert(table,row.id,row,row.sid||null);
+}
+async function extSyncRun(opts){
+  opts=opts||{};
+  if(_ext.running||_extOff())return;
+  if((await extProbe())!=='ready')return;
+  _ext.running=true;_ext.fail='';_ext.msg='맞추는 중…';extPaint();
+  const today=ppToday();
+  const res={c5done:0,newHw:0,rnBooks:0,newWords:0,other:[],errors:[],codes:[]};
+  let cfg={};
+  try{cfg=(await supaGetSetting('extSyncAt'))||{};}catch(e){cfg={};}
+  if(typeof cfg!=='object')cfg={};
+  const stus=DB.stus().filter(s=>!s.inactive&&s.ext);
+  // ── 클래스5 ──
+  const c5=_ext.c5?stus.filter(s=>/^\d+$/.test(String(s.ext.class5Idx||''))):[];
+  for(let i=0;i<c5.length;i++){
+    const s=c5[i];
+    _ext.msg='클래스5 읽는 중… '+(i+1)+'/'+c5.length;extPaint();
+    try{
+      const old=_extC5Assign(s.id);
+      // 평소: 오늘-14 ~ 오늘+330 · 전체: 오늘-180 ~ 오늘+330 (함수는 한 번에 13달까지라 나눠 부른다)
+      const from=opts.full?ppShiftDate(today,-180):ppShiftDate(today,-EXT_BACK_DAYS);
+      const to=ppShiftDate(today,EXT_AHEAD_DAYS);
+      const lines=((old&&old.schedule)||[]);
+      let rows=[],gone=[],complete=true;
+      for(const [pf,pt] of _extParts(from,to)){
+        // known 은 그 구간의 줄만 — 다른 구간의 과제를 '사라졌다' 로 보지 않게
+        const known={};
+        lines.forEach(x=>{if(x&&x.hwIdx&&x.date>=pf&&x.date<=pt)known[x.hwIdx]=(x.c5e==null?-1:x.c5e);});
+        let f=pf,guard=0,first=true,more=false;
+        while(guard++<30){
+          const kn={};Object.keys(known).forEach(h=>{const ln=lines.find(x=>String(x.hwIdx)===h);if(!ln||ln.date>=f)kn[h]=known[h];});
+          const d=await _extCall({source:'class5',studentIdx:String(s.ext.class5Idx),from:f,to:pt,known:kn});
+          if(d.error)throw new Error(d.error);
+          rows=rows.concat(d.rows||[]);
+          if(first){gone=gone.concat(d.gone||[]);first=false;}
+          more=!!(d.more&&d.next);
+          if(!more)break;
+          f=d.next;_ext.msg='클래스5 읽는 중… '+(i+1)+'/'+c5.length+' · '+rows.length+'건';extPaint();
+        }
+        if(more)complete=false;
+      }
+      const m=ppExtMergeClass5(old||{sid:s.id},rows,gone,today,{from,to,complete});
+      const a=m.assign;
+      if(m.created){a.id=uid();a.sid=s.id;}
+      // 클래스5 로 새로 끝난 단원 — 단어장에 남긴다(본 횟수만). vocabAt 으로 두 번 넣지 않는다.
+      const fresh=m.newlyDone.filter(x=>!x.vocabAt);
+      if(fresh.length){
+        const words=[];
+        // source = 교재 이름 · srcUnit = 단원 · addedDate = 그 단원을 끝낸 날 (오늘이 아니다)
+        fresh.forEach(x=>{const dd=_extDoneDay(x);_unitWordsOf(s.id,{book:x.book,unit:x.unit},x.date).forEach(w=>words.push({...w,source:x.book,date:dd}));});
+        if(words.length)await syncVocabCards(s.id,words,[],today,'클래스5','expose',{noExternal:true,via:'class5',skipTrashed:true});
+        const ids=new Set(fresh.map(x=>x.hwIdx));
+        a.schedule.forEach(x=>{if(ids.has(x.hwIdx))x.vocabAt=today;});
+        m.changed=true;
+      }
+      if(m.changed)await _extSaveRow('assignments',a);
+      const gtb=t=>{const b=(_cache.globalTextbooks||[]).find(x=>x&&_extNorm(x.title)===_extNorm(t));return b?((b.unitOrder&&b.unitOrder.length)?b.unitOrder:Object.keys(b.units||{})):null;};
+      for(const tb of ppExtC5Books(_cache.textbooks,a,s.id,gtb,today)){
+        const g=(_cache.globalTextbooks||[]).find(x=>x&&_extNorm(x.title)===_extNorm(tb.title));
+        if(g&&!tb.bookId)tb.bookId=g.id;
+        await _extSaveRow('textbooks',tb);
+      }
+      res.c5done+=m.stats.done;res.newHw+=m.stats.newHw;
+      m.other.forEach(o=>res.other.push({...o,name:s.name||''}));
+    }catch(e){res.codes.push(e.message);res.errors.push('클래스5 '+(s.name||'')+' '+(EXT_WHY[e.message]||e.message));}
+  }
+  // ── 리딩앤 (계정 하나 = 학생 한 명) ──
+  const rn=_ext.rn?stus.find(s=>s.ext.readingn===true):null;
+  let rnSince=+cfg.rnWordsSince||0;
+  if(rn){
+    _ext.msg='리딩앤 읽는 중…';extPaint();
+    try{
+      const ym=d=>d.slice(0,7);
+      const months=[];
+      let cur=opts.full?ppShiftDate(today,-180):ppShiftDate(today,-31);
+      while(ym(cur)<=ym(today)&&months.length<13){if(!months.includes(ym(cur)))months.push(ym(cur));cur=ppShiftDate(cur.slice(0,8)+'01',32);}
+      if(!months.includes(ym(today)))months.push(ym(today));
+      // 선생님 화면은 고른 학생의 카드만 들고 있다 — 이미 있는 단어를 새 단어로 보지 않게 그 학생 카드를 먼저 받는다
+      try{if(typeof loadVocabCards==='function')await loadVocabCards(rn.id);}catch(e){}
+      const sentSince=opts.full?0:rnSince;
+      const d=await _extCall({source:'readingn',months,wordsSince:sentSince});
+      if(d.error)throw new Error(d.error);
+      const m=ppExtMergeReadingn({sid:rn.id,readings:_cache.readings,textbooks:_cache.textbooks,library:_cache.library,
+        assigns:_cache.assignments,cards:_cache.vocab_cards},d.days||[],d.words||[],today);
+      for(const r of m.readings)await _extSaveRow('readings',r);
+      for(const t of m.textbooks)await _extSaveRow('textbooks',t);
+      for(const a of m.assigns)await _extSaveRow('assignments',a);
+      // wordsSince 가 비어 있으면(첫 실행·전체 다시) 이미 카드가 있는 단어는 건드리지 않는다 — 없는 단어만 새로
+      const words=(sentSince>0?m.expose.map(w=>({word:w})):[]).concat(m.add.map(w=>{const lm=ppLocalWordMeaning(w.word);
+        return {word:w.word,ko:(lm&&lm.ko)||'',pos:(lm&&lm.pos)||'',srcType:'readingn',srcUnit:w.srcUnit,date:w.date};}));
+      if(words.length)await syncVocabCards(rn.id,words,[],today,'리딩앤','expose',{noExternal:true,via:'readingn',skipTrashed:true});
+      (d.words||[]).forEach(w=>{if(+w.registeredAt>rnSince)rnSince=+w.registeredAt;});
+      res.rnBooks+=m.stats.books;res.newWords+=m.stats.newWords;
+    }catch(e){res.codes.push(e.message);res.errors.push('리딩앤 '+(EXT_WHY[e.message]||e.message));}
+  }
+  const at=new Date().toISOString();
+  _ext.running=false;_ext.res=res;_ext.otherOpen=false;
+  if(res.errors.length)_ext.fail=res.codes[0]||'blocked';else _ext.last=at;
+  try{await supaSetSetting('extSyncAt',{...cfg,at:res.errors.length?(cfg.at||''):at,tried:at,rnWordsSince:rnSince,ok:!res.errors.length});}catch(e){}
+  extPaint();
+  if(!opts.auto){
+    try{renderAssignTab();}catch(e){}
+    if(!res.errors.length)toast('클래스5·리딩앤을 맞췄어요');
+  }
+}
+// 읽는 범위 (2026-11-28 Aside 확인 — 클래스5 과제는 열 달 넘게 앞까지 잡혀 있다)
+const EXT_BACK_DAYS=14, EXT_AHEAD_DAYS=330;
+// from~to 를 13달 이하 구간으로 나눈다 [[from,to],…]
+function _extParts(from,to){
+  const out=[];let st=from,g=0;
+  while(st<=to&&g++<6){
+    const y=+st.slice(0,4),mo=+st.slice(5,7)+12;          // 시작 달 + 12달 = 13달째
+    const ey=y+Math.floor((mo-1)/12),em=((mo-1)%12)+1;
+    const last=new Date(Date.UTC(ey,em,0)).toISOString().slice(0,10);   // 그 달의 마지막 날
+    const en=last<to?last:to;
+    out.push([st,en]);
+    st=ppShiftDate(en,1);
+  }
+  return out;
+}
+// 탭을 새로 열어 옛 방식으로 선생님 화면이 되살아났을 때 — 선생님 비밀번호만 묻는 작은 창 (저장하지 않는다)
+function extLoginOpen(){
+  let m=document.getElementById('m-ext-login');
+  if(!m){
+    m=document.createElement('div');m.id='m-ext-login';m.className='mo';
+    m.innerHTML='<div class="mdl ext-login"><div class="mh"><div class="mt">선생님 로그인</div><button class="bx" onclick="closeM(\'m-ext-login\')" aria-label="닫기" title="닫기">×</button></div>'
+      +'<div class="ext-login-n">클래스5·리딩앤을 맞추려면 선생님 계정 확인이 필요해요. 비밀번호는 저장하지 않습니다.</div>'
+      +'<form onsubmit="event.preventDefault();extLoginGo()"><input type="password" id="ext-login-pw" class="pl-input" autocomplete="current-password" placeholder="선생님 비밀번호" aria-label="선생님 비밀번호">'
+      +'<div class="ext-login-err" id="ext-login-err" aria-live="polite"></div>'
+      +'<div class="ext-login-acts"><button type="button" class="btn bo" onclick="closeM(\'m-ext-login\')">취소</button><button type="submit" class="btn bt" id="ext-login-ok">로그인하고 맞추기</button></div></form></div>';
+    document.body.appendChild(m);
+  }
+  const pw=document.getElementById('ext-login-pw');if(pw)pw.value='';
+  const er=document.getElementById('ext-login-err');if(er)er.textContent='';
+  openM('m-ext-login');
+  setTimeout(()=>{try{document.getElementById('ext-login-pw').focus();}catch(e){}},50);
+}
+async function extLoginGo(){
+  const pw=document.getElementById('ext-login-pw'),er=document.getElementById('ext-login-err'),ok=document.getElementById('ext-login-ok');
+  const v=(pw&&pw.value)||'';
+  if(!v){if(er)er.textContent='비밀번호를 넣어 주세요';return;}
+  if(ok)ok.disabled=true;
+  const t=await ppLoginTeacher(PP_TEACHER_EMAIL,v);
+  if(pw)pw.value='';                                   // 비밀번호는 어디에도 남기지 않는다
+  if(ok)ok.disabled=false;
+  if(!t){if(er)er.textContent='비밀번호가 맞지 않아요';return;}
+  closeM('m-ext-login');
+  _ext.probe=null;
+  await extProbe(true);
+  await extSyncRun({});
+}
+// 선생님이 앱을 열었을 때 — 마지막 맞춤에서 6시간이 지났으면 뒤에서 한 번. 실패는 조용히.
+async function extAutoMaybe(){
+  if(_extOff()||!_extLinked())return;
+  let cfg=null;
+  try{cfg=await supaGetSetting('extSyncAt');}catch(e){return;}
+  const last=cfg&&cfg.at?Date.parse(cfg.at):0;
+  if(cfg&&cfg.at){_ext.last=cfg.at;extPaint();}
+  if(!(typeof ppAccessToken==='function'&&ppAccessToken()))return;   // 토큰이 없으면 조용히 건너뛴다 (함수 요청 0)
+  if((await extProbe())!=='ready')return;
+  if(last&&Date.now()-last<EXT_EVERY_MS){extPaint();return;}
+  await extSyncRun({auto:true});
+}
+// 학생 수정 창의 '연동' 묶음 — students.ext:{class5Idx, readingn}
+function esExtFill(s){
+  const e=(s&&s.ext)||{};
+  const c=document.getElementById('es-c5idx');if(c)c.value=e.class5Idx||'';
+  const r=document.getElementById('es-rn');if(r){r.dataset.on=e.readingn===true?'1':'';esRnPaint();}
+}
+function esRnPaint(){
+  const r=document.getElementById('es-rn');if(!r)return;
+  const on=r.dataset.on==='1';
+  r.textContent=on?'켜짐':'꺼짐';r.setAttribute('aria-pressed',on?'true':'false');r.classList.toggle('on',on);
+}
+function esRnToggle(){
+  const r=document.getElementById('es-rn');if(!r)return;
+  const id=document.getElementById('es-id').value;
+  if(r.dataset.on!=='1'){
+    const other=DB.stus().find(s=>s.id!==id&&s.ext&&s.ext.readingn===true);
+    if(other){toast('리딩앤은 계정 하나에 학생 한 명이에요 — 지금 '+(other.name||'다른 학생')+' 학생이 켜져 있어요');return;}
+    r.dataset.on='1';
+  }else r.dataset.on='';
+  esRnPaint();
+}
+function esExtRead(old){
+  const c=String(document.getElementById('es-c5idx')?.value||'').replace(/\D/g,'');
+  const rn=document.getElementById('es-rn')?.dataset.on==='1';
+  const e={...((old&&old.ext)||{})};
+  if(c)e.class5Idx=c;else delete e.class5Idx;
+  if(rn)e.readingn=true;else delete e.readingn;
+  return Object.keys(e).length?e:undefined;
+}

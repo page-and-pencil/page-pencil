@@ -17,7 +17,7 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
 <link rel="stylesheet" href="css/tokens.css?v=20261115b">
-<link rel="stylesheet" href="css/style.css?v=20261128c">
+<link rel="stylesheet" href="css/style.css?v=20261128e">
 <!-- lucide 는 luIcon() 이 첫 화면에서 바로 쓰므로 동기 로드. Chart.js 는 로그인 후 차트에서만
      쓰이는데 head 에서 동기 로드하느라 첫 화면 렌더를 막고 있었다 → defer. -->
 <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
@@ -1336,8 +1336,10 @@
       <div class="pl-page">
         <div class="pl-head">
           <div class="pl-head-main"><h1 class="pl-title">숙제</h1><div class="pl-sub" id="assign-sum"></div></div>
+          <div class="ext-head" id="ext-head"></div>
           <button class="btn bt pl-head-btn" onclick="openAssignModal('')">+ 숙제 내기</button>
         </div>
+        <div class="ext-res" id="ext-res" aria-live="polite"></div>
         <!-- 숫자 줄 네 칸이 거르기를 겸한다 (진행 중 · 오늘 몫 · 밀림 · 확인 대기) -->
         <div id="assign-stats" class="pl-stats"></div>
         <section id="assign-live" class="pl-sec"></section>
@@ -1727,6 +1729,14 @@
       <div class="f"><label>수업료 (월)</label><input type="number" id="es-fee"></div>
       <div class="f"><label>결제일 (매월 며칠)</label><input type="number" id="es-payday" min="1" max="31"></div>
       <div class="f s2"><label>메모</label><input type="text" id="es-memo"></div>
+      <div class="f s2 es-ext"><label>연동 <span class="es-ext-n">(클래스5·리딩앤 맞추기에 쓴다)</span></label>
+        <div class="es-ext-row">
+          <span class="es-ext-l">클래스5 학생 번호</span>
+          <input type="text" id="es-c5idx" inputmode="numeric" maxlength="12" placeholder="숫자" class="es-ext-in">
+          <span class="es-ext-l">리딩앤</span>
+          <button type="button" class="btn bo bsm es-rn" id="es-rn" aria-pressed="false" onclick="esRnToggle()">꺼짐</button>
+        </div>
+      </div>
       <div class="f s2"><label>목표 점수 <span style="font-size:var(--fs-sm);color:var(--slate);font-weight:400;text-transform:none">(선택 — 비워 두면 표시하지 않습니다)</span></label>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           <span style="font-size:var(--fs-md);color:var(--slate);min-width:34px">자체</span>
@@ -3357,11 +3367,11 @@
   </div>
 </div>
 
-<script src="js/utils.js?v=20261128c"></script>
+<script src="js/utils.js?v=20261128f"></script>
 <script src="vocab_ref_data.js?v=20260725g"></script>
-<script src="js/db.js?v=20261128a"></script>
+<script src="js/db.js?v=20261128f"></script>
 <script src="js/iso_cards.js?v=20261114f"></script>
-<script src="js/teacher.js?v=20261128c"></script>
+<script src="js/teacher.js?v=20261128f"></script>
 <script src="js/student.js?v=20261128a"></script>
 <script src="js/parent.js?v=20261128a"></script>
 </body>

@@ -1705,7 +1705,11 @@ async function refreshVocabExamples(sid){
   return updated;
 }
 // mode: 'study'=시험·복습 결과(hits/misses 반영) / 'expose'=등록·노출만(학습 상태 불변, seen만 +1)
-async function syncVocabCards(sid,allWords,wrongWords,date,source='',mode='study'){
+// opts.noExternal — 뜻을 사전·번역·AI 에 묻지 않는다 (클래스5·리딩앤 맞추기). 못 찾으면 뜻을 비워 둔다.
+// opts.via        — 새 카드에 어디서 왔는지 적는다 ('class5' 등, 단어장 출처 거르기에 쓴다)
+// opts.skipTrashed — 휴지통에 있는 단어는 되살리지도 새로 만들지도 않는다 (클래스5·리딩앤 맞추기 — 선생님이 지운 단어다)
+async function syncVocabCards(sid,allWords,wrongWords,date,source='',mode='study',opts){
+  const _noExt=!!(opts&&opts.noExternal);
   const stu=(_cache.students||[]).find(s=>s.id===sid);
   const grade=stu?.grade||stu?.lv||'';
   // 휴지통 카드까지 받아 온다 — 같은 단어가 휴지통에 있으면 **되살린다**.
@@ -1722,7 +1726,12 @@ async function syncVocabCards(sid,allWords,wrongWords,date,source='',mode='study
     const meta=typeof entry==='string'?{}:entry;
     // 대소문자·따옴표 모양을 무시하고 찾는다 — 'Sunday' 와 'sunday' 는 같은 카드다
     const wk=_wkey(wordText);
-    const found=existing.find(c=>_wkey(c.word)===wk);
+    let found=existing.find(c=>_wkey(c.word)===wk);
+    if(found&&found._deleted&&opts&&opts.skipTrashed){
+      const live=existing.find(c=>!c._deleted&&_wkey(c.word)===wk);   // 살아 있는 같은 단어 카드가 있으면 그것을 쓴다
+      if(!live)continue;
+      found=live;
+    }
     const isWrong=wrongSet.has(wk);
     if(found){
       const updated=mode==='expose'
@@ -1748,7 +1757,7 @@ async function syncVocabCards(sid,allWords,wrongWords,date,source='',mode='study
           await supaUpsert('vocab_cards',updated.id,updated,sid);
           const ci2=_cache.vocab_cards.findIndex(c=>c.id===found.id);if(ci2>=0)_cache.vocab_cards[ci2]={...updated};
         }
-      }else if(!updated.meaning){
+      }else if(!updated.meaning&&!_noExt){
         getWordMetaFull(wordText,grade,'').then(async m=>{
           let changed=false;
           if(m.ko&&!updated.meaning){updated.meaning=m.ko;changed=true;}
@@ -1761,7 +1770,8 @@ async function syncVocabCards(sid,allWords,wrongWords,date,source='',mode='study
       }
     }else{
       const newCard={id:uid(),sid,word:wordText,meaning:meta.ko||'',pos:meta.pos||'',example:meta.example||'',exampleSrc:meta.example?'':'',hits:(mode==='expose'||isWrong)?0:1,misses:isWrong?1:0,phase:0,lastSeen:mode==='expose'?'':date,
-        lastSeenBy:(mode==='expose'?'':(source==='테스트'?'test':'study')),due:date,addedDate:date,seen:mode==='expose'?1:0,source,srcId:meta.srcId||'',srcType:meta.srcType||'',srcUnit:meta.srcUnit||'',v2:meta.v2||'',v3:meta.v3||'',wlevel:getWordLevel(wordText).display};
+        lastSeenBy:(mode==='expose'?'':(source==='테스트'?'test':'study')),due:date,addedDate:meta.date||date,seen:mode==='expose'?1:0,source:meta.source||source,srcId:meta.srcId||'',srcType:meta.srcType||'',srcUnit:meta.srcUnit||'',v2:meta.v2||'',v3:meta.v3||'',wlevel:getWordLevel(wordText).display};
+      if(opts&&opts.via)newCard.via=opts.via;
       await supaUpsert('vocab_cards',newCard.id,newCard,sid);
       if(!_cache.vocab_cards)_cache.vocab_cards=[];_cache.vocab_cards.push(newCard);
       // 뜻이 있으면 외부 호출 없이 원문 예문만 찾는다 (2026-11-09)
@@ -1771,7 +1781,7 @@ async function syncVocabCards(sid,allWords,wrongWords,date,source='',mode='study
           await supaUpsert('vocab_cards',newCard.id,newCard,sid);
           const ci2=_cache.vocab_cards.findIndex(c=>c.id===newCard.id);if(ci2>=0)_cache.vocab_cards[ci2]={...newCard};
         }
-      }else if(!meta.ko){
+      }else if(!meta.ko&&!_noExt){
         getWordMetaFull(wordText,grade,'').then(async m=>{
           let changed=false;
           if(m.ko&&!newCard.meaning){newCard.meaning=m.ko;changed=true;}
