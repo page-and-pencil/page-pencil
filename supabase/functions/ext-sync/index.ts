@@ -7,7 +7,7 @@
 // 시크릿 (함수 시크릿으로만 — 저장소·settings 표·화면·로그·응답 어디에도 넣지 않는다):
 //   C5_ID, C5_PW   클래스5 선생님 계정
 //   RN_ID, RN_PW   리딩앤 계정 (계정 하나 = 학생 한 명)
-//   C5_BASE        (선택) 클래스5 선생님 사이트 주소. 기본값은 아래 DEFAULT_C5_BASE — ⚠️ 짐작, Aside 확인
+//   C5_BASE        (선택) 클래스5 선생님 사이트 주소. 기본값은 아래 DEFAULT_C5_BASE (www 없는 주소 — 쿠키가 따로다)
 //   EXT_ALLOWED_ORIGINS (선택) 쉼표 구분. 기본 https://page-and-pencil.github.io
 //   SUPABASE_URL / SUPABASE_ANON_KEY — 플랫폼이 넣어 준다 (선생님 토큰 확인에 쓴다)
 // 쿠키·accessKey 는 함수 안에서만 쓰고 응답·로그에 넣지 않는다.
@@ -30,7 +30,7 @@ import {
 } from "./parse.js";
 
 const DEFAULT_ORIGINS = ["https://page-and-pencil.github.io"];
-const DEFAULT_C5_BASE = "https://www.class5.co.kr";        // ⚠️ 짐작 — 선생님 사이트 주소를 Aside 가 확인해 C5_BASE 로 넣는다
+const DEFAULT_C5_BASE = "https://class5.co.kr";            // 2026-11-28 Aside 확인 (www 도 열리지만 쿠키가 따로다)
 const RN_API = "https://api.readingn.com/api/v2";
 const DETAIL_MAX = 60;          // 한 번에 상세 60날까지
 const GAP_MS = 150;             // 요청 사이 150ms

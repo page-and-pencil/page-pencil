@@ -4575,3 +4575,12 @@ html.pp-wordapp-off [data-wordapp]{display:none!important;}
 @media(max-width:480px){.ext-head{order:3;width:100%;justify-content:flex-start;}#t-assign .pl-head-main{flex:1 1 0;}}
 #m-edit-stu .f.es-ext>label{font-weight:600;}
 #m-edit-stu .es-ext-row .es-ext-in{width:110px;flex:0 0 110px;}
+/* 선생님 로그인 후 맞추기 — 작은 창 */
+.ext-login{max-width:380px;}
+.ext-login-n{font-size:var(--fs-md);color:var(--text-muted);line-height:1.6;margin-bottom:10px;}
+.ext-login .pl-input{width:100%;min-height:40px;box-sizing:border-box;}
+.ext-login-err{min-height:20px;font-size:var(--fs-md);color:var(--coral);margin:6px 0;}
+.ext-login-acts{display:flex;gap:8px;}
+.ext-login-acts .btn{flex:1;min-height:40px;}
+#m-ext-login .mdl,#m-ext-login .pl-input{box-shadow:none;}
+#m-ext-login .pl-input:focus{box-shadow:none;outline:2px solid var(--teal);outline-offset:1px;}

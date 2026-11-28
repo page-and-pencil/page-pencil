@@ -29580,7 +29580,9 @@ function _extFmt(iso){
 function extPaint(){
   const el=document.getElementById('ext-head');if(!el)return;
   const off=_extOff();
-  if(off||_ext.probe!=='ready'){
+  if(!off&&_ext.probe==='auth'&&_extLinked()){
+    el.innerHTML='<button type="button" class="btn bo bsm ext-btn" id="ext-btn" onclick="extLoginOpen()">선생님 로그인 후 맞추기</button>';
+  }else if(off||_ext.probe!=='ready'){
     const why=off?'지금은 맞출 수 없어요 (사용량 제한·체험 모드)':(!_extLinked()?'학생 수정 창의 연동 칸에 클래스5 번호나 리딩앤을 넣으면 켜져요':_ext.probe==='auth'?'선생님 계정으로 로그인하면 쓸 수 있어요':'Edge Function ext-sync 와 시크릿을 넣으면 켜져요');
     el.innerHTML='<button type="button" class="btn bo bsm ext-btn" id="ext-btn" disabled title="'+escAttr(why)+'">'+(off?'클래스5·리딩앤 맞추기':'연동 준비 중')+'</button>';
   }else{
@@ -29650,28 +29652,37 @@ async function extSyncRun(opts){
     _ext.msg='클래스5 읽는 중… '+(i+1)+'/'+c5.length;extPaint();
     try{
       const old=_extC5Assign(s.id);
-      const from=opts.full?ppShiftDate(today,-180):ppShiftDate(today,-14);
-      const to=ppShiftDate(today,45);
-      const known={};
-      ((old&&old.schedule)||[]).forEach(x=>{if(x&&x.hwIdx&&x.date>=from&&x.date<=to)known[x.hwIdx]=(x.c5e==null?-1:x.c5e);});
-      let rows=[],gone=null,f=from,guard=0;
-      while(guard++<20){
-        const kn={};Object.keys(known).forEach(h=>{const ln=old.schedule.find(x=>String(x.hwIdx)===h);if(!ln||ln.date>=f)kn[h]=known[h];});
-        const d=await _extCall({source:'class5',studentIdx:String(s.ext.class5Idx),from:f,to,known:kn});
-        if(d.error)throw new Error(d.error);
-        rows=rows.concat(d.rows||[]);
-        if(gone===null)gone=d.gone||[];
-        if(!d.more||!d.next)break;
-        f=d.next;_ext.msg='클래스5 읽는 중… '+(i+1)+'/'+c5.length+' · '+rows.length+'건';extPaint();
+      // 평소: 오늘-14 ~ 오늘+330 · 전체: 오늘-180 ~ 오늘+330 (함수는 한 번에 13달까지라 나눠 부른다)
+      const from=opts.full?ppShiftDate(today,-180):ppShiftDate(today,-EXT_BACK_DAYS);
+      const to=ppShiftDate(today,EXT_AHEAD_DAYS);
+      const lines=((old&&old.schedule)||[]);
+      let rows=[],gone=[],complete=true;
+      for(const [pf,pt] of _extParts(from,to)){
+        // known 은 그 구간의 줄만 — 다른 구간의 과제를 '사라졌다' 로 보지 않게
+        const known={};
+        lines.forEach(x=>{if(x&&x.hwIdx&&x.date>=pf&&x.date<=pt)known[x.hwIdx]=(x.c5e==null?-1:x.c5e);});
+        let f=pf,guard=0,first=true,more=false;
+        while(guard++<30){
+          const kn={};Object.keys(known).forEach(h=>{const ln=lines.find(x=>String(x.hwIdx)===h);if(!ln||ln.date>=f)kn[h]=known[h];});
+          const d=await _extCall({source:'class5',studentIdx:String(s.ext.class5Idx),from:f,to:pt,known:kn});
+          if(d.error)throw new Error(d.error);
+          rows=rows.concat(d.rows||[]);
+          if(first){gone=gone.concat(d.gone||[]);first=false;}
+          more=!!(d.more&&d.next);
+          if(!more)break;
+          f=d.next;_ext.msg='클래스5 읽는 중… '+(i+1)+'/'+c5.length+' · '+rows.length+'건';extPaint();
+        }
+        if(more)complete=false;
       }
-      const m=ppExtMergeClass5(old||{sid:s.id},rows,gone||[],today);
+      const m=ppExtMergeClass5(old||{sid:s.id},rows,gone,today,{from,to,complete});
       const a=m.assign;
       if(m.created){a.id=uid();a.sid=s.id;}
       // 클래스5 로 새로 끝난 단원 — 단어장에 남긴다(본 횟수만). vocabAt 으로 두 번 넣지 않는다.
       const fresh=m.newlyDone.filter(x=>!x.vocabAt);
       if(fresh.length){
         const words=[];
-        fresh.forEach(x=>{_unitWordsOf(s.id,{book:x.book,unit:x.unit},x.date).forEach(w=>words.push({...w,source:x.book,date:x.date}));});
+        // source = 교재 이름 · srcUnit = 단원 · addedDate = 그 단원을 끝낸 날 (오늘이 아니다)
+        fresh.forEach(x=>{const dd=_extDoneDay(x);_unitWordsOf(s.id,{book:x.book,unit:x.unit},x.date).forEach(w=>words.push({...w,source:x.book,date:dd}));});
         if(words.length)await syncVocabCards(s.id,words,[],today,'클래스5','expose',{noExternal:true,via:'class5'});
         const ids=new Set(fresh.map(x=>x.hwIdx));
         a.schedule.forEach(x=>{if(ids.has(x.hwIdx))x.vocabAt=today;});
@@ -29699,14 +29710,18 @@ async function extSyncRun(opts){
       let cur=opts.full?ppShiftDate(today,-180):ppShiftDate(today,-31);
       while(ym(cur)<=ym(today)&&months.length<13){if(!months.includes(ym(cur)))months.push(ym(cur));cur=ppShiftDate(cur.slice(0,8)+'01',32);}
       if(!months.includes(ym(today)))months.push(ym(today));
-      const d=await _extCall({source:'readingn',months,wordsSince:opts.full?0:rnSince});
+      // 선생님 화면은 고른 학생의 카드만 들고 있다 — 이미 있는 단어를 새 단어로 보지 않게 그 학생 카드를 먼저 받는다
+      try{if(typeof loadVocabCards==='function')await loadVocabCards(rn.id);}catch(e){}
+      const sentSince=opts.full?0:rnSince;
+      const d=await _extCall({source:'readingn',months,wordsSince:sentSince});
       if(d.error)throw new Error(d.error);
       const m=ppExtMergeReadingn({sid:rn.id,readings:_cache.readings,textbooks:_cache.textbooks,library:_cache.library,
         assigns:_cache.assignments,cards:_cache.vocab_cards},d.days||[],d.words||[],today);
       for(const r of m.readings)await _extSaveRow('readings',r);
       for(const t of m.textbooks)await _extSaveRow('textbooks',t);
       for(const a of m.assigns)await _extSaveRow('assignments',a);
-      const words=m.expose.map(w=>({word:w})).concat(m.add.map(w=>{const lm=ppLocalWordMeaning(w.word);
+      // wordsSince 가 비어 있으면(첫 실행·전체 다시) 이미 카드가 있는 단어는 건드리지 않는다 — 없는 단어만 새로
+      const words=(sentSince>0?m.expose.map(w=>({word:w})):[]).concat(m.add.map(w=>{const lm=ppLocalWordMeaning(w.word);
         return {word:w.word,ko:(lm&&lm.ko)||'',pos:(lm&&lm.pos)||'',srcType:'readingn',srcUnit:w.srcUnit,date:w.date};}));
       if(words.length)await syncVocabCards(rn.id,words,[],today,'리딩앤','expose',{noExternal:true,via:'readingn'});
       (d.words||[]).forEach(w=>{if(+w.registeredAt>rnSince)rnSince=+w.registeredAt;});
@@ -29723,14 +29738,61 @@ async function extSyncRun(opts){
     if(!res.errors.length)toast('클래스5·리딩앤을 맞췄어요');
   }
 }
+// 읽는 범위 (2026-11-28 Aside 확인 — 클래스5 과제는 열 달 넘게 앞까지 잡혀 있다)
+const EXT_BACK_DAYS=14, EXT_AHEAD_DAYS=330;
+// from~to 를 13달 이하 구간으로 나눈다 [[from,to],…]
+function _extParts(from,to){
+  const out=[];let st=from,g=0;
+  while(st<=to&&g++<6){
+    const y=+st.slice(0,4),mo=+st.slice(5,7)+12;          // 시작 달 + 12달 = 13달째
+    const ey=y+Math.floor((mo-1)/12),em=((mo-1)%12)+1;
+    const last=new Date(Date.UTC(ey,em,0)).toISOString().slice(0,10);   // 그 달의 마지막 날
+    const en=last<to?last:to;
+    out.push([st,en]);
+    st=ppShiftDate(en,1);
+  }
+  return out;
+}
+// 탭을 새로 열어 옛 방식으로 선생님 화면이 되살아났을 때 — 선생님 비밀번호만 묻는 작은 창 (저장하지 않는다)
+function extLoginOpen(){
+  let m=document.getElementById('m-ext-login');
+  if(!m){
+    m=document.createElement('div');m.id='m-ext-login';m.className='mo';
+    m.innerHTML='<div class="mdl ext-login"><div class="mh"><div class="mt">선생님 로그인</div><button class="bx" onclick="closeM(\'m-ext-login\')" aria-label="닫기" title="닫기">×</button></div>'
+      +'<div class="ext-login-n">클래스5·리딩앤을 맞추려면 선생님 계정 확인이 필요해요. 비밀번호는 저장하지 않습니다.</div>'
+      +'<form onsubmit="event.preventDefault();extLoginGo()"><input type="password" id="ext-login-pw" class="pl-input" autocomplete="current-password" placeholder="선생님 비밀번호" aria-label="선생님 비밀번호">'
+      +'<div class="ext-login-err" id="ext-login-err" aria-live="polite"></div>'
+      +'<div class="ext-login-acts"><button type="button" class="btn bo" onclick="closeM(\'m-ext-login\')">취소</button><button type="submit" class="btn bt" id="ext-login-ok">로그인하고 맞추기</button></div></form></div>';
+    document.body.appendChild(m);
+  }
+  const pw=document.getElementById('ext-login-pw');if(pw)pw.value='';
+  const er=document.getElementById('ext-login-err');if(er)er.textContent='';
+  openM('m-ext-login');
+  setTimeout(()=>{try{document.getElementById('ext-login-pw').focus();}catch(e){}},50);
+}
+async function extLoginGo(){
+  const pw=document.getElementById('ext-login-pw'),er=document.getElementById('ext-login-err'),ok=document.getElementById('ext-login-ok');
+  const v=(pw&&pw.value)||'';
+  if(!v){if(er)er.textContent='비밀번호를 넣어 주세요';return;}
+  if(ok)ok.disabled=true;
+  const t=await ppLoginTeacher(PP_TEACHER_EMAIL,v);
+  if(pw)pw.value='';                                   // 비밀번호는 어디에도 남기지 않는다
+  if(ok)ok.disabled=false;
+  if(!t){if(er)er.textContent='비밀번호가 맞지 않아요';return;}
+  closeM('m-ext-login');
+  _ext.probe=null;
+  await extProbe(true);
+  await extSyncRun({});
+}
 // 선생님이 앱을 열었을 때 — 마지막 맞춤에서 6시간이 지났으면 뒤에서 한 번. 실패는 조용히.
 async function extAutoMaybe(){
-  if(_extOff())return;
-  if((await extProbe())!=='ready')return;
+  if(_extOff()||!_extLinked())return;
   let cfg=null;
   try{cfg=await supaGetSetting('extSyncAt');}catch(e){return;}
   const last=cfg&&cfg.at?Date.parse(cfg.at):0;
-  if(cfg&&cfg.at)_ext.last=cfg.at;
+  if(cfg&&cfg.at){_ext.last=cfg.at;extPaint();}
+  if(!(typeof ppAccessToken==='function'&&ppAccessToken()))return;   // 토큰이 없으면 조용히 건너뛴다 (함수 요청 0)
+  if((await extProbe())!=='ready')return;
   if(last&&Date.now()-last<EXT_EVERY_MS){extPaint();return;}
   await extSyncRun({auto:true});
 }

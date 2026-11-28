@@ -61,7 +61,11 @@ const serve = r => {
   if (req.method() !== 'GET' && req.method() !== 'HEAD') {
     writes.n++; writes.by[t] = (writes.by[t] || 0) + 1;
     try { const body = JSON.parse(req.postData() || 'null'); writes.bodies.push({ t, body });
-      if (t === 'settings' && body && body.key) SETTINGS[body.key] = body.value; } catch (e) { }
+      if (t === 'settings' && body && body.key) SETTINGS[body.key] = body.value;
+      // 단어 카드 쓰기는 가짜 표에 남긴다 — 실제 서버처럼, 다시 받으면 쓴 카드가 보이게
+      if (t === 'vocab_cards') (Array.isArray(body) ? body : [body]).forEach(row => { const c = row && (row.data || row); if (!c || !c.id) return;
+        const i = D.vocab_cards.findIndex(x => x.id === c.id); if (i >= 0) D.vocab_cards[i] = c; else D.vocab_cards.push(c); });
+    } catch (e) { }
     return r.fulfill({ status: 201, contentType: 'application/json', body: '[]' });
   }
   if (t === 'settings') {
@@ -104,6 +108,8 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
     SETTINGS = Object.assign({}, opts.settings || {});
     const ctx = await browser.newContext({ viewport: vp || { width: 1366, height: 800 }, locale: 'ko-KR', acceptDownloads: true });
     await ctx.addInitScript(s => { try { localStorage.setItem('pp_session', JSON.stringify(s)); localStorage.setItem('pp_lastBackup', new Date().toISOString().slice(0, 7)); } catch (e) { } }, sess);
+    // token — 선생님 토큰이 있는 탭처럼 (지어낸 값)
+    if (opts.token) await ctx.addInitScript(() => { try { sessionStorage.setItem('pp_auth', JSON.stringify({ role: 'teacher', sid: '', access_token: 'h.fake-teacher.s', refresh_token: 'r-fake', expires_at: Date.now() + 3600e3 })); } catch (e) { } });
     const page = await ctx.newPage();
     page.on('pageerror', e => errs.push(String(e.message).slice(0, 160)));
     await page.route('**/rest/v1/**', serve);
@@ -315,7 +321,7 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
         n2: { readings: n2.readings.length },
       };
     });
-    ok('① 새로 끝난 줄이 done · doneBy class5 · doneAt = lastAt (옛 줄은 hwIdx 를 채운다)', r.l1 && r.l1.done === true && r.l1.doneBy === 'class5' && r.l1.doneAt === '2026-11-18 20:01:00' && r.l1.hwIdx === '1', JSON.stringify(r.l1));
+    ok('① 새로 끝난 줄이 done · doneBy class5 · doneAt = lastAt(한국 시각 → ISO) (옛 줄은 hwIdx 를 채운다)', r.l1 && r.l1.done === true && r.l1.doneBy === 'class5' && r.l1.doneAt === '2026-11-18T11:01:00.000Z' && r.l1.hwIdx === '1', JSON.stringify(r.l1));
     ok('② 날짜가 옮겨진 과제는 줄이 옮겨지고 둘이 되지 않는다', r.l3.length === 1 && r.l3[0].date === '2026-11-23' && r.stats.moved === 1, JSON.stringify(r.l3));
     ok('③ 사라진 과제는 오늘 뒤 줄만 지운다 (지난 줄은 남긴다)', !r.l4 && !!r.l0 && r.stats.removed === 1, JSON.stringify({ l4: r.l4, l0: r.l0 }));
     ok("④ 손으로 체크한 줄은 그대로이고 '다른 곳' 1건", r.l2 && r.l2.done === true && r.l2.doneBy === 'teacher' && r.other.length === 1 && r.other[0].unit === 'L2', JSON.stringify(r.other));
@@ -326,7 +332,7 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
     ok('리딩앤 — 책 목록에 있던 책은 완료 원서를 새로 만들지 않는다 · 원서 DB 의 같은 제목은 bookId 를 잇는다', JSON.stringify(r.n1.tb) === '["보기 여우|lb9"]', JSON.stringify(r.n1.tb));
     const sch = r.n1.sch || [];
     ok("리딩앤 — '리딩앤' 주말 숙제 줄이 읽은 날만 done · 손으로 체크한 줄은 그대로", sch.length === 3 && sch[0].done === true && sch[0].doneBy === 'readingn' && !sch[1].done && sch[2].doneBy === 'teacher', JSON.stringify(sch));
-    ok('리딩앤 단어 — 카드가 있으면 본 횟수만, 없으면 새 카드 (단원 자리에 그날 읽은 책)', JSON.stringify(r.n1.expose) === '["Fox"]' && r.n1.add.length === 1 && r.n1.add[0].word === 'den' && r.n1.add[0].srcUnit === '보기 여우, 보기 곰', JSON.stringify(r.n1.add));
+    ok('리딩앤 단어 — 카드가 있으면 본 횟수만, 없으면 새 카드 (단원 자리에 그날 읽은 책)', JSON.stringify(r.n1.expose) === '["Fox"]' && r.n1.add.length === 1 && r.n1.add[0].word === 'den' && r.n1.add[0].srcUnit === '보기 여우 / 보기 곰', JSON.stringify(r.n1.add));
     await ctx.close();
   }
 
@@ -340,16 +346,20 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
       { date: shift(today_, -2), book: '보기 클래스5 북', unit: 'Lesson 1' },
       { date: shift(today_, -1), book: '보기 클래스5 북', unit: 'Lesson 2', done: true, doneBy: 'teacher' },
       { date: shift(today_, 1), book: '보기 클래스5 북', unit: 'Lesson 3' }] });
-    const FN = { probe: 0, class5: 0, readingn: 0, status: 200 };
+    // needToken — 선생님 토큰이 없으면 401 · c5Empty/rnWords/rnDays — 응답 바꿔 끼우기 · bodies — 보낸 요청
+    const FN = { probe: 0, class5: 0, readingn: 0, status: 200, needToken: false, bodies: [], c5Empty: false, rnWords: null, rnDays: null };
     const RN_WORDS = [{ word: 'acorn', registeredAt: Date.now() - 86400000 }, { word: 'cliff', registeredAt: Date.now() - 86400000 }, { word: 'zephyrine', registeredAt: Date.now() - 86400000 }];
     const fnRoute = r => {
       const u = r.request().url();
       if (!/\/functions\/v1\/ext-sync/.test(u)) return r.fulfill({ status: 400, contentType: 'application/json', body: '{}' });
       if (FN.status !== 200) return r.fulfill({ status: FN.status, contentType: 'application/json', body: '{}' });
       let b = {}; try { b = JSON.parse(r.request().postData() || '{}'); } catch (e) { }
+      FN.bodies.push(b);
+      if (FN.needToken && !/fake-teacher/.test(r.request().headers()['authorization'] || '')) { if (b.probe) FN.probe++; return r.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"auth"}' }); }
       if (b.probe) { FN.probe++; return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, class5: true, readingn: true }) }); }
       if (b.source === 'class5') {
         FN.class5++;
+        if (FN.c5Empty) return r.fulfill({ status: 200, contentType: 'application/json', body: '{"more":false,"gone":[],"rows":[]}' });
         return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ more: false, gone: [], rows: [
           { date: shift(today_, -2), hwIdx: '501', book: '보기 클래스5 북', unit: 'Lesson 1', progress: 100, clear: true, lastAt: shift(today_, -2) + ' 19:00:00', acnt: 3, ecnt: 3 },
           { date: shift(today_, -1), hwIdx: '502', book: '보기 클래스5 북', unit: 'Lesson 2', progress: 40, clear: false, lastAt: '', acnt: 3, ecnt: 1 },
@@ -357,12 +367,12 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
       }
       FN.readingn++;
       return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
-        days: [{ date: shift(today_, -1), books: [{ title: '보기 리딩앤 여우', series: '보기 시리즈', level: 'L2', stages: 3, completed: true }] }],
-        words: RN_WORDS.filter(w => w.registeredAt > (+b.wordsSince || 0)) }) });
+        days: FN.rnDays || [{ date: shift(today_, -1), books: [{ title: '보기 리딩앤 여우', category: '보기 분류', series: '보기 시리즈', level: 'L2', stages: 3, completed: true }] }],
+        words: (FN.rnWords || RN_WORDS).filter(w => w.registeredAt > (+b.wordsSince || 0)) }) });
     };
     // 6시간 안 — 저절로 돌지 않는다
     {
-      const { ctx } = await mk({ role: 'teacher' }, null, { fnRoute, settings: { extSyncAt: { at: new Date(Date.now() - 3600e3).toISOString() } } });
+      const { ctx } = await mk({ role: 'teacher' }, null, { fnRoute, token: true, settings: { extSyncAt: { at: new Date(Date.now() - 3600e3).toISOString() } } });
       await wait(5000);
       ok('6시간 안에 다시 열면 저절로 돌지 않는다 (probe 만)', FN.class5 === 0 && FN.readingn === 0 && FN.probe >= 1, JSON.stringify({ c5: FN.class5, rn: FN.readingn, probe: FN.probe }));
       await ctx.close();
@@ -389,11 +399,13 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
           const cards = _cache.vocab_cards.filter(c => c.sid === 'xs-s1');
           const z = cards.find(c => c.word === 'zephyrine'), cl = cards.find(c => c.word === 'cliff'), cb = cards.find(c => c.word === 'cobblestone');
           const tb = (_cache.textbooks || []).find(t => t.sid === 'xs-s1' && t.title === '보기 클래스5 북');
-          return { line, sch: a.schedule, z, cl, cb, tb, rd: (_cache.readings || []).filter(x => x.via === 'readingn').length };
+          return { line, sch: a.schedule, z, cl, cb, tb, rd: (_cache.readings || []).filter(x => x.via === 'readingn').length, rdRow: (_cache.readings || []).find(x => x.via === 'readingn') };
         });
         ok("결과 한 줄 — '클래스5 완료 1건 · 새 과제 0건 · 리딩앤 1권 · 새 단어 2개 · 다른 곳 1건'", r.line === '클래스5 완료 1건 · 새 과제 0건 · 리딩앤 1권 · 새 단어 2개 · 다른 곳 1건', r.line);
         ok('assignments 쓰기 1건 (클래스5 숙제 한 줄) · 줄에 hwIdx', writes.by.assignments === 1 && r.sch.every(x => x.hwIdx) && r.sch[0].done === true && r.sch[0].doneBy === 'class5', JSON.stringify(writes.by));
         ok('클래스5 로 끝난 단원의 단어가 단어장에 (via class5 · 본 횟수 1) · 줄에 vocabAt', r.cb && r.cb.via === 'class5' && r.cb.seen === 1 && r.sch[0].vocabAt === today, JSON.stringify(r.cb));
+        ok('클래스5 단어 카드 — source=교재 이름 · srcUnit=단원 · addedDate=끝낸 날(오늘 아님) · doneAt 은 ISO', r.cb && r.cb.source === '보기 클래스5 북' && r.cb.srcUnit === 'Lesson 1' && r.cb.addedDate === shift(today, -2) && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.000Z$/.test(r.sch[0].doneAt), JSON.stringify({ s: r.cb && r.cb.source, u: r.cb && r.cb.srcUnit, d: r.cb && r.cb.addedDate, at: r.sch[0].doneAt }));
+        ok("리딩앤 읽기 기록 — series=분류 · rnLevel='시리즈 레벨'", r.rdRow && r.rdRow.series === '보기 분류' && r.rdRow.rnLevel === '보기 시리즈 L2', JSON.stringify(r.rdRow));
         ok('교재 목록(via class5) — 시작·현재 단원 (손으로 체크한 Lesson 2 까지)', r.tb && r.tb.via === 'class5' && r.tb.startUnit === 'Lesson 1' && r.tb.currentUnit === 'Lesson 2' && r.tb.completed === false, JSON.stringify(r.tb));
         ok('리딩앤 새 단어 — 앱 안 교재에 있으면 뜻을 잇고(cliff=절벽), 없으면 뜻이 빈 채 생긴다', r.cl && r.cl.meaning === '절벽' && r.cl.srcType === 'readingn' && r.z && r.z.meaning === '' && r.z.srcUnit === '보기 리딩앤 여우', JSON.stringify([r.cl, r.z]));
         // 다른 곳 목록
@@ -452,7 +464,7 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
     // 6시간이 지났으면 뒤에서 한 번
     {
       FN.class5 = 0; FN.readingn = 0;
-      const { ctx, page } = await mk({ role: 'teacher' }, null, { fnRoute, settings: { extSyncAt: { at: new Date(Date.now() - 7 * 3600e3).toISOString() } } });
+      const { ctx, page } = await mk({ role: 'teacher' }, null, { fnRoute, token: true, settings: { extSyncAt: { at: new Date(Date.now() - 7 * 3600e3).toISOString() } } });
       await page.waitForFunction(() => _ext && _ext.res, null, { timeout: 15000 }).catch(() => { });
       ok('6시간이 지났으면 앱을 열 때 뒤에서 한 번 돈다', FN.class5 === 1 && FN.readingn === 1, JSON.stringify({ c5: FN.class5, rn: FN.readingn }));
       await ctx.close();
@@ -462,12 +474,138 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
       const failRoute = r => { let b = {}; try { b = JSON.parse(r.request().postData() || '{}'); } catch (e) { }
         if (b.probe) return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"class5":true,"readingn":true}' });
         return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ error: 'changed', source: b.source }) }); };
-      const { ctx, page } = await mk({ role: 'teacher' }, null, { fnRoute: failRoute, settings: { extSyncAt: { at: new Date(Date.now() - 7 * 3600e3).toISOString() } } });
+      const { ctx, page } = await mk({ role: 'teacher' }, null, { fnRoute: failRoute, token: true, settings: { extSyncAt: { at: new Date(Date.now() - 7 * 3600e3).toISOString() } } });
       await page.waitForFunction(() => _ext && _ext.res, null, { timeout: 15000 }).catch(() => { });
       const r = await page.evaluate(async () => { swTab('t-assign'); await new Promise(r => setTimeout(r, 400)); return { small: (document.getElementById('ext-head') || {}).textContent || '', confirm: (document.getElementById('m-confirm') || {}).className || '' }; });
       ok("실패는 조용히 — '맞추지 못함 · 다시' (확인 창 없음)", /맞추지 못함 · 다시/.test(r.small) && !/open|show|on\b/.test(r.confirm), JSON.stringify(r));
       await ctx.close();
     }
+  // ═══ ③ 실제 자료와 견준 뒤 고친 것 (Aside 확인 2026-11-28) ═══
+  console.log('\n[③ 교재 목록·범위·옛 줄·시각·꼴]');
+  {
+    const { ctx, page } = await mk({ role: 'teacher' });
+    const r = await page.evaluate(() => {
+      const T = '2026-11-20';
+      const U = n => 'Unit ' + String(n).padStart(2, '0');
+      // 12단원 교재에서 숙제 줄에 있는 10단원(03~07·10~14 처럼 건너뛰며)만 모두 끝냄
+      const skip = [1, 2, 3, 4, 5, 8, 9, 10, 11, 12];
+      const a = { schedule: [
+        ...skip.map((u, i) => ({ date: '2026-10-' + String(i + 1).padStart(2, '0'), book: '지어낸 교재 가', unit: U(u), done: true, doneBy: 'class5', doneAt: '2026-10-' + String(i + 1).padStart(2, '0') + 'T11:00:00.000Z' })),
+        { date: '2026-11-01', book: '지어낸 교재 나', unit: U(1), done: true, doneBy: 'class5', doneAt: '2026-11-01T11:00:00.000Z' },
+        { date: '2026-11-02', book: '지어낸 교재 나', unit: U(2), done: true, doneBy: 'class5', doneAt: '2026-11-02T11:00:00.000Z' },
+        { date: '2026-12-05', book: '지어낸 교재 다', unit: U(1) }, { date: '2026-12-06', book: '지어낸 교재 다', unit: U(2) },   // 앞으로만
+        { date: T, book: '지어낸 교재 라', unit: U(1) }, { date: '2026-11-21', book: '지어낸 교재 라', unit: U(2) },             // 오늘 시작
+      ] };
+      const units = t => Array.from({ length: 12 }, (_, i) => U(i + 1));
+      const out1 = ppExtC5Books([], a, 's', units, T);
+      const ga = out1.find(t => t.title === '지어낸 교재 가');
+      // 이미 완료로 적혀 있던 교재 (완료일 2026-10-20) — 다시 합쳐도 그대로
+      const saved = [{ sid: 's', id: 'tb-n', title: '지어낸 교재 나', via: 'class5', type: '교재', completed: true, completedDate: '2026-10-20', active: false, startUnit: U(1), currentUnit: U(2) }];
+      const out2 = ppExtC5Books(saved, a, 's', units, T);
+      // 그 교재 줄이 다시 미완료가 되면 되돌린다
+      const a2 = JSON.parse(JSON.stringify(a)); a2.schedule.push({ date: '2026-11-25', book: '지어낸 교재 나', unit: U(3) });
+      const out3 = ppExtC5Books(saved, a2, 's', units, T);
+      // 옛 줄 지우기 — 읽은 범위 안·오늘 뒤·hwIdx 없음·응답에 없음 (다 읽었을 때만)
+      const base = { id: 'x', sid: 's', schedule: [
+        { date: '2026-11-10', book: '지어낸 교재 마', unit: 'L1' },                                  // 지난 줄
+        { date: '2026-11-25', book: '지어낸 교재 마', unit: 'L5' },                                  // 앞날 · 응답에 없음 → 지움
+        { date: '2026-11-26', book: '지어낸 교재 마', unit: 'L6', done: true, doneBy: 'teacher' },   // 손으로 체크
+        { date: '2026-11-27', book: '지어낸 교재 마', unit: 'Lesson 07' },                           // 응답의 'lesson 7' 과 느슨하게 맞음
+        { date: '2027-12-01', book: '지어낸 교재 마', unit: 'L9' },                                  // 읽은 범위 밖
+      ] };
+      const rows = [{ date: '2026-11-27', hwIdx: '77', book: '지어낸 교재 마', unit: 'lesson 7', clear: false, progress: 0, lastAt: '' }];
+      const rng = { from: '2026-11-06', to: '2027-10-16' };
+      const cDone = ppExtMergeClass5(base, rows, [], T, { ...rng, complete: true });
+      const cMore = ppExtMergeClass5(base, rows, [], T, { ...rng, complete: false });
+      const iso = ppKstToIso('2026-11-27 20:31:54');
+      const dz = ppExtMergeClass5({ sid: 's' }, [{ date: '2026-11-27', hwIdx: '1', book: 'b', unit: 'u', clear: true, progress: 100, lastAt: '2026-11-27 20:31:54' }], [], T).assign.schedule[0].doneAt;
+      // 리딩앤 꼴
+      const n = ppExtMergeReadingn({ sid: 's', readings: [], textbooks: [], library: [], assigns: [{ id: 'w', sid: 's', schedule: [{ date: '2026-11-15', book: '리딩앤' }] }], cards: [] },
+        [{ date: '2026-11-15', books: [{ title: ' 지어낸 여우책 ', category: '지어낸 분류', series: '지어낸 시리즈', level: 'Level 2', completed: true }] },
+         { date: '2026-11-15', books: [{ title: '지어낸 여우책', category: '지어낸 분류', series: '지어낸 시리즈', level: 'Level 2', completed: true }, { title: '지어낸 곰책', series: '지어낸 시리즈', level: 'Level 1' }] }],
+        [{ word: 'den', registeredAt: Date.parse('2026-11-15T03:00:00Z') }], T);
+      return { out1: out1.map(t => t.title + '|' + t.completed + '|' + (t.completedDate || '')), ga, out2, out3: out3.map(t => t.title + '|' + t.completed + '|' + (t.completedDate || '')),
+        cDone: cDone.assign.schedule.map(x => x.unit), cMore: cMore.assign.schedule.map(x => x.unit), l7: cDone.assign.schedule.find(x => x.hwIdx === '77'), newHw: cDone.stats.newHw,
+        iso, dz, rd: n.readings, tb: n.textbooks, sch: n.assigns[0].schedule[0], add: n.add };
+    });
+    ok("교재 12단원 중 숙제 줄의 10단원을 모두 끝냄 → 완료 · 완료일 = 마지막으로 끝낸 날", r.ga && r.ga.completed === true && r.ga.completedDate === '2026-10-10', JSON.stringify(r.ga));
+    ok('이미 완료로 적힌 교재 — 다시 합쳐도 완료 그대로 · completedDate 안 바뀜 (쓰기 없음)', r.out2.every(t => t.title !== '지어낸 교재 나'), JSON.stringify(r.out2));
+    ok('그 교재 줄이 다시 미완료가 되면 진행으로 되돌린다', r.out3.includes('지어낸 교재 나|false|'), JSON.stringify(r.out3));
+    ok("앞으로만 잡힌 교재는 목록에 생기지 않는다 · 오늘 시작한 교재는 '진행' 으로 생긴다", !r.out1.some(x => x.startsWith('지어낸 교재 다')) && r.out1.includes('지어낸 교재 라|false|'), JSON.stringify(r.out1));
+    ok('hwIdx 없는 앞날 줄이 응답에 없으면 지워진다 · 지난 줄·손으로 체크한 줄·범위 밖 줄은 남는다', JSON.stringify(r.cDone) === JSON.stringify(['L1', 'L6', 'lesson 7', 'L9']), JSON.stringify(r.cDone));
+    ok('more:true 인 동안(다 읽지 못함)에는 지우지 않는다', r.cMore.includes('L5'), JSON.stringify(r.cMore));
+    ok("옛 줄 'Lesson 07' 이 응답의 'lesson 7' 과 맞아 hwIdx 를 받는다 (새 줄 0)", r.l7 && r.l7.date === '2026-11-27' && r.newHw === 0, JSON.stringify(r.l7) + ' newHw ' + r.newHw);
+    ok("lastAt '2026-11-27 20:31:54'(한국 시각) → doneAt '2026-11-27T11:31:54.000Z'", r.iso === '2026-11-27T11:31:54.000Z' && r.dz === '2026-11-27T11:31:54.000Z', r.iso + ' · ' + r.dz);
+    ok("리딩앤 읽기 기록 꼴 — series='지어낸 분류' · rnLevel='지어낸 시리즈 Level 2' · 같은 책·같은 날은 한 줄(앞뒤 공백 무시)",
+      r.rd.filter(x => x.title === '지어낸 여우책').length === 1 && r.rd[0].series === '지어낸 분류' && r.rd[0].rnLevel === '지어낸 시리즈 Level 2' && r.rd.length === 2 && r.rd[1].series === '지어낸 시리즈', JSON.stringify(r.rd));
+    ok("완료 원서 줄에 currentUnit:'' · 리딩앤 숙제 줄 doneAt 은 그날 21:00 UTC", r.tb.length === 1 && r.tb[0].currentUnit === '' && r.sch.doneAt === '2026-11-15T21:00:00.000Z', JSON.stringify([r.tb, r.sch]));
+    ok("리딩앤 새 단어의 srcUnit 은 ' / ' 로 잇는다", r.add[0] && r.add[0].srcUnit === '지어낸 여우책 / 지어낸 곰책', JSON.stringify(r.add));
+    await ctx.close();
+  }
+  {
+    // 읽는 범위 — 평소 오늘-14 ~ 오늘+330 · 전체는 13달 이하 두 번
+    const { pathToFileURL } = require('url');
+    const P = await import(pathToFileURL(path.join(ROOT, 'supabase', 'functions', 'ext-sync', 'parse.js')).href);
+    FN.bodies = []; FN.c5Empty = true; FN.rnWords = []; FN.needToken = false;
+    const { ctx, page } = await mk({ role: 'teacher' }, null, { fnRoute, settings: { extSyncAt: { at: new Date(Date.now() - 600e3).toISOString(), rnWordsSince: 1 } } });
+    await wait(3500);
+    await page.evaluate(async () => { await extSyncRun({}); });
+    const n1 = FN.bodies.filter(b => b.source === 'class5');
+    ok('평소 실행이 보내는 from·to = 오늘-14 · 오늘+330', n1.length === 1 && n1[0].from === shift(today, -14) && n1[0].to === shift(today, 330), JSON.stringify(n1.map(b => [b.from, b.to])));
+    FN.bodies = [];
+    await page.evaluate(async () => { await extSyncRun({ full: true }); });
+    const n2 = FN.bodies.filter(b => b.source === 'class5');
+    const mon = n2.map(b => P.monthsBetween(b.from, b.to).length);
+    ok('전체 실행은 두 번으로 나뉘고 각각 13달 이하 · 오늘-180 ~ 오늘+330 을 빈틈없이', n2.length === 2 && mon.every(m => m <= 13) && n2[0].from === shift(today, -180) && n2[1].to === shift(today, 330) && shift(n2[0].to, 1) === n2[1].from, JSON.stringify(n2.map(b => [b.from, b.to])) + ' 달 ' + mon.join(','));
+    await ctx.close();
+    FN.c5Empty = false; FN.rnWords = null;
+  }
+  {
+    // 리딩앤 단어 첫 실행 — rnWordsSince 없음 + 이미 카드가 있는 단어 3개 → vocab_cards 쓰기 0
+    FN.c5Empty = true; FN.rnDays = []; const t0 = Date.now() - 86400000;
+    FN.rnWords = [{ word: 'acorn', registeredAt: t0 }, { word: 'brook', registeredAt: t0 }, { word: 'fern', registeredAt: t0 }];
+    const { ctx, page } = await mk({ role: 'teacher' }, null, { fnRoute, settings: { extSyncAt: { at: new Date(Date.now() - 600e3).toISOString() } } });
+    await wait(3500);
+    writes.n = 0; writes.by = {}; writes.bodies = [];
+    await page.evaluate(async () => { await extSyncRun({}); });
+    ok('rnWordsSince 가 비어 있는 첫 실행 — 카드가 있는 단어 3개는 본 횟수를 올리지 않는다 (vocab_cards 쓰기 0)', !writes.by.vocab_cards && SETTINGS.extSyncAt && +SETTINGS.extSyncAt.rnWordsSince === t0, JSON.stringify(writes.by) + ' since ' + (SETTINGS.extSyncAt && SETTINGS.extSyncAt.rnWordsSince));
+    FN.rnWords = [{ word: 'acorn', registeredAt: Date.now() }];
+    const seen0 = (D.vocab_cards.find(c => c.sid === 'xs-s1' && c.word === 'acorn') || {}).seen || 0;
+    writes.n = 0; writes.by = {}; writes.bodies = [];
+    await page.evaluate(async () => { await extSyncRun({}); });
+    const up = writes.bodies.filter(w => w.t === 'vocab_cards').map(w => (Array.isArray(w.body) ? w.body[0] : w.body)).map(b => b && (b.data || b)).find(c => c && c.word === 'acorn');
+    ok('그 다음 실행부터는 새로 등록된 단어(카드 있음)의 본 횟수가 오른다 (+1)', up && up.seen === seen0 + 1, JSON.stringify(up && { word: up.word, seen: up.seen, before: seen0 }));
+    await ctx.close();
+    FN.c5Empty = false; FN.rnWords = null; FN.rnDays = null;
+  }
+  {
+    // 토큰이 없을 때 — [선생님 로그인 후 맞추기] → 비밀번호 창 → 가짜 로그인 → 한 번 돈다
+    FN.needToken = true; FN.class5 = 0; FN.readingn = 0; FN.probe = 0;
+    const { ctx, page } = await mk({ role: 'teacher' }, null, { fnRoute, settings: { extSyncAt: { at: new Date(Date.now() - 7 * 3600e3).toISOString() } } });
+    await page.route('**/auth/v1/token**', r => { let b = {}; try { b = JSON.parse(r.request().postData() || '{}'); } catch (e) { }
+      if (b.password === 'pw-fake-ok') return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ access_token: 'h.fake-teacher.s', refresh_token: 'r-fake', expires_in: 3600 }) });
+      return r.fulfill({ status: 400, contentType: 'application/json', body: '{"error":"invalid_grant"}' }); });
+    await wait(4500);
+    const auto = { c5: FN.class5, rn: FN.readingn, probe: FN.probe };
+    ok('토큰이 없으면 저절로 도는 쪽은 함수 요청 0건', auto.c5 === 0 && auto.rn === 0 && auto.probe === 0, JSON.stringify(auto));
+    const b1 = await page.evaluate(async () => { swTab('t-assign'); await new Promise(r => setTimeout(r, 1200)); const b = document.getElementById('ext-btn'); return { txt: b && b.textContent, dis: b && b.disabled }; });
+    ok("probe 'auth' → 단추 글이 '선생님 로그인 후 맞추기' (눌림)", b1.txt === '선생님 로그인 후 맞추기' && !b1.dis, JSON.stringify(b1));
+    const w = await page.evaluate(async () => {
+      document.getElementById('ext-btn').click(); await new Promise(r => setTimeout(r, 200));
+      document.getElementById('ext-login-pw').value = 'pw-fake-wrong'; await extLoginGo();
+      return { err: document.getElementById('ext-login-err').textContent, open: document.getElementById('m-ext-login').style.display !== 'none', pw: document.getElementById('ext-login-pw').value };
+    });
+    ok("비밀번호가 틀리면 그 창에 '비밀번호가 맞지 않아요' · 입력 칸은 비운다", w.err === '비밀번호가 맞지 않아요' && w.open && w.pw === '', JSON.stringify(w));
+    await page.screenshot({ path: path.join(OUT, 'ext_login.png') });
+    judge('선생님 로그인 작은 창', await page.evaluate(MEASURE, { sel: '#m-ext-login .mdl' }));
+    const g = await page.evaluate(async () => {
+      document.getElementById('ext-login-pw').value = 'pw-fake-ok'; await extLoginGo();
+      return { open: document.getElementById('m-ext-login').style.display !== 'none', line: (document.querySelector('#ext-res .ext-res-line') || {}).textContent || '', stored: JSON.stringify(Object.assign({}, localStorage)).includes('pw-fake-ok') || JSON.stringify(Object.assign({}, sessionStorage)).includes('pw-fake-ok') };
+    });
+    ok('가짜 로그인 뒤 맞추기가 한 번 돈다 · 비밀번호는 어디에도 남지 않는다', !g.open && FN.class5 === 1 && FN.readingn === 1 && /^클래스5 완료/.test(g.line) && !g.stored, JSON.stringify({ g, c5: FN.class5, rn: FN.readingn }));
+    await ctx.close();
+    FN.needToken = false;
+  }
     // 함수가 아직 없으면 '연동 준비 중'
     {
       FN.status = 404;
