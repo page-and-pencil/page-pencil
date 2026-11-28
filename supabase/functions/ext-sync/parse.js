@@ -52,7 +52,8 @@ export function c5LoginOk(text) {
 // 과제 달력 GET /homeworks?d=YYYY-MM-01
 //   a.btn-std[data-idx=학생번호][data-date] 안의 .hw-item[data-idx=과제번호][data-acnt][data-ecnt]
 //   → 그 학생의 [{date, hwIdx, acnt, ecnt}]
-//   달력 칸(btn-std) 자체가 하나도 없으면 'changed'. 그 학생 칸이 없는 달은 빈 배열(그달 과제 없음).
+//   그 학생 칸이 없는 달은 빈 배열(그달 과제 없음). 아무에게도 과제가 없는 달은 칸(btn-std)이 하나도 없지만
+//   달력 틀(div.cal-row)은 있다 — 그것도 빈 배열. 틀도 칸도 없으면 'changed'(사이트 화면이 바뀜).
 export function parseC5Calendar(html, studentIdx) {
   const s = String(html || '');
   if (c5IsLoginPage(s)) throw new ExtError('login', 'class5');
@@ -75,7 +76,8 @@ export function parseC5Calendar(html, studentIdx) {
       out.push({ date: a['data-date'], hwIdx: String(h['data-idx']), acnt: +h['data-acnt'] || 0, ecnt: +h['data-ecnt'] || 0 });
     }
   }
-  if (!cells) throw new ExtError('changed', 'class5');
+  // 과제가 하나도 없는 달은 칸(btn-std)이 없다 — 달력 틀(cal-row)이 있으면 빈 달이다 (2026-11-28 실제 화면 확인)
+  if (!cells && !/\bcal-row\b/.test(s)) throw new ExtError('changed', 'class5');
   return out;
 }
 // 'var user_hw_list = [...]' 의 배열을 그대로 떼어 낸다 (문자열 안의 괄호는 센다에서 뺀다)

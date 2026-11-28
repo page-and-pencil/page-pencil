@@ -234,6 +234,14 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
     ok("달력 — 기대한 칸(btn-std)이 없으면 'changed'", code === 'changed', code);
     code = ''; try { P.parseC5Calendar('<form><input name="login_id"><input type="password" name="login_pwd"></form>', 101); } catch (e) { code = e.code; }
     ok("달력 자리에 로그인 화면이 오면 'login'", code === 'login', code);
+    // 아무에게도 과제가 없는 달 — 달력 틀(cal-row)과 날짜 칸만 있고 btn-std 는 없다 (지어낸 꼴)
+    const emptyMonth = '<div class="calendar"><div class="row cal-row row-cols-7">' + Array.from({ length: 42 }, (_, i) => '<div class="col"><span class="day">' + ((i % 30) + 1) + '</span></div>').join('') + '</div></div>';
+    let em = null; code = ''; try { em = P.parseC5Calendar(emptyMonth, 101); } catch (e) { code = e.code; }
+    ok('과제가 하나도 없는 달(달력 틀만 있고 칸 없음) → 빈 배열', Array.isArray(em) && em.length === 0 && !code, JSON.stringify(em) + ' ' + code);
+    code = ''; try { P.parseC5Calendar('<div class="month-list"><span class="day">1</span></div>', 101); } catch (e) { code = e.code; }
+    ok("틀도 칸도 없으면 'changed'", code === 'changed', code);
+    code = ''; try { P.parseC5Calendar('<div class="row cal-row"></div><form><input name="login_id"><input type="password" name="login_pwd"></form>', 101); } catch (e) { code = e.code; }
+    ok("로그인 화면이면 (틀이 섞여 있어도) 'login'", code === 'login', code);
     const det = '<script>var a=1;\nvar user_hw_list = [{"hw_idx":"9001","book_title":"보기 클래스5 북","title":"Lesson 1 [시작]","end_date":"2026-11-03 23:59:00","progress":"100","is_clear":"1","last_submit_date":"2026-11-03 19:20:11"},'
       + '{"hw_idx":9002,"book_title":"보기 클래스5 북","title":"Lesson 2","end_date":"2026-11-03","progress":"40","is_clear":"0","last_submit_date":""}];\nvar other = [1];</script>';
     const d = P.parseC5Detail(det, '2026-11-03');
