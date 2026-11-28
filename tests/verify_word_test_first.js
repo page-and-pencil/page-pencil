@@ -11,7 +11,11 @@ const { chromium } = require(path.join(ROOT, 'node_modules', 'playwright'));
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const pass = [], fail = [];
 const ok = (n, c, note) => { (c ? pass : fail).push(n); console.log((c ? '  OK  ' : '  X   ') + n + (note ? ' — ' + note : '')); };
-const OUT = process.env.PP_TEST_OUT ? path.join(process.env.PP_TEST_OUT, 'wordtest') : path.join(__dirname, 'shots', 'wordtest');
+const OUT0 = process.env.PP_TEST_OUT ? path.join(process.env.PP_TEST_OUT, 'wordtest') : path.join(__dirname, 'shots', 'wordtest');
+// PP_SHOTS_BEFORE=1 — 바꾸기 전 앱(PP_BASE_URL)에서 같은 자리를 찍기만 한다 (판정 없음). 그림은 wordtest/before/
+const BEFORE = process.env.PP_SHOTS_BEFORE === '1';
+const BASE = process.env.PP_BASE_URL || 'http://localhost:5500';
+const OUT = BEFORE ? path.join(OUT0, 'before') : OUT0;
 fs.mkdirSync(OUT, { recursive: true });
 
 const pad = n => String(n).padStart(2, '0');
@@ -110,13 +114,13 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
     await ctx.addInitScript(s => { try { localStorage.setItem('pp_session', JSON.stringify(s)); localStorage.setItem('pp_lastBackup', new Date().toISOString().slice(0, 7));
       // 알림 권한이 있는 기기처럼 — 켜 둔 학습 알림이 있어도 꺼진 동안은 울리지 않아야 한다
       try { Object.defineProperty(window, 'Notification', { configurable: true, value: Object.assign(function () { window.__ntf = (window.__ntf || 0) + 1; }, { permission: 'granted', requestPermission: async () => 'granted' }) }); } catch (e) { }
-      window.open = () => ({ document: { write: h => { window.__printed = (window.__printed || '') + h; }, close() { } }, print() { }, focus() { }, close() { } });
+      window.open = () => ({ document: { open() { }, write: h => { window.__printed = (window.__printed || '') + h; }, close() { } }, print() { }, focus() { }, close() { } });
     } catch (e) { } }, sess);
     const page = await ctx.newPage();
     page.on('pageerror', e => errs.push(String(e.message).slice(0, 160)));
     await page.route('**/rest/v1/**', serve);
     await page.route('**/functions/v1/**', r => r.fulfill({ status: 400, contentType: 'application/json', body: '{}' }));
-    await page.goto('http://localhost:5500/index.html', { waitUntil: 'domcontentloaded', timeout: 90000 });
+    await page.goto(BASE + '/index.html', { waitUntil: 'domcontentloaded', timeout: 90000 });
     await page.waitForFunction(() => { try { return (_cache.students || []).length > 0; } catch (e) { return false; } }, null, { timeout: 120000 });
     await wait(1500);
     return { ctx, page };
@@ -201,6 +205,23 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
   };
 
   let CUR = undefined;   // undefined = 값 없음('off' 로 본다)
+  if (BEFORE) {
+    const shot = async (sess, vp, fn, name) => { const { ctx, page } = await mk(sess, vp, CUR); try { await fn(page); } catch (e) { console.log('  · ' + name + ' — ' + String(e.message).slice(0, 80)); } await ctx.close(); };
+    await shot(stuSess, { width: 390, height: 780 }, async p => { await p.screenshot({ path: path.join(OUT, 'off_home.png'), fullPage: true });
+      await p.evaluate(async () => { swStuTab('st-vocab'); await new Promise(r => setTimeout(r, 600)); }); await p.screenshot({ path: path.join(OUT, 'off_vocab.png') }); }, '학생');
+    await shot({ role: 'parent', sid: 'wt-s1' }, { width: 390, height: 780 }, async p => { await wait(800); await p.screenshot({ path: path.join(OUT, 'off_parent.png'), fullPage: true }); }, '학부모');
+    await shot({ role: 'teacher' }, { width: 1366, height: 900 }, async p => {
+      await p.evaluate(async () => { swTab('t-class'); await new Promise(r => setTimeout(r, 300)); openClassLesson('wt-c1', ppToday()); await new Promise(r => setTimeout(r, 700)); });
+      const el = await p.$('.cl-stu-row[data-sid="wt-s1"]'); if (el) await el.screenshot({ path: path.join(OUT, 'record_line.png') });
+      await p.evaluate(async () => { closeClsRecord(); window.__printed = ''; openVocabPaper('wt-s1'); await new Promise(r => setTimeout(r, 300));
+        const bs = document.getElementById('vp-book'); bs.value = 'wt-tb1'; vpBookChange(); [...document.getElementById('vp-units').options].forEach(o => { o.selected = /Unit [12]$/.test(o.value); });
+        await makeVocabPaper(); });
+      const h = await p.evaluate(() => window.__printed || '');
+      if (h) { const p2 = await p.context().newPage(); await p2.setContent(h.replace(/<script[\s\S]*?<\/script>/g, '')); await p2.screenshot({ path: path.join(OUT, 'paper.png'), fullPage: true }); await p2.close(); }
+    }, '선생님');
+    console.log('앞 그림: ' + OUT);
+    await browser.close(); process.exit(0);
+  }
 
   // ═══ ① 값이 없을 때 — 꺼짐 ═══
   console.log('\n[① wordApp 값 없음 = 꺼짐]');
@@ -301,6 +322,118 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
     await ctx.close();
   }
 
+  // ═══ ② 수업 기록에서 단어 테스트 ═══
+  console.log('\n[② 수업 기록의 단어 테스트]');
+  CUR = undefined;
+  {
+    const { ctx, page } = await mk({ role: 'teacher' }, { width: 1366, height: 900 }, CUR);
+    // [11] 대시보드 '다음 수업' 줄 — 오늘 수업이 없는 날로 바꿔 본다 (앞 수업 = wt-l1)
+    const dash = await page.evaluate(async () => {
+      const c = DB.classes().find(x => x.id === 'wt-c1');
+      const keep = c.days; const d = new Date(); d.setDate(d.getDate() + 1);
+      c.days = [['일', '월', '화', '수', '목', '금', '토'][d.getDay()]];
+      swTab('t-dash'); renderDash(); await new Promise(r => setTimeout(r, 400));
+      const t = [...document.querySelectorAll('#dash-today .pl-next .dash-wt')].map(e => e.textContent);
+      c.days = keep; renderDash();
+      return t;
+    });
+    ok("대시보드 '다음 수업' 줄에 '단어 테스트: 교재 단원 · n개' (작은 글)", dash.length === 1 && dash[0] === '단어 테스트: 보기 어휘 1 Unit 1, Unit 2 · 20개', JSON.stringify(dash));
+    const openRec = (edit) => page.evaluate(async (edit) => {
+      swTab('t-class'); await new Promise(r => setTimeout(r, 300));
+      if (edit) openClassLessonEdit('wt-c1', ppToday()); else openClassLesson('wt-c1', ppToday());
+      await new Promise(r => setTimeout(r, 700));
+    }, edit);
+    const lineOf = sid => '.cl-stu-row[data-sid="' + sid + '"] .wt-line';
+    await openRec(false);
+    const l0 = await page.evaluate(sel => { const l = document.querySelector(sel); return l ? { range: l.querySelector('.wt-range').textContent, t: l.querySelector('.wt-t').value, c: l.querySelector('.wt-c').value } : null; }, lineOf('wt-s1'));
+    ok("수업 기록 창 — 학생마다 '단어 테스트' 한 줄 · 범위 자동(앞 수업의 어휘 교재 단원) · 전체 20", !!l0 && l0.range === '보기 어휘 1 Unit 1, Unit 2 · 20개' && l0.t === '20' && l0.c === '', JSON.stringify(l0));
+    // 앞 수업에 어휘 교재가 없는 학생 — 범위가 비고, 손으로 고른다
+    const man = await page.evaluate(async sel => {
+      const l = document.querySelector(sel); const r0 = l.querySelector('.wt-range').textContent;
+      wtRangeToggle(l.querySelector('.wt-range'));
+      const s = l.querySelector('.wt-book'); s.value = 'wt-tb1'; wtPickBook(s);
+      const u = [...l.querySelectorAll('.wt-units .pl-chip')].find(b => b.dataset.u === 'Unit 3'); if (u) u.click();
+      const r1 = l.querySelector('.wt-range').textContent, t1 = l.querySelector('.wt-t').value;
+      wtRangeToggle(l.querySelector('.wt-range'));
+      // 이 학생은 점수를 넣지 않는다 → 저장해도 tests 에 아무것도 안 생긴다
+      return { r0, r1, t1 };
+    }, lineOf('wt-s2'));
+    ok('앞 수업에 어휘 교재가 없으면 범위가 비고, 손으로 고를 수 있다', man.r0 === '범위 고르기' && man.r1 === '보기 어휘 1 Unit 3 · 1개' && man.t1 === '1', JSON.stringify(man));
+    // 18/20 저장 → tests 쓰기 1건 · 테스트 탭 기록 표에 한 줄
+    await page.fill(lineOf('wt-s1') + ' .wt-c', '18');
+    { const el = await page.$('.cl-stu-row[data-sid="wt-s1"]'); if (el) await el.screenshot({ path: path.join(OUT, 'record_line.png') }); }
+    await page.evaluate(() => document.activeElement && document.activeElement.blur());   // 입력 칸의 포커스 테두리는 세지 않는다
+    judge('수업 기록 창의 단어 테스트 줄', await page.evaluate(MEASURE, { sel: lineOf('wt-s1') }));
+    let t0 = writes.by.tests || 0;
+    await page.evaluate(async () => { await saveClassLesson(); await new Promise(r => setTimeout(r, 600)); try { closeM('m-notify-parents'); } catch (e) { } });
+    const s1 = await page.evaluate(async () => {
+      swTab('t-tst'); await new Promise(r => setTimeout(r, 400));
+      const mine = (_cache.tests || []).filter(t => t.sid === 'wt-s1' && t.date === ppToday());
+      return { n: mine.length, c: mine[0] && mine[0].vocabCorrect, t: mine[0] && mine[0].vocabTotal, kind: mine[0] && (mine[0].testKind || 'inhouse'),
+        rows: document.querySelectorAll('#t-tst tr[id^="tst-row-"]').length, s2: (_cache.tests || []).filter(t => t.sid === 'wt-s2').length };
+    });
+    ok('18/20 을 넣고 저장 → tests 쓰기 1건 · 테스트 탭 기록 표에 한 줄 (자체 테스트 · 단어 · 그 날짜) · 점수 없는 학생은 0건',
+      (writes.by.tests || 0) - t0 === 1 && s1.n === 1 && s1.c === 18 && s1.t === 20 && s1.kind === 'inhouse' && s1.rows === 1 && s1.s2 === 0, JSON.stringify(s1) + ' · 쓰기 ' + ((writes.by.tests || 0) - t0));
+    // 같은 날 다시 열어 16/20 → 줄 수 그대로, 점수만
+    await openRec(true);
+    const pre = await page.evaluate(sel => document.querySelector(sel + ' .wt-c').value, lineOf('wt-s1'));
+    await page.fill(lineOf('wt-s1') + ' .wt-c', '16');
+    // 틀린 단어 두 개 표시
+    await page.evaluate(async sel => { const l = document.querySelector(sel); wtWrongToggle(l.querySelector('.wt-fold'));
+      ['amber', 'bliss'].forEach(w => { const b = [...l.querySelectorAll('.wt-chips .wt-w')].find(x => x.dataset.w === w); if (b) b.click(); }); }, lineOf('wt-s1'));
+    { const el = await page.$('.cl-stu-row[data-sid="wt-s1"] .wt-line'); if (el) await el.screenshot({ path: path.join(OUT, 'record_line_wrong.png') }); }
+    await page.evaluate(() => document.activeElement && document.activeElement.blur());
+    judge('틀린 단어 칩을 편 단어 테스트 줄', await page.evaluate(MEASURE, { sel: lineOf('wt-s1') }));
+    t0 = writes.by.tests || 0;
+    await page.evaluate(async () => { await saveClassLesson(); await new Promise(r => setTimeout(r, 600)); try { closeM('m-notify-parents'); } catch (e) { } });
+    const s2 = await page.evaluate(async () => {
+      const mine = (_cache.tests || []).filter(t => t.sid === 'wt-s1' && t.date === ppToday());
+      swTab('t-tst'); await new Promise(r => setTimeout(r, 300));
+      const ss = document.getElementById('ts-stu'); if (ss) { ss.value = 'wt-s1'; }
+      tsRefreshRetest();
+      return { n: mine.length, c: mine[0] && mine[0].vocabCorrect, wrong: (mine[0] && mine[0].wrongWords || []).join(','),
+        rows: document.querySelectorAll('#t-tst tr[id^="tst-row-"]').length, q: ppRetestQueue('wt-s1').length,
+        hint: (document.getElementById('ts-retest-hint') || {}).textContent || '', pass: ppVocabPassPct() };
+    });
+    ok('같은 날 다시 열면 18 이 채워져 있고, 16/20 으로 고쳐 저장 → 줄 수 그대로 · 점수만 바뀐다', pre === '18' && s2.n === 1 && s2.c === 16 && s2.rows === 1 && (writes.by.tests || 0) - t0 === 1, 'pre ' + pre + ' · ' + JSON.stringify(s2));
+    ok("통과 기준 90%, 16/20 → '재테스트 대기' 1건 · 틀린 단어 두 개가 기록에 남는다", s2.pass === 90 && s2.q === 1 && /재테스트 대기 1건/.test(s2.hint) && s2.wrong === 'amber,bliss', JSON.stringify(s2));
+    // 점수를 비우고 저장 → tests 쓰기 0건
+    await openRec(true);
+    await page.fill(lineOf('wt-s1') + ' .wt-c', '');
+    t0 = writes.by.tests || 0;
+    await page.evaluate(async () => { await saveClassLesson(); await new Promise(r => setTimeout(r, 600)); try { closeM('m-notify-parents'); } catch (e) { } });
+    ok('점수를 비우고 저장 → tests 쓰기 0건', (writes.by.tests || 0) - t0 === 0, '쓰기 ' + ((writes.by.tests || 0) - t0));
+    // [시험지] — 그 범위의 시험지 · 틀렸다고 표시한 두 단어가 끝에 '다시 보는 단어'
+    await openRec(true);
+    const pp = await page.evaluate(async sel => {
+      window.__printed = '';
+      wtPaper(document.querySelector(sel + ' .wt-paper')); await new Promise(r => setTimeout(r, 300));
+      const us = [...(document.getElementById('vp-units') || {}).selectedOptions || []].map(o => o.value);
+      const book = (document.getElementById('vp-book') || {}).value;
+      await makeVocabPaper(); await new Promise(r => setTimeout(r, 300));
+      const h = window.__printed || '';
+      const i = h.indexOf('다시 보는 단어 — ');
+      const tail = i >= 0 ? h.slice(i, h.indexOf('</div></div>', i) + 12) : '';
+      try { closeM('m-vocab-paper'); } catch (e) { }
+      return { book, us: us.join(','), has: i >= 0, tailWords: ['amber', 'bliss'].filter(w => tail.includes('>' + w + '<')), size: h.length };
+    }, lineOf('wt-s1'));
+    ok("[시험지] — 그 범위(교재·단원)로 열리고, 틀린 두 단어가 끝에 '다시 보는 단어' 로 나온다", pp.book === 'wt-tb1' && pp.us === 'Unit 1,Unit 2' && pp.has && pp.tailWords.length === 2, JSON.stringify(pp));
+    const printed = await page.evaluate(() => window.__printed || '');
+    if (printed) { const p2 = await ctx.newPage(); await p2.setContent(printed.replace(/<script[\s\S]*?<\/script>/g, '')); await p2.screenshot({ path: path.join(OUT, 'paper.png'), fullPage: true }); await p2.close(); }
+    await page.evaluate(() => { try { closeClsRecord(); } catch (e) { } });
+    // 한 사람 수업 기록 뒤 '테스트도 있었나요?' — 같은 꼴
+    const fu = await page.evaluate(async () => {
+      swTab('t-les'); await new Promise(r => setTimeout(r, 300));
+      const host = document.createElement('div'); host.id = 'les-fu-tst'; document.body.appendChild(host);
+      showInlineTst('wt-s2', ppToday());
+      const l = host.querySelector('.wt-line');
+      const out = { line: !!l, old: !!host.querySelector('#fu-vc') };
+      host.remove();
+      return out;
+    });
+    ok("한 사람 수업 기록 뒤 '테스트도 있었나요?' 입력도 같은 한 줄 꼴", fu.line && !fu.old, JSON.stringify(fu));
+    await ctx.close();
+  }
   console.log('\n콘솔 오류 ' + errs.length + '건' + (errs.length ? '\n  ' + errs.slice(0, 5).join('\n  ') : ''));
   ok('콘솔 오류 없음', errs.length === 0);
   console.log('\n' + (global.__PP_GUARD ? global.__PP_GUARD.guardLine() : ''));

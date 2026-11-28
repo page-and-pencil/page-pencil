@@ -3460,8 +3460,184 @@ function showLesFollowup(sid,date,stuName){
   </div>`;
 }
 function hideLesFollowup(){const el=document.getElementById('les-followup');if(el){el.style.display='none';el.innerHTML='';}}
+// ── 수업 기록의 단어 테스트 한 줄 (feat/word-test-first ②, 2026-11-28) ──
+// 범위(자동 — ppNextWordTest: 앞 수업의 어휘 교재·단원, 고칠 수 있음) · 맞은 수 / 전체 · [시험지] · 틀린 단어(선택)
+// 저장하면 tests 에 한 줄(자체 테스트 · 단어 · 그 날짜). 그날 단어 테스트가 이미 있으면 **그 줄을 고친다**(두 줄이 되지 않게).
+// 점수를 비워 두면 아무것도 만들지 않는다. 단어 카드(hits·misses·box·due)는 건드리지 않는다.
+// 통과 기준에 못 미치면 테스트 탭 '재테스트 대기' 에 오른다 — 기존 흐름(ppRetestQueue) 그대로.
+function wtDayTest(sid,date){
+  const list=((typeof DB.tsts==='function')?DB.tsts():[]).filter(t=>t&&t.sid===sid&&t.date===date&&!t.retestOf&&!t.testKind&&(t.wordTest||t.vocabTotal>0));
+  return list.find(t=>t.wordTest)||list[0]||null;
+}
+function _wtParts(line){try{return JSON.parse(line.dataset.parts||'[]')||[];}catch(e){return [];}}
+function _wtWrong(line){try{return JSON.parse(line.dataset.wrong||'[]')||[];}catch(e){return [];}}
+function wtLineHtml(sid,date){
+  const ex=wtDayTest(sid,date);
+  const auto=(typeof ppNextWordTest==='function')?ppNextWordTest(sid,date):null;
+  const parts=(ex&&Array.isArray(ex.wordRange)&&ex.wordRange.length)?ex.wordRange:(auto?auto.parts:[]);
+  const r=ppWordTestOf(parts);
+  const n=r?r.words.length:0;
+  const has=ex&&ex.vocabTotal>0;
+  const wrong=(ex&&ex.wrongWords)||[];
+  return '<div class="wt-line" data-sid="'+escAttr(sid)+'" data-date="'+escAttr(date)+'" data-parts="'+escAttr(JSON.stringify(parts))+'" data-wrong="'+escAttr(JSON.stringify(wrong))+'">'
+    +'<div class="wt-top"><span class="wt-lbl">단어 테스트</span>'
+    +'<button type="button" class="pl-textbtn wt-range" aria-expanded="false" title="범위 고치기" onclick="wtRangeToggle(this)">'+escAttr(r?r.label:'범위 고르기')+(r?' · '+n+'개':'')+'</button>'
+    +'<span class="wt-score"><input type="number" class="pl-input wt-c" min="0" inputmode="numeric" placeholder="맞은 수" aria-label="맞은 수" value="'+(has?ex.vocabCorrect:'')+'">'
+    +'<span class="wt-sl">/</span><input type="number" class="pl-input wt-t" min="1" inputmode="numeric" placeholder="전체" aria-label="전체" value="'+(has?ex.vocabTotal:(n||''))+'"'+(has?' data-touched="1"':'')+' oninput="this.dataset.touched=1"></span>'
+    +'<button type="button" class="pl-textbtn wt-paper" onclick="wtPaper(this)">시험지</button>'
+    +'<button type="button" class="pl-textbtn wt-fold" aria-expanded="false" onclick="wtWrongToggle(this)">틀린 단어'+(wrong.length?' '+wrong.length:'')+'</button>'
+    +'</div><div class="wt-edit" hidden></div><div class="wt-chips" hidden></div></div>';
+}
+// 범위 고치기 — 교재 하나 · 단원 여럿 (앞 수업에 어휘 교재가 없으면 여기서 손으로 고른다)
+function wtRangeToggle(btn){
+  const line=btn.closest('.wt-line');if(!line)return;
+  const box=line.querySelector('.wt-edit');
+  if(!box.hidden){box.hidden=true;btn.setAttribute('aria-expanded','false');return;}
+  box.hidden=false;btn.setAttribute('aria-expanded','true');
+  _wtEditPaint(line);
+}
+function _wtEditPaint(line){
+  const box=line.querySelector('.wt-edit');if(!box)return;
+  const p=_wtParts(line)[0]||{bookId:'',book:'',units:[]};
+  const books=(_cache.globalTextbooks||[]).filter(b=>!b._deleted&&Object.keys(b.units||{}).length)
+    .sort((a,b)=>(/어휘/.test(b.category||'')?1:0)-(/어휘/.test(a.category||'')?1:0)||String(a.title||'').localeCompare(String(b.title||''),'ko'));
+  const tb=books.find(b=>b.id===p.bookId);
+  const keys=tb?((typeof tbUnitKeys==='function')?tbUnitKeys(tb):Object.keys(tb.units||{})):[];
+  const on=new Set(tb&&typeof ppMatchUnit==='function'?(p.units||[]).flatMap(u=>{const m=ppMatchUnit(tb,u);return m.length?m:[u];}):(p.units||[]));
+  box.innerHTML='<select class="pl-input wt-book" aria-label="교재" onchange="wtPickBook(this)">'
+      +'<option value="">교재 고르기</option>'+books.map(b=>'<option value="'+escAttr(b.id)+'"'+(b.id===p.bookId?' selected':'')+'>'+escAttr(b.title||'')+'</option>').join('')+'</select>'
+    +(keys.length?'<div class="pl-chips wt-units">'+keys.map(k=>'<button type="button" class="pl-chip'+(on.has(k)?' on':'')+'" aria-pressed="'+on.has(k)+'" data-u="'+escAttr(k)+'" onclick="wtPickUnit(this)">'+escAttr(k)+'</button>').join('')+'</div>':'');
+}
+function wtPickBook(sel){
+  const line=sel.closest('.wt-line');if(!line)return;
+  const tb=(_cache.globalTextbooks||[]).find(b=>b.id===sel.value);
+  _wtSetParts(line,tb?[{bookId:tb.id,book:tb.title||'',units:[]}]:[]);
+  _wtEditPaint(line);
+}
+function wtPickUnit(btn){
+  const line=btn.closest('.wt-line');if(!line)return;
+  const p=_wtParts(line)[0];if(!p)return;
+  const u=btn.dataset.u;
+  const on=!btn.classList.contains('on');
+  btn.classList.toggle('on',on);btn.setAttribute('aria-pressed',String(on));
+  const units=[...line.querySelectorAll('.wt-units .pl-chip.on')].map(b=>b.dataset.u);
+  _wtSetParts(line,[{...p,units}]);
+}
+function _wtSetParts(line,parts){
+  line.dataset.parts=JSON.stringify(parts);
+  const r=ppWordTestOf(parts);
+  const n=r?r.words.length:0;
+  const b=line.querySelector('.wt-range');if(b)b.textContent=(r?r.label:'범위 고르기')+(r?' · '+n+'개':'');
+  const t=line.querySelector('.wt-t');if(t&&!t.dataset.touched)t.value=n||'';
+  // 범위 밖이 된 틀린 단어 표시는 뺀다
+  const keep=new Set((r?r.words:[]).map(w=>ppWordKey(w)));
+  line.dataset.wrong=JSON.stringify(_wtWrong(line).filter(w=>keep.has(ppWordKey(w))));
+  _wtFoldLbl(line);
+  const ch=line.querySelector('.wt-chips');if(ch&&!ch.hidden)_wtChipsPaint(line);
+}
+function _wtFoldLbl(line){const f=line.querySelector('.wt-fold');const n=_wtWrong(line).length;if(f)f.textContent='틀린 단어'+(n?' '+n:'');}
+// 틀린 단어 — 범위의 단어가 칩으로, 누르면 틀린 것으로 (표시하지 않아도 저장된다)
+function wtWrongToggle(btn){
+  const line=btn.closest('.wt-line');if(!line)return;
+  const box=line.querySelector('.wt-chips');
+  if(!box.hidden){box.hidden=true;btn.setAttribute('aria-expanded','false');return;}
+  box.hidden=false;btn.setAttribute('aria-expanded','true');
+  _wtChipsPaint(line);
+}
+function _wtChipsPaint(line){
+  const box=line.querySelector('.wt-chips');if(!box)return;
+  const r=ppWordTestOf(_wtParts(line));
+  const wrong=new Set(_wtWrong(line).map(w=>ppWordKey(w)));
+  box.innerHTML=(r&&r.words.length)
+    ?'<div class="pl-chips">'+r.words.map(w=>{const on=wrong.has(ppWordKey(w));
+        return '<button type="button" class="pl-chip wt-w'+(on?' on':'')+'" aria-pressed="'+on+'" data-w="'+escAttr(w.word)+'" title="'+escAttr(w.ko||'')+'" onclick="wtPickWrong(this)">'+escAttr(w.word)+'</button>';}).join('')+'</div>'
+    :'<div class="wt-none">범위를 먼저 골라 주세요</div>';
+}
+function wtPickWrong(btn){
+  const line=btn.closest('.wt-line');if(!line)return;
+  const on=!btn.classList.contains('on');
+  btn.classList.toggle('on',on);btn.setAttribute('aria-pressed',String(on));
+  line.dataset.wrong=JSON.stringify([...line.querySelectorAll('.wt-chips .wt-w.on')].map(b=>b.dataset.w));
+  _wtFoldLbl(line);
+}
+// 입력 읽기 — 맞은 수가 비어 있으면 null(아무것도 만들지 않는다) · 잘못 넣었으면 {err}
+function wtCollect(line){
+  if(!line)return null;
+  const cv=String((line.querySelector('.wt-c')||{}).value||'').trim();
+  if(cv==='')return null;
+  const tv=String((line.querySelector('.wt-t')||{}).value||'').trim();
+  const c=parseInt(cv,10),t=parseInt(tv,10);
+  const who=((DB.stus().find(s=>s.id===line.dataset.sid)||{}).name)||'';
+  if(!(t>0))return {err:(who?who+' — ':'')+'단어 테스트 전체 문항 수를 넣어 주세요'};
+  if(!(c>=0)||c>t)return {err:(who?who+' — ':'')+'맞은 수가 전체보다 많아요'};
+  return {sid:line.dataset.sid,date:line.dataset.date,correct:c,total:t,parts:_wtParts(line),wrong:_wtWrong(line)};
+}
+async function wtSave(d,lessonId){
+  const ex=wtDayTest(d.sid,d.date);
+  const r=ppWordTestOf(d.parts);
+  const base={sid:d.sid,date:d.date,vocabCorrect:d.correct,vocabTotal:d.total,absent:false,
+    allWords:r?r.words.map(w=>w.word):[],wrongWords:d.wrong||[],wordRange:d.parts||[],wordTest:true,...(lessonId?{lessonId}:{})};
+  let row;
+  if(ex){
+    row={...ex,...base,id:ex.id};
+    const i=_cache.tests.findIndex(x=>x.id===ex.id);if(i>=0)_cache.tests[i]=row;
+  }else{
+    row={id:uid(),attempt:1,passPct:ppVocabPassPct(),grammarCorrect:0,grammarTotal:0,readingCorrect:0,readingTotal:0,listeningCorrect:0,listeningTotal:0,cmt:'',...base};
+    if(!_cache.tests)_cache.tests=[];
+    _cache.tests.unshift(row);
+  }
+  await supaUpsert('tests',row.id,row,row.sid);
+  return row;
+}
+// 화면 다시 그리기 — 테스트 탭 기록 표 · 재테스트 대기 · 학생 목록의 '단어 테스트' 칸
+function _wtAfterSave(sids){
+  try{if(typeof renderTst==='function')renderTst();}catch(e){}
+  try{if(typeof tsRefreshRetest==='function')tsRefreshRetest();}catch(e){}
+  try{if(typeof renderStus==='function')renderStus();}catch(e){}
+  (sids||[]).forEach(s=>{try{_ppRepaintStuScreens(s);}catch(e){}});
+}
+// [시험지] — 기존 시험지 만들기를 그 범위로 연다. 재테스트 대기의 틀린 단어는 끝에 '다시 보는 단어' 로 덧붙는다
+let _vpReview=null;
+function wtReviewWords(sid){
+  const q=(typeof ppRetestQueue==='function')?ppRetestQueue(sid):[];
+  const ko={};
+  ppLive(_cache.vocab_cards).forEach(c=>{if(c.sid===sid&&c.word&&c.meaning)ko[ppWordKey(c)]=c.meaning;});
+  const seen=new Set(),out=[];
+  q.forEach(c=>{
+    const rng=ppWordTestOf((c.last&&c.last.wordRange)||[]);
+    (rng?rng.words:[]).forEach(w=>{const k=ppWordKey(w);if(!ko[k]&&w.ko)ko[k]=w.ko;});
+    ppRetestWords(c).forEach(w=>{const k=ppWordKey(w);if(!k||seen.has(k))return;seen.add(k);out.push({word:String(w),ko:ko[k]||''});});
+  });
+  return out;
+}
+function wtPaper(btn){
+  const line=btn.closest('.wt-line');if(!line)return;
+  const sid=line.dataset.sid,p=_wtParts(line)[0];
+  openVocabPaper(sid);
+  const rv=wtReviewWords(sid);
+  _vpReview=rv.length?{sid,words:rv}:null;
+  try{
+    const bs=document.getElementById('vp-book');
+    if(bs&&p&&p.bookId&&[...bs.options].some(o=>o.value===p.bookId)){
+      bs.value=p.bookId;vpBookChange();
+      const tb=(_cache.globalTextbooks||[]).find(b=>b.id===p.bookId);
+      const want=new Set(tb&&typeof ppMatchUnit==='function'?(p.units||[]).flatMap(u=>ppMatchUnit(tb,u)):(p.units||[]));
+      const us=document.getElementById('vp-units');
+      if(us)[...us.options].forEach(o=>{o.selected=want.has(o.value);});
+      const r=ppWordTestOf([p]);
+      const v=(k,val)=>{const el=document.getElementById(k);if(el)el.value=val;};
+      v('vp-new',r?r.words.length:20);v('vp-wrong',0);v('vp-past',0);
+    }
+  }catch(e){console.warn('단어 테스트 시험지:',e);}
+  if(_vpReview)toast('지난 테스트에서 틀린 '+rv.length+'개가 끝에 \u2018다시 보는 단어\u2019 로 붙어요');
+}
 function showInlineTst(sid,date){
   const el=document.getElementById('les-fu-tst');if(!el)return;
+  // 수업 기록 창의 '단어 테스트' 한 줄과 같은 꼴 (2026-11-28) — 범위 · 맞은 수 / 전체 · [시험지] · 틀린 단어
+  el.innerHTML='<div class="wt-fu">'+wtLineHtml(sid,date)
+    +'<div class="wt-fu-acts"><button type="button" class="btn bt bsm" onclick="saveFuTst(\''+sid+'\',\''+date+'\')">저장</button>'
+    +'<button type="button" class="btn bo bsm" onclick="document.getElementById(\'les-fu-tst\').innerHTML=\'\'">취소</button></div></div>';
+  return;
   el.innerHTML=`<div style="padding:10px 0;border-bottom:1px solid rgba(27,94,74,.15)">
     <div style="font-size:var(--fs-md);font-weight:700;margin-bottom:8px">${luIcon('pencil',15)||''} 테스트 간편 입력</div>
     <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin-bottom:6px">
@@ -3478,6 +3654,18 @@ function showInlineTst(sid,date){
 }
 async function saveFuTst(sid,date){
   try{
+  const _ln=document.querySelector('#les-fu-tst .wt-line');
+  if(_ln){
+    const d=wtCollect(_ln);
+    if(!d){toast('맞은 수를 넣어 주세요');return;}
+    if(d.err){toast(d.err);return;}
+    const les=DB.less().find(l=>l.sid===sid&&l.date===date);
+    const row=await wtSave(d,les&&les.id);
+    document.getElementById('les-fu-tst').innerHTML='<div class="wt-done">단어 테스트 저장됨 ('+row.vocabCorrect+'/'+row.vocabTotal+')</div>';
+    _wtAfterSave([sid]);
+    toast('단어 테스트를 저장했어요');
+    return;
+  }
   const vc=document.getElementById('fu-vc')?.value;
   const vt=document.getElementById('fu-vt')?.value;
   const wr=document.getElementById('fu-wr')?.value||'';
@@ -3940,6 +4128,7 @@ function rcls(n){return n>=80?'rhi':n>=60?'rmd':'rlo';}
 // 유형별 문항 수를 정하지 않으면 뜻 쓰기 반 · 단어 쓰기 반으로 만든다.
 // 정답지는 따로 붙이고 번호와 정답만 적는다.
 function openVocabPaper(sid){
+  _vpReview=null;      // 수업 기록 [시험지] 가 연 뒤에 채운다 (wtPaper)
   const sel=document.getElementById('vp-stu');
   if(sel){
     sel.innerHTML=DB.stus().filter(x=>!x.inactive)
@@ -4076,7 +4265,10 @@ async function makeVocabPaper(){
   const gi=k=>{const v=parseInt((document.getElementById(k)||{}).value,10);return (v>=0)?v:0;};
   const pick=ppPaperPick(sid,{bookId,unitKeys:units,newN:gi('vp-new'),wrongM:gi('vp-wrong'),pastK:gi('vp-past')});
   let items=pick.items;
-  if(!items.length)return toast('낼 단어가 없어요 — 교재 단원을 고르거나 복습 개수를 올려 주세요');
+  // 다시 보는 단어 — 지난 테스트에서 틀렸다고 표시한 단어(재테스트 대기). 앞 문항과 겹치면 앞에서 뺀다
+  const _rv=(_vpReview&&_vpReview.sid===sid)?_vpReview.words:[];
+  if(_rv.length){const rk=new Set(_rv.map(w=>ppWordKey(w)));items=items.filter(x=>!rk.has(ppWordKey(x)));}
+  if(!items.length&&!_rv.length)return toast('낼 단어가 없어요 — 교재 단원을 고르거나 복습 개수를 올려 주세요');
   const shuffle=!!document.getElementById('vp-shuffle')?.checked;
   if(!shuffle)items=items.slice().sort((a,b)=>String(a.word).localeCompare(String(b.word)));
   const pass=parseInt((document.getElementById('vp-pass')||{}).value,10)||ppVocabPassPct();
@@ -4172,11 +4364,24 @@ async function makeVocabPaper(){
     return `<div class="sec">${head}<div class="qs">${qs}</div></div>`;
   }).join('');
 
+  // 다시 보는 단어 — 끝에 한 묶음 (뜻 쓰기 꼴 그대로)
+  let reviewSec='';
+  if(_rv.length){
+    const si=['def','cl','mc','ko','en'].filter(t=>bucket[t].length).length;
+    const qs=_rv.map(x=>{no++;answers.push({no,a:x.ko||'—'});
+      return `<div class="q"><span class="no">${no}</span><span class="en">${_vpEsc(x.word)}</span><span class="line"></span></div>`;}).join('');
+    nq+=_rv.length;
+    reviewSec=`<div class="sec"><div class="st"><b>${AB[si]||''}.</b> 다시 보는 단어 — 한국어 뜻을 쓰세요. <span class="stn">${_rv.length}문항</span></div><div class="qs">${qs}</div></div>`;
+  }
+  _vpReview=null;
   const today=ppToday();
+  // 다시 보는 단어로 옮긴 것을 빼고 센다 (실제 문항 수와 맞게)
+  const _cnt=k=>items.filter(x=>x.from===k).length;
   const srcLine=[
-    pick.counts.new?`새 단어 ${pick.counts.new}`:'',
-    pick.counts.wrong?`최근 오답 ${pick.counts.wrong}`:'',
-    pick.counts.past?`지난 범위 ${pick.counts.past}`:'',
+    _cnt('new')?`새 단어 ${_cnt('new')}`:'',
+    _cnt('wrong')?`최근 오답 ${_cnt('wrong')}`:'',
+    _cnt('past')?`지난 범위 ${_cnt('past')}`:'',
+    _rv.length?`다시 보는 단어 ${_rv.length}`:'',
   ].filter(Boolean).join(' · ');
   const need=Math.ceil(nq*pass/100);
   // 실제로 배정된 수로 적는다 — 영영의미·예문이 모자라 다른 유형으로 넘어간 몫이 있다
@@ -4237,7 +4442,7 @@ h1{font-size:17px;margin:0 0 3px}
     <div class="fields"><span>이름 ________</span><span>날짜 ____ / ____</span><span>점수 ____ / ${nq}</span></div>
   </div>
   <div class="pass">${nq}문항 중 <b>${need}개 이상</b> 맞으면 통과 (기준 ${pass}%)</div>
-  ${body}
+  ${body}${reviewSec}
 </div>
 <div class="sheet">
   <div class="head"><div><h1>정답지</h1><div class="meta">${_vpEsc(stu.name)} · ${today} · ${nq}문항</div></div></div>
@@ -7309,6 +7514,8 @@ function clearColF(key){
 // 새 기능이 어디 있는지 알려 주는 곳이 없었다. 선생님 눈에 보이는 기능을 더하거나 옮기면
 // 여기에 한 줄을 넣는다(공통 규칙). go 는 [함수 이름, 인자…] — 실제로 있는 함수여야 한다.
 const PP_WHATSNEW=[
+ {date:'2026-11-28',title:'단어 — 앱 학습 대신 수업에서 테스트로 확인해요(설정에서 다시 켤 수 있어요)',where:'설정 → 수업 운영 → 앱 단어 학습',tab:'t-cfg',go:['cfgGoto','cfg-wordapp']},
+ {date:'2026-11-28',title:'수업 기록 — 단어 테스트 점수를 한 줄로 적어요',where:'클래스 → 수업 기록',tab:'t-class',go:['swTab','t-class']},
  {date:'2026-11-15',title:'학생 패널 — 학생뷰·학부모뷰는 ⋯ 안으로',where:'학생 → 학생 고르기',tab:'t-stu',go:['swTab','t-stu']},
  {date:'2026-11-15',title:'학생 — 학생을 고르면 패널이 넓어져요',where:'학생',tab:'t-stu',go:['swTab','t-stu']},
  {date:'2026-11-15',title:'테스트 — 기록 목록이 먼저, 입력은 [+ 결과 입력] 으로',where:'테스트',tab:'t-tst',go:['swTab','t-tst']},
@@ -11592,6 +11799,19 @@ function renderDashStats(recordedToday,totalToday,uncheckedTotal,unpaidCount,stu
     +(totalToday?'':cell('stu','재원생',studentCount,'명','',`swTab('t-stu')`))
     +stamp;
 }
+// 다음 수업 줄의 '단어 테스트: 교재 단원 · n개' — 그 반 학생들의 범위(ppNextWordTest) 중 가장 많은 것. 범위가 없으면 ''
+function _dashWordTestLine(c,date){
+  const cnt={};
+  (c.studentIds||[]).forEach(sid=>{
+    const s=DB.stus().find(x=>x.id===sid);if(!s||s.inactive)return;
+    const r=(typeof ppNextWordTest==='function')?ppNextWordTest(sid,date):null;
+    if(!r)return;
+    const k=r.label+(r.words.length?' · '+r.words.length+'개':'');
+    cnt[k]=(cnt[k]||0)+1;
+  });
+  const best=Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0];
+  return best?'단어 테스트: '+best[0]:'';
+}
 function renderDashToday(dateLabel,todayClasses,todayStr,allStus){
   const el=document.getElementById('dash-today');if(!el)return;
   const _dayK=['일','월','화','수','목','금','토'][new Date(todayStr+'T12:00:00').getDay()];
@@ -11608,10 +11828,12 @@ function renderDashToday(dateLabel,todayClasses,todayStr,allStus){
       body+=cs.map(c=>{
         const tt=classTimeFor(c,n.dk);
         const plan=_dashPlanLine(c,n.date);
+        const wt=_dashWordTestLine(c,n.date);
         return '<div class="pl-row pl-row-2 pl-next" onclick="dashOpenLesson(\''+c.id+'\',\''+n.date+'\')">'
           +'<span class="pl-row-time">'+_dashMD(n.date)+'('+n.dk+')'+(tt.start?' '+tt.start:'')+'</span>'
           +'<span class="pl-row-main"><span class="pl-row-t">다음 수업 · '+escAttr(c.name||'반')+'</span>'
-          +'<span class="pl-row-sub">'+escAttr(plan)+'</span></span>'
+          +'<span class="pl-row-sub">'+escAttr(plan)+'</span>'
+          +(wt?'<span class="pl-row-sub dash-wt">'+escAttr(wt)+'</span>':'')+'</span>'
           +'<span class="pl-link">미리 보기</span></div>';
       }).join('');
     }else body+='<div class="pl-row pl-row-static"><span class="pl-row-main"><span class="pl-row-sub">예정된 다음 수업이 없어요</span></span></div>';
@@ -18442,6 +18664,7 @@ function openClassLesson(classId,dateStr){
         </select>
         <span style="font-size:var(--fs-sm);color:var(--slate)">${s.grade||s.lv||''}</span>
       </div>
+      ${wtLineHtml(s.id,document.getElementById('cl-date')?.value||ppToday())}
       ${nb?`<button type="button" class="cmt-chip" style="margin-bottom:6px" title="ORT 순서상 아직 안 읽은 첫 책 — 누르면 원서 칸에 채워져요" onclick="clFillNextBook(this,'${escJsA(nb.title)}')">${luIcon('book-open',14)||''} 다음 원서: ${nb.title}${nb.ortGroup?` · ${nb.ortGroup}`:''}</button>`:''}
       <div class="cl-books-wrap" style="margin-bottom:6px">
         <div class="cl-book-row" style="display:flex;gap:6px;margin-bottom:4px;flex-wrap:wrap;align-items:flex-start">${clBookRowHtml({},false)}</div>
@@ -19429,6 +19652,14 @@ async function saveClassLesson(){
   };
   const commonHws=_mergeSameHw(collectHwRows('#cl-hw-common-rows .cl-hw-row'));
   const indHws=_mergeSameHw(collectHwRows('#cl-hw-ind-rows .cl-hw-row').filter(r=>r.sid));
+  // 단어 테스트 한 줄 — 점수를 넣은 학생만. 잘못 넣었으면 아무것도 저장하지 않고 알린다
+  const _wtRows=[];
+  for(const row of stuRows){
+    const d=wtCollect(row.querySelector('.wt-line'));
+    if(!d)continue;
+    if(d.err){toast(d.err);return;}
+    _wtRows.push({...d,date});
+  }
   const btn=document.getElementById('cl-save-btn');btn.disabled=true;
   toast('저장 중...');
   const editMode=document.getElementById('cl-class-id').dataset.editMode==='true';
@@ -19541,6 +19772,12 @@ async function saveClassLesson(){
         type:isReading?'reading':'textbook',bookTitle:hw.book,range:hw.range,note:hw.note||'',common:false};
       await supaUpsert('assignments',a.id,a,hw.sid);_cache.assignments.unshift(a);
     }
+    // 단어 테스트 → tests 한 줄씩 (그날 것이 있으면 그 줄을 고친다)
+    for(const d of _wtRows){
+      const les=(_cache.lessons||[]).find(l=>l.classId===classId&&l.date===date&&l.sid===d.sid);
+      await wtSave(d,les&&les.id);
+    }
+    if(_wtRows.length)_wtAfterSave(_wtRows.map(d=>d.sid));
     closeClsRecord();
     renderLes();renderRd();renderDash();renderClassTab();
     renderClsLessons(classId); // 열려 있는 상세의 기록 목록·진도 캘린더 즉시 갱신
