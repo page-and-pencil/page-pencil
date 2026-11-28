@@ -99,6 +99,8 @@ function hwState(a,todayStr){
     st.todayPending=!st.finished&&st.lastDate===today;
     if(!st.finished&&a.due&&a.due<today){st.overdueRows=1;if(!from||a.due>=from)st.overdueRows14=1;}
   }
+  // 끝낸 숙제(completedAt)는 밀림으로 세지 않는다 — 지난 줄의 안 한 기록은 그대로 남는다 (hwEndNow)
+  if(a.completedAt){st.overdueRows=0;st.overdueRows14=0;}
   // 앱 단어 학습을 끈 동안 그 숙제는 '끝난 것'으로 본다 — 오늘 몫·밀림이 없고, 숙제 탭의 '끝난 숙제' 에 기록(한 날 수)으로 남는다
   if(!hwCounted(a)){st.finished=true;st.wordAppOff=true;st.todayRow=null;st.todayPending=false;st.overdueRows=0;st.overdueRows14=0;}
   return st;
@@ -1336,9 +1338,9 @@ function _rpResetAt(setKey){
   return (a&&a.resetAt)?String(a.resetAt):'';   // ISO 그대로 — 같은 날 리셋도 가려진다
 }
 // 세트별 표 (최근 30일, 최근순)
-function ppVocabSets(sid){
+function ppVocabSets(sid,opts){
   const today=ppToday();
-  const from=ppShiftDate(today,-PP_RP_DAYS);
+  const from=(opts&&opts.all)?'':ppShiftDate(today,-PP_RP_DAYS);   // all — 기간 없이 전부 (지난 앱 학습 기록)
   const m={};
   const row=k=>m[k]||(m[k]={key:k,label:ppSetLabel(k),sessions:0,ms:0,n:0,
     tries:0,best:0,last:null,wrong:[],lastDate:''});

@@ -84,6 +84,7 @@ core 29/29 통과 · 실제 서버 쓰기 0건 · 줄 수 전후 같음(item_ban
 | `verify_eb_big` | core | 실제 분량(6,139행)으로 — 전송량·속도·화면 |  |
 | `verify_egress` | core | egress 다이어트 동작 검증 — 교재 라이트 동기화의 정상·예외 경로. 쓰기는 전부 차단. |  |
 | `verify_egress2` | core | 로그인 1회당 전송량 — 교재를 다시 받지 않는지 확인 (읽기만) |  |
+| `verify_ext_sync` | core | 단어 기록 남기기 — 꺼져도 지난 앱 학습 기록(읽기만) · 단어장 나온 곳·처음 나온 날·출처 거르기 · CSV · hwEndNow 는 끝난 숙제로 — 가짜 서버만 |  |
 | `verify_failstate` | core | 저장 실패 상태 — ’저장 실패 · 다시 저장’ 이 뜨고, 눌러서 다시 저장하면 되살아난다 |  |
 | `verify_fit2` | core | 점수 탭 ②③④ 와 설정 탭을 320 / 390 / 1440 에서 측정. 실DB 쓰기 차단. |  |
 | `verify_flow` | core | Page & Pencil — ’같은 사실은 한 곳에서’ 점검 (node verify_flow.js) |  |

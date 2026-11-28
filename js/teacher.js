@@ -972,8 +972,8 @@ function renderSpVocab(sid){
   const p0=allCards.filter(c=>_eff(c)===0).length;
   const p1=allCards.filter(c=>_eff(c)===1).length;
   const p2=allCards.filter(c=>_eff(c)===2).length;
-  const srcSet=new Set(allCards.map(c=>c.source||'').filter(Boolean));
-  const srcList=[...srcSet].sort();
+  // 출처는 다섯 갈래로 거른다 (카드의 source 값은 그대로 두고 보는 갈래만 정한다)
+  const srcList=PP_VSRC_CATS.filter(([k])=>allCards.some(c=>ppVocabSrcCat(c)===k));
   const spStu=(_cache.students||[]).find(s=>s.id===sid);
   const vocabMode=spStu?.vocabMode||'intermediate';
   // 오늘의 20개 — 학생 앱 '오늘의 20개'와 같은 계산(utils.dailyVocabPick) 공유: 어떤 단어가 할당되는지 그대로 보임
@@ -1006,7 +1006,7 @@ function renderSpVocab(sid){
       </select>
       <select onchange="_vocabFilter.src=this.value;_vocabShowN=100;renderVocabList('${sid}')" style="${selSt};max-width:130px">
         <option value="" ${_vocabFilter.src===''?'selected':''}>출처 전체</option>
-        ${srcList.map(s=>`<option value="${escAttr(s)}" ${_vocabFilter.src===s?'selected':''}>${s}</option>`).join('')}
+        ${srcList.map(([k,l])=>`<option value="${k}" ${_vocabFilter.src===k?'selected':''}>${l}</option>`).join('')}
       </select>
       <select onchange="_vocabFilter.sort=this.value;renderVocabList('${sid}')" style="${selSt}">
         <option value="alpha" ${_vocabFilter.sort==='alpha'?'selected':''}>가나다순</option>
@@ -1020,6 +1020,7 @@ function renderSpVocab(sid){
       <label class="sp-chk"><input type="checkbox" id="vocab-sel-all" onchange="vocabToggleAll(this)"> 보이는 것 모두 선택</label>
       <button class="btn bo bsm sp-del" onclick="vocabDeleteSelected('${sid}')">선택 삭제</button>
       <button class="btn bo bsm" onclick="const u=document.getElementById('vocab-utils');u.style.display=u.style.display==='none'?'block':'none'">도구</button>
+      <button class="btn bo bsm" id="vocab-csv" onclick="vocabDownloadCsv('${sid}')"${allCards.length?'':' disabled'}>단어장 내려받기</button>
     </div>
     <div id="vocab-utils" style="display:none;padding:10px 12px;background:var(--cream2);border-radius:var(--rs);border:1.5px solid var(--border);margin-bottom:12px">
       <div style="display:flex;gap:6px;flex-wrap:wrap">
@@ -1070,7 +1071,7 @@ function renderSpVocab(sid){
         <span style="font-size:var(--fs-sm);color:var(--slate)">${mb.plays?`최고 ${mb.best}점 · ${mb.plays}판`:'전체화면 4지선다 · 60초 · 정답 +10 / 오답 −10 / 패스 −5'}</span>
       </div>`;
     })()}
-    ${(ppWordAppOn()&&typeof rpReportHtml==='function')?rpReportHtml(sid):''}
+    ${(typeof rpReportHtml!=='function')?'':(ppWordAppOn()?rpReportHtml(sid):rpPastHtml(sid))}
     ${(function(){
       // 단어 스피드 테스트 설정 (P3) — 최고·최종·횟수만. 그래프는 P6.
       const q=ppQuizCfg(sid);
@@ -1380,6 +1381,73 @@ function rpReportHtml(sid){
     </div>
   </details>`;
 }
+// ── 단어장의 '나온 곳'·'처음 나온 날'·내려받기 (2026-11-28) ─────────────
+// 앱 단어 학습을 꺼도 무엇을 공부했고 어떤 단어가 나왔는지는 남는다 — 그것을 보여 주는 자리.
+const PP_VSRC_CATS=[['lesson','수업 교재'],['class5','클래스5 교재'],['readingn','리딩앤'],['library','원서'],['manual','직접 추가']];
+function ppVocabSrcCat(c){
+  const src=String((c&&c.source)||''),st=String((c&&c.srcType)||'');
+  if(st==='readingn'||src==='리딩앤')return 'readingn';
+  if(src==='직접추가'||src==='직접 추가'||st==='manual')return 'manual';
+  if(c&&c.via==='class5'||st==='class5'||/클래스5|class5/i.test(src))return 'class5';
+  if(st==='library')return 'library';
+  if(!st&&src&&(_cache.library||[]).some(b=>b&&!b._deleted&&b.title===src))return 'library';
+  return 'lesson';
+}
+// 나온 곳 = 출처 · 단원 (옛 카드의 '과제'·'미션'은 보이는 말만 '숙제')
+function ppVocabWhere(c){
+  const SRC_LBL={과제:'숙제',미션:'숙제',직접추가:'직접 추가'};
+  const s=c&&c.source?(SRC_LBL[c.source]||c.source):'';
+  return [s,(c&&c.srcUnit)||''].filter(Boolean).join(' · ');
+}
+function ppVocabDay(d){
+  d=String(d||'');if(!d)return '';
+  return d.slice(0,4)===ppToday().slice(0,4)?d.slice(5).replace('-','/'):d.slice(2).replace(/-/g,'.');
+}
+const PP_VOCAB_CSV_HEAD=['단어','뜻','품사','예문','출처','단원','처음 나온 날','본 횟수','맞힘','틀림','마지막 학습일'];
+function ppVocabCsv(cards){
+  const q=v=>{const s=String(v==null?'':v).replace(/[\r\n]+/g,' ');return /[",]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;};
+  const SRC_LBL={과제:'숙제',미션:'숙제',직접추가:'직접 추가'};
+  const rows=[PP_VOCAB_CSV_HEAD.map(q).join(',')];
+  (cards||[]).forEach(c=>rows.push([c.word,c.meaning,c.pos?(POS_KO[c.pos]||c.pos):'',c.example,
+    c.source?(SRC_LBL[c.source]||c.source):'',c.srcUnit,c.addedDate,c.seen||0,c.hits||0,c.misses||0,c.lastSeen].map(q).join(',')));
+  return rows.join('\r\n');
+}
+// 그 학생의 단어 전부 (거르기와 상관없이) — 읽기만 한다
+function vocabDownloadCsv(sid){
+  const cards=ppLive(_cache.vocab_cards).filter(c=>c.sid===sid).sort((a,b)=>String(a.addedDate||'').localeCompare(String(b.addedDate||''))||String(a.word||'').localeCompare(String(b.word||'')));
+  if(!cards.length){toast('단어장이 비어 있어요');return;}
+  const stu=(_cache.students||[]).find(s=>s.id===sid);
+  const blob=new Blob(['\ufeff'+ppVocabCsv(cards)],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  a.download='단어장_'+String((stu&&stu.name)||'학생').replace(/[\\/:*?"<>|]/g,'')+'_'+ppToday()+'.csv';
+  document.body.appendChild(a);a.click();document.body.removeChild(a);
+  setTimeout(()=>{try{URL.revokeObjectURL(a.href);}catch(e){}},4000);
+  toast('단어 '+cards.length+'개를 내려받았어요');
+}
+// 앱 단어 학습을 끈 동안 — 지난 앱 학습 기록을 접힌 줄 하나로, 읽기만 (고치는 단추 없음)
+// 기간 제한 없이 전부 센다(끈 지 30일이 지나도 보이게). 기록이 하나도 없으면 줄을 두지 않는다.
+function rpPastHtml(sid){
+  const logs=(_cache.logs||[]).filter(l=>l&&!l._deleted&&l.sid===sid&&(l.type==='vocab_session'||l.type==='vocab_quiz'||l.type==='vocab_game'));
+  if(!logs.length)return '';
+  const sets=(typeof ppVocabSets==='function')?ppVocabSets(sid,{all:true}):[];
+  const sess=logs.filter(l=>l.type==='vocab_session');
+  const quiz=logs.filter(l=>l.type==='vocab_quiz'&&!l.partial);
+  const games=logs.filter(l=>l.type==='vocab_game');
+  const dates=logs.map(l=>String(l.date||'')).filter(Boolean).sort();
+  const ms=sess.reduce((t,l)=>t+(l.ms||0),0);
+  const best=quiz.reduce((x,l)=>Math.max(x,l.score||0),0);
+  const span=dates.length?(dates[0]===dates[dates.length-1]?dates[0]:dates[0]+' ~ '+dates[dates.length-1]):'';
+  const stats=[['학습한 날',new Set(sess.map(l=>l.date)).size+'일'],['학습 시간',ppMsText(ms)],
+    ['퀴즈',quiz.length+'회'+(quiz.length?' · 최고 '+best:'')],['게임',games.length+'판']];
+  const rows=sets.map(s=>'<div class="pl-row pl-row-static"><span class="pl-row-main"><span class="pl-row-t">'+escAttr(s.label)+'</span>'
+      +'<span class="pl-row-sub">학습 '+s.sessions+'회 · '+escAttr(ppMsText(s.ms))+' · 퀴즈 '+s.tries+'회'+(s.tries?' (최고 '+s.best+(s.last!=null?' / 최종 '+s.last:'')+')':'')
+      +(s.wrong.length?' · 마지막 오답 '+escAttr(s.wrong.join(', ')):'')+'</span></span>'
+      +'<span class="pl-row-aux pl-num-s">'+escAttr(s.lastDate||'')+'</span></div>').join('');
+  return '<details class="sp-past" id="sp-past"><summary class="sp-sum">지난 앱 학습 기록 <span class="pl-muted">— '+escAttr(span)+' · 읽기만</span></summary>'
+    +'<div class="sp-past-b"><div class="pl-stats sp-past-stats">'+stats.map(([l,v])=>'<div class="pl-stat pl-stat-static"><span class="pl-stat-l">'+l+'</span><span class="pl-stat-v"><b class="pl-num">'+escAttr(v)+'</b></span></div>').join('')+'</div>'
+    +(rows?'<div class="sp-past-rows">'+rows+'</div>':'')
+    +'<div class="pl-muted-s sp-past-n">앱 단어 학습을 끈 동안의 기록 보기입니다. 다시 켜면 이 자리에 단어 리포트가 돌아옵니다.</div></div></details>';
+}
 let _vocabShowN=100;
 function renderVocabList(sid){
   const listEl=document.getElementById('vocab-list');
@@ -1391,7 +1459,7 @@ function renderVocabList(sid){
   let cards=[...allCards];
   if(_vocabFilter.search){const q=_vocabFilter.search.toLowerCase();cards=cards.filter(c=>(c.word||'').toLowerCase().includes(q)||(c.meaning||'').toLowerCase().includes(q));}
   if(_vocabFilter.phase!==''){const ph=parseInt(_vocabFilter.phase);cards=cards.filter(c=>effPh(c)===ph);}
-  if(_vocabFilter.src)cards=cards.filter(c=>(c.source||'')===_vocabFilter.src);
+  if(_vocabFilter.src)cards=cards.filter(c=>ppVocabSrcCat(c)===_vocabFilter.src);
   if(_vocabFilter.sort==='alpha')cards.sort((a,b)=>(a.word||'').localeCompare(b.word));
   else if(_vocabFilter.sort==='recent')cards.sort((a,b)=>(b.id||'').localeCompare(a.id||''));
   else if(_vocabFilter.sort==='misses')cards.sort((a,b)=>(b.misses||0)-(a.misses||0)||(a.word||'').localeCompare(b.word));
@@ -1404,16 +1472,17 @@ function renderVocabList(sid){
   const SRC_LBL={과제:'숙제',미션:'숙제'};
   // 한 번에 100개 — 3,000개를 한꺼번에 그리면 누름 자리가 3,000개 넘게 생겼다. 검색·거르기는 전체에서 찾는다 (2026-11-15)
   const shown=cards.slice(0,_vocabShowN);
-  listEl.innerHTML='<div class="pl-table-wrap"><table class="pl-table sp-vtbl"><thead><tr><th class="sp-vc"></th><th class="pl-th-l">단어</th><th class="pl-th-l">뜻</th><th class="pl-th-l">출처</th><th class="pl-th-l">상태</th><th></th></tr></thead><tbody>'
+  listEl.innerHTML='<div class="pl-table-wrap"><table class="pl-table sp-vtbl"><thead><tr><th class="sp-vc"></th><th class="pl-th-l">단어</th><th class="pl-th-l">뜻</th><th class="pl-th-l">나온 곳</th><th class="pl-th-l">처음 나온 날</th><th class="pl-th-l">상태</th><th></th></tr></thead><tbody>'
     +shown.map(c=>{
       const ph=effPh(c);
       const stat=[PHASE_LBL[ph],c.lastSeen?(c.lastSeen===ppToday()?'오늘 학습':c.lastSeen.slice(5).replace('-','/')+' 학습'):'',(c.misses||0)>0?'오답 '+c.misses:''].filter(Boolean).join(' · ');
-      const src=c.source?(SRC_LBL[c.source]||c.source):'';
+      const src=ppVocabWhere(c);
       return '<tr id="vrow-'+c.id+'"><td class="sp-vc"><label class="sp-cbx"><input type="checkbox" class="vocab-chk" data-id="'+c.id+'" aria-label="'+escAttr(c.word||'')+' 고르기"></label></td>'
         +'<td class="pl-td-l sp-vw">'+escAttr(c.word||'')+(c.pos?'<span class="pl-muted"> '+escAttr(POS_KO[c.pos]||c.pos)+'</span>':'')+'</td>'
         +'<td class="pl-td-l sp-vm" title="'+escAttr(c.example||'')+'">'+escAttr(c.meaning||'')+'</td>'
-        +'<td class="pl-td-l pl-muted-s sp-vs" title="'+escAttr(src+(c.srcUnit?' · '+c.srcUnit:''))+'">'+escAttr(src)+'</td>'
-        +'<td class="pl-td-l pl-muted-s" data-src="'+escAttr(src)+'">'+escAttr(stat)+'</td>'
+        +'<td class="pl-td-l pl-muted-s sp-vs" title="'+escAttr(src)+'">'+escAttr(src)+'</td>'
+        +'<td class="pl-td-l pl-muted-s sp-vd" title="'+escAttr(c.addedDate||'')+'">'+escAttr(ppVocabDay(c.addedDate))+'</td>'
+        +'<td class="pl-td-l pl-muted-s" data-src="'+escAttr(ppVocabSrcCat(c))+'">'+escAttr(stat)+'</td>'
         +'<td class="pl-td-act"><button type="button" class="pl-more" aria-label="더 보기" title="고치기 · 발음 · 단계 · 삭제" onclick="spVocabMenu(this,\''+c.id+'\',\''+sid+'\','+ph+')">⋯</button></td></tr>';
     }).join('')+'</tbody></table></div>'
     +(cards.length>shown.length?'<div class="sp-more-row"><button type="button" class="pl-textbtn" onclick="_vocabShowN+=100;renderVocabList(\''+sid+'\')">더 보기 ('+(cards.length-shown.length)+'개 남음)</button></div>':'');
@@ -1431,7 +1500,7 @@ function spVocabEdit(cid,sid){
   const c=(_cache.vocab_cards||[]).find(x=>x.id===cid);const tr=document.getElementById('vrow-'+cid);if(!c||!tr)return;
   const f=(k,ph)=>'<input type="text" class="pl-input" value="'+escAttr(c[k]||'')+'" placeholder="'+ph+'" onblur="saveVocabField(\''+cid+'\',\''+sid+'\',\''+k+'\',this.value)">';
   const row=document.createElement('tr');row.id='vedit-'+cid;
-  row.innerHTML='<td></td><td colspan="5"><div class="sp-vedit">'+f('word','영단어')+f('meaning','뜻')+f('example','예문')
+  row.innerHTML='<td></td><td colspan="6"><div class="sp-vedit">'+f('word','영단어')+f('meaning','뜻')+f('example','예문')
     +((c.v2||c.v3||c.pos==='verb')?f('v2','과거형 (불규칙)')+f('v3','과거분사 (불규칙)'):'')
     +'<button type="button" class="pl-textbtn" onclick="document.getElementById(\'vedit-'+cid+'\').remove()">닫기</button></div></td>';
   tr.after(row);
@@ -7514,6 +7583,7 @@ function clearColF(key){
 // 새 기능이 어디 있는지 알려 주는 곳이 없었다. 선생님 눈에 보이는 기능을 더하거나 옮기면
 // 여기에 한 줄을 넣는다(공통 규칙). go 는 [함수 이름, 인자…] — 실제로 있는 함수여야 한다.
 const PP_WHATSNEW=[
+ {date:'2026-11-28',title:'단어장 — 나온 곳·날짜가 보이고 CSV 로 내려받을 수 있어요',where:'학생 → 단어장',tab:'t-stu',go:['swTab','t-stu']},
  {date:'2026-11-28',title:'단어 — 앱 학습 대신 수업에서 테스트로 확인해요(설정에서 다시 켤 수 있어요)',where:'설정 → 수업 운영 → 앱 단어 학습',tab:'t-cfg',go:['cfgGoto','cfg-wordapp']},
  {date:'2026-11-28',title:'수업 기록 — 단어 테스트 점수를 한 줄로 적어요',where:'클래스 → 수업 기록',tab:'t-class',go:['swTab','t-class']},
  {date:'2026-11-15',title:'학생 패널 — 학생뷰·학부모뷰는 ⋯ 안으로',where:'학생 → 학생 고르기',tab:'t-stu',go:['swTab','t-stu']},
@@ -13617,12 +13687,13 @@ async function hwEndNow(aid){
   const today=ppToday();
   const drop=(a.schedule||[]).filter(x=>x&&x.date>today&&!x.done).length;
   askConfirm('숙제 끝내기',
-    '앞으로 남은 '+drop+'일치를 거두고 이 숙제를 끝냅니다.'+String.fromCharCode(10)+'이미 한 기록은 그대로 둡니다.',
+    '앞으로 남은 '+drop+'일치를 거두고 이 숙제를 끝냅니다.'+String.fromCharCode(10)+'이미 한 기록은 그대로 둡니다. 지난 날의 안 한 기록은 그대로 남습니다.',
     '끝내기','bd',async()=>{
       const keep=(a.schedule||[]).filter(x=>!(x&&x.date>today&&!x.done));
       a.schedule=keep;a.auto=false;a.noUnitSync=true;      // 다시 깔거나 맞추지 않는다
       if(keep.length)a.due=keep[keep.length-1].date;
-      if(!keep.some(x=>!x.done))a.completedAt=new Date().toISOString();
+      // 지난 날에 안 한 몫이 남아도 끝낸 숙제다 — 그 줄의 done 은 건드리지 않고 완료 도장만 찍는다
+      a.completedAt=new Date().toISOString();a.completedBy='teacher';
       try{await supaUpsert('assignments',a.id,a,a.sid);}
       catch(e){console.error('hwEndNow:',e);toast('저장 실패 — 네트워크를 확인해 주세요');return;}
       _pgChkCache={};renderAssignTab();renderAssignCal();
