@@ -4312,3 +4312,138 @@ function ppLrcOffset(tb,unitKey){
   const o=tb&&tb.unitLyricsOffset&&tb.unitLyricsOffset[unitKey];
   return isFinite(parseFloat(o))?parseFloat(o):0;
 }
+
+// ── 클래스5·리딩앤 맞추기 — 합치는 규칙 (2026-11-28) ─────────────────────
+// 순수 함수다 (DB·화면·_cache 를 건드리지 않는다). 받은 숙제를 고치지 않고 새 사본을 돌려준다.
+// 저장은 부르는 쪽(teacher.js extSyncRun)이 이 결과로 한 번에 한다. 같은 응답을 두 번 넣어도 결과가 같다.
+function _extNorm(s){return String(s||'').replace(/[‘’]/g,"'").replace(/\s+/g,' ').trim().toLowerCase();}
+function _extClone(o){return JSON.parse(JSON.stringify(o||{}));}
+// assign : 그 학생의 클래스5 숙제 한 줄 (없으면 {sid} 로 빈 꼴을 넘긴다 — 새로 만든다)
+// rows   : ext-sync 응답 rows [{date,hwIdx,book,unit,progress,clear,lastAt,acnt,ecnt}]
+// gone   : 클래스5 에서 사라진 hwIdx 목록 — 오늘 뒤 줄만 지운다
+// 돌려주는 값 {assign, changed, created, stats:{done,newHw,moved,removed}, other:[{date,book,unit,why}], newlyDone:[줄]}
+function ppExtMergeClass5(assign,rows,gone,today){
+  const a=_extClone(assign);
+  const created=!a.id;
+  if(created){a.type='class5';a.category='class5';a.syncedFrom='class5';a.bookTitle='클래스5';a.text='클래스5';}
+  const before=JSON.stringify(a.schedule||[]);
+  const sch=(a.schedule||[]).map(x=>({...x}));
+  const stats={done:0,newHw:0,moved:0,removed:0};
+  const other=[],newlyDone=[];
+  // 같은 과제가 응답에 두 번 오면(두 날에 걸친 과제) 앞 날짜 하나로 본다
+  const byIdx=new Map();
+  (rows||[]).slice().sort((x,y)=>String(x.date).localeCompare(String(y.date))).forEach(r=>{
+    if(r&&r.hwIdx!=null&&r.date&&!byIdx.has(String(r.hwIdx)))byIdx.set(String(r.hwIdx),r);
+  });
+  byIdx.forEach((r,hw)=>{
+    let line=sch.find(x=>x&&String(x.hwIdx||'')===hw);
+    // hwIdx 가 없는 옛 줄은 날짜+교재+단원으로 맞춰 hwIdx 를 채운다
+    if(!line)line=sch.find(x=>x&&!x.hwIdx&&x.date===r.date&&_extNorm(x.book)===_extNorm(r.book)&&_extNorm(x.unit)===_extNorm(r.unit));
+    if(!line){line={date:r.date,book:r.book||'',unit:r.unit||''};sch.push(line);stats.newHw++;}
+    else if(line.date!==r.date||(r.book&&line.book!==r.book)||(r.unit&&line.unit!==r.unit)){
+      if(line.date!==r.date)stats.moved++;
+      line.date=r.date;if(r.book)line.book=r.book;if(r.unit)line.unit=r.unit;
+    }
+    line.hwIdx=hw;
+    if(r.ecnt!=null)line.c5e=+r.ecnt||0;
+    if(r.clear){
+      if(!line.done){line.done=true;line.doneBy='class5';line.doneAt=r.lastAt||'';stats.done++;newlyDone.push(line);}
+    }else if(line.done){
+      if(line.doneBy==='class5'){delete line.done;delete line.doneBy;delete line.doneAt;}
+      // 선생님·학생이 손으로 체크한 줄은 풀지 않는다 — '다른 곳' 으로 센다
+      else other.push({date:line.date,book:line.book||'',unit:line.unit||'',why:'앱에서는 완료 · 클래스5 는 '+(+r.progress||0)+'%'});
+    }
+  });
+  const goneSet=new Set((gone||[]).map(String));
+  const kept=sch.filter(x=>{
+    if(x&&x.hwIdx&&goneSet.has(String(x.hwIdx))&&String(x.date)>today){stats.removed++;return false;}
+    return true;
+  });
+  kept.sort((x,y)=>String(x.date).localeCompare(String(y.date)));
+  a.schedule=kept;
+  if(kept.length){a.due=kept[kept.length-1].date;if(!a.date||a.date>kept[0].date)a.date=kept[0].date;}
+  const changed=created?kept.length>0:JSON.stringify(kept)!==before;
+  return {assign:a,changed,created,stats,other,newlyDone};
+}
+// 클래스5 숙제 줄 → 그 학생 교재 목록(textbooks via 'class5')의 시작·현재 단원·완료
+//   손으로 넣은 같은 이름의 교재(via 없음)는 건드리지 않는다.
+//   units: 교재 DB 의 단원 순서 (title → [단원…]) — 모든 단원을 끝냈으면 완료
+// 돌려주는 값: 저장할 줄 목록 (바뀐 것만)
+function ppExtC5Books(textbooks,assign,sid,unitsOf,today){
+  const sch=(assign&&assign.schedule)||[];
+  const books=new Map();
+  sch.forEach(x=>{if(x&&x.book){const k=_extNorm(x.book);if(!books.has(k))books.set(k,{title:x.book,lines:[]});books.get(k).lines.push(x);}});
+  const out=[];
+  books.forEach((b,k)=>{
+    const mine=(textbooks||[]).filter(t=>t&&!t._deleted&&t.sid===sid&&_extNorm(t.title)===k);
+    if(mine.some(t=>t.via!=='class5'))return;
+    const cur=mine[0]?{...mine[0]}:{sid,title:b.title,type:'교재',via:'class5',active:true,completed:false,currentUnit:''};
+    const lines=b.lines.slice().sort((x,y)=>String(x.date).localeCompare(String(y.date)));
+    const done=lines.filter(x=>x.done);
+    const startUnit=String(lines[0].unit||'');
+    const currentUnit=done.length?String(done[done.length-1].unit||''):'';
+    const order=(typeof unitsOf==='function'?unitsOf(b.title):null)||[];
+    const doneSet=new Set(done.map(x=>_extNorm(x.unit)));
+    const completed=order.length>0&&order.every(u=>doneSet.has(_extNorm(u)));
+    const last=done.length?String(done[done.length-1].doneAt||done[done.length-1].date||'').slice(0,10):'';
+    const next={...cur,startUnit,currentUnit,completed,active:!completed};
+    if(completed)next.completedDate=cur.completedDate||last||today;else delete next.completedDate;
+    const same=['startUnit','currentUnit','completed','completedDate','active'].every(f=>String(next[f]==null?'':next[f])===String(cur[f]==null?'':cur[f]));
+    if(!mine[0]||!same)out.push(next);
+  });
+  return out;
+}
+// 리딩앤
+// state : {sid, readings, textbooks, library, assigns, cards}  (그 학생 것)
+// days  : [{date, books:[{title,series,level,stages,completed}]}]
+// words : [{word, registeredAt(ms)}]
+// 돌려주는 값 {readings:[새 줄], textbooks:[새 완료 원서], assigns:[바뀐 숙제], expose:[이미 있는 카드의 단어], add:[{word,srcUnit,date}], stats:{books,newWords}, other:[]}
+function ppExtMergeReadingn(state,days,words,today){
+  const st=state||{};const sid=st.sid;
+  const out={readings:[],textbooks:[],assigns:[],expose:[],add:[],stats:{books:0,newWords:0},other:[]};
+  const rKey=new Set((st.readings||[]).filter(r=>r&&!r._deleted&&r.sid===sid).map(r=>_extNorm(r.title)+'|'+r.date));
+  const tbHave=new Set((st.textbooks||[]).filter(t=>t&&!t._deleted&&t.sid===sid).map(t=>_extNorm(t.title)));
+  const libByTitle=new Map((st.library||[]).filter(b=>b&&!b._deleted&&b.title).map(b=>[_extNorm(b.title),b]));
+  const readOn=new Map();      // 날짜 → 읽은 책 제목들
+  (days||[]).forEach(d=>{
+    if(!d||!d.date||d.date>today)return;
+    (d.books||[]).forEach(b=>{
+      if(!b||!b.title)return;
+      const k=_extNorm(b.title);
+      if(!readOn.has(d.date))readOn.set(d.date,[]);
+      if(!readOn.get(d.date).includes(b.title))readOn.get(d.date).push(b.title);
+      if(!rKey.has(k+'|'+d.date)){
+        rKey.add(k+'|'+d.date);
+        out.readings.push({sid,date:d.date,title:b.title,series:b.series||'',rnLevel:b.level||'',progress:b.completed?'완독':'읽는 중',via:'readingn'});
+        out.stats.books++;
+      }
+      if(b.completed&&!tbHave.has(k)){
+        tbHave.add(k);
+        const lib=libByTitle.get(k);
+        out.textbooks.push({sid,title:b.title,type:'원서',via:'readingn',bookId:lib?lib.id:'',active:true,completed:true,completedDate:d.date});
+      }
+    });
+  });
+  // 책 이름이 '리딩앤' 인 반복 숙제 줄 — 그날 읽은 책이 있으면 done (손으로 체크한 줄은 그대로)
+  (st.assigns||[]).forEach(a=>{
+    if(!a||a._deleted||a.sid!==sid||!(a.schedule||[]).length)return;
+    let ch=false;
+    const sch=a.schedule.map(x=>{
+      if(!x||_extNorm(x.book)!=='리딩앤'||x.done||!readOn.has(x.date))return x;
+      ch=true;return {...x,done:true,doneBy:'readingn',doneAt:x.date};
+    });
+    if(ch)out.assigns.push({...a,schedule:sch});
+  });
+  // 단어 — 이미 카드가 있으면 본 횟수만, 없으면 새 카드 (그날 읽은 책 제목을 단원 자리에)
+  const have=new Set((st.cards||[]).filter(c=>c&&!c._deleted&&c.sid===sid).map(c=>_extNorm(c.word)));
+  const seen=new Set();
+  const kst=ms=>{const d=new Date((+ms||0)+9*3600*1000);return d.toISOString().slice(0,10);};
+  (words||[]).forEach(w=>{
+    const k=_extNorm(w&&w.word);if(!k||seen.has(k))return;seen.add(k);
+    if(have.has(k)){out.expose.push(w.word);return;}
+    const date=w.registeredAt?kst(w.registeredAt):today;
+    out.add.push({word:w.word,date,srcUnit:(readOn.get(date)||[]).join(', ')});
+    out.stats.newWords++;
+  });
+  return out;
+}

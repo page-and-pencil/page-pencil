@@ -4550,3 +4550,28 @@ html.pp-wordapp-off [data-wordapp]{display:none!important;}
 .sp-past-rows .pl-row-sub{white-space:normal;}
 .sp-past-aux,.sp-past-rows .pl-row-aux{flex-shrink:0;font-size:12px;color:var(--text-muted);font-variant-numeric:tabular-nums;}
 .sp-past-n{font-size:12px;color:var(--text-muted);margin-top:6px;line-height:1.5;}
+
+/* ── 클래스5·리딩앤 맞추기 (2026-11-28) ── */
+#t-assign .pl-head{flex-wrap:wrap;}
+#t-assign .pl-head-main{flex:1 1 160px;}
+.ext-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end;min-width:0;}
+.ext-head .ext-btn{min-height:32px;}
+.ext-head .ext-btn:disabled{opacity:.55;cursor:default;}
+.ext-small{font-size:12px;color:var(--text-muted);font-variant-numeric:tabular-nums;white-space:nowrap;}
+.ext-head .ext-more{min-width:32px;min-height:32px;}
+.ext-retry{font-size:12px;min-height:32px;}
+.ext-res:empty{display:none;}
+.ext-res{margin:-8px 0 12px;font-size:var(--fs-md);color:var(--text);}
+.ext-res-line{display:flex;flex-wrap:wrap;align-items:center;gap:0 4px;}
+.ext-res .ext-other-btn{min-height:32px;}
+.ext-err{color:var(--text-muted);}
+.ext-other{margin-top:4px;border-top:1px solid var(--divider);}
+.es-ext-n{font-size:var(--fs-sm);color:var(--slate);font-weight:400;text-transform:none;}
+.es-ext-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
+.es-ext-l{font-size:var(--fs-md);color:var(--slate);}
+.es-ext-in{width:110px;}
+.es-rn{min-width:64px;min-height:32px;}
+.es-rn.on{background:var(--teal);color:#fff;border-color:var(--teal);}
+@media(max-width:480px){.ext-head{order:3;width:100%;justify-content:flex-start;}#t-assign .pl-head-main{flex:1 1 0;}}
+#m-edit-stu .f.es-ext>label{font-weight:600;}
+#m-edit-stu .es-ext-row .es-ext-in{width:110px;flex:0 0 110px;}
