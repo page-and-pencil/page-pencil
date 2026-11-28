@@ -43,7 +43,9 @@ const dayNow = Number(today.slice(8, 10));
 const lastMonthD = new Date(T.getFullYear(), T.getMonth() - 1, 1);
 const LM = lastMonthD.getFullYear() + '-' + pad(lastMonthD.getMonth() + 1);
 const TM = T.getFullYear() + '-' + pad(T.getMonth() + 1);
-const lateDay = dayNow < 27 ? pad(dayNow + 1) : '28';     // 지난달의 '아직 안 지난 날'
+// 지난달의 '아직 안 지난 날' — 오늘보다 하루 뒤 (지난달 마지막 날을 넘지 않게. 28일 이후에도 맞게, 2026-11-28)
+const _lmDays = new Date(+LM.slice(0, 4), +LM.slice(5, 7), 0).getDate();
+const lateDay = pad(Math.min(dayNow + 1, _lmDays));
 const VOCAB = Array.from({ length: 20 }, (_, i) => ({
   id: 'ux2-v' + i, sid: 'ux2-s1', word: ['barn', 'city', 'field', 'goat', 'hay', 'lamb', 'mud', 'pond', 'rake', 'seed',
     'shed', 'silo', 'straw', 'tractor', 'trough', 'wheat', 'wool', 'yard', 'calf', 'crop'][i],
@@ -112,7 +114,7 @@ const SNAP = {
     id: 'ux2-pv' + i, sid: 'ux2-p1', word: 'pear' + i, meaning: '보기 뜻', pos: 'n',
     addedDate: shift(today, -9), hits: i < 2 ? 3 : 1, misses: 0,
   }))),
-  settings: { acct: { name: '보기 학원' } },
+  settings: { acct: { name: '보기 학원' }, wordApp: 'on' },   // 단어 탭 시작 화면·카드 학습을 본다 — 앱 단어 학습 켜짐 (2026-11-28)
 };
 
 let reqs = { get: 0, write: 0 };
@@ -121,6 +123,8 @@ function serve(route) {
   const isWrite = req.method() !== 'GET' && req.method() !== 'HEAD';
   if (isWrite) reqs.write++; else reqs.get++;
   const t = (new URL(req.url()).pathname.split('/rest/v1/')[1] || '').split('?')[0];
+  if (!isWrite && t === 'settings' && /key=eq\.wordApp/.test(req.url()))
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ key: 'wordApp', value: 'on' }]) });
   const rows = ({
     students: SNAP.students, classes: SNAP.globalClasses, global_textbooks: SNAP.globalTextbooks,
     lessons: SNAP.lessons, assignments: SNAP.assignments, tests: SNAP.tests, logs: SNAP.logs,

@@ -4490,3 +4490,29 @@ button.pl-chip{min-height:32px;font-family:var(--fb);cursor:pointer;}
 /* fix/pl-tabs-2b (2026-11-16) — 패널 머리 오른쪽 끝 닫기(×): 누르면 선택을 풀고 넓은 표로 */
 .sp-close-btn{flex-shrink:0;width:32px;height:32px;border:none;background:none;cursor:pointer;font-size:20px;line-height:1;color:var(--text-muted);border-radius:var(--r-ctl);font-family:var(--fb);display:inline-flex;align-items:center;justify-content:center;}
 .sp-close-btn:hover{color:var(--text);background:var(--bg);}
+
+/* feat/word-test-first ① (2026-11-28) — 앱 단어 학습 끄기
+   html.pp-wordapp-off: 끈 동안 data-wordapp 이 달린 자리(단어장 탭의 오늘의 20개·학습 방식·테스트 설정·오답 복습)를 숨긴다 */
+html.pp-wordapp-off [data-wordapp]{display:none!important;}
+/* 설정 > 수업 운영 — 한 줄 */
+.cfg-wa{display:flex;align-items:center;gap:12px;}
+.cfg-wa-m{flex:1;min-width:0;}
+.cfg-wa-t{font-size:var(--fs-base);font-weight:600;color:var(--text);}
+.cfg-wa-d{font-size:var(--fs-md);color:var(--text-muted);margin-top:2px;line-height:1.5;}
+.cfg-wa-b{flex-shrink:0;min-width:64px;min-height:32px;}
+/* 학생 단어 탭 — 다음 테스트 단어 (그림 문자 없음 · 굵기 400·600 · 단추 32px 이상) */
+.nwt{padding:1.25rem;}
+.nwt-head{margin-bottom:12px;}
+.nwt-t{font-size:var(--fs-xl);font-weight:600;color:var(--text);}
+.nwt-sub{font-size:var(--fs-md);color:var(--text-muted);margin-top:4px;line-height:1.5;}
+.nwt-bar{display:flex;justify-content:flex-end;margin-bottom:6px;}
+.nwt-hide{min-height:36px;padding:0 14px;border:1px solid var(--border);border-radius:var(--r-ctl);background:#fff;color:var(--text);font-family:var(--fb);font-size:var(--fs-md);font-weight:400;cursor:pointer;}
+.nwt-hide.on{background:var(--row-selected);font-weight:600;}
+.nwt-list{border-top:1px solid var(--border);}
+.nwt-row{display:flex;align-items:center;gap:10px;min-height:48px;border-bottom:1px solid var(--divider);}
+.nwt-say{flex-shrink:0;width:36px;height:36px;display:inline-flex;align-items:center;justify-content:center;border:none;background:none;color:var(--text-muted);border-radius:var(--r-ctl);cursor:pointer;font-family:var(--fb);font-size:12px;}
+.nwt-say:hover{background:var(--bg);color:var(--text);}
+.nwt-w{flex:0 0 auto;min-width:96px;font-size:var(--fs-lg);font-weight:600;color:var(--text);}
+.nwt-ko{flex:1;min-width:0;font-size:var(--fs-base);color:var(--text-muted);line-height:1.5;}
+.nwt-list.hide-ko .nwt-ko{visibility:hidden;}
+.nwt-empty{padding:32px 8px;text-align:center;font-size:var(--fs-base);color:var(--text-muted);line-height:1.6;border-top:1px solid var(--border);}

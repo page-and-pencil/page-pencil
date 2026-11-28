@@ -21,6 +21,24 @@ function vocativeOf(name){
   if(!hangul)return n;                       // 영문 이름 등은 조사를 붙이지 않는다
   return n+(((last-0xAC00)%28)!==0?'아':'야');
 }
+// ── 앱 단어 학습 켜기/끄기 (settings.wordApp — 2026-11-28 Todd 결정) ──
+// 집에서 앱으로 단어를 외우게 하는 과정을 뺐다. 단어는 수업에 와서 테스트로 확인한다.
+// 값이 없으면 'off'. 읽는 곳은 이 함수 하나 — 화면마다 설정을 직접 보지 않는다.
+// 끄면 숨기기만 한다. 코드·단어 카드·학습 기록은 그대로 두어 'on' 으로 돌리면 전과 같다.
+function ppWordAppOn(){
+  try{return !!(typeof _cache!=='undefined'&&_cache.settings&&_cache.settings.wordApp==='on');}catch(e){return false;}
+}
+// 화면에 반영 — <html> 의 pp-wordapp-off 표시(정적인 자리 숨김) + 열린 화면 다시 그리기(있는 역할만)
+function ppWordAppApply(rerender){
+  try{document.documentElement.classList.toggle('pp-wordapp-off',!ppWordAppOn());}catch(e){}
+  if(rerender){try{if(typeof ppWordAppRerender==='function')ppWordAppRerender();}catch(e){}}
+}
+// 앱 단어 학습 숙제 — 앱으로 단어를 외우는 숙제(종류 vocab · 매일 반복 vocabAuto)
+function hwIsWordApp(a){return !!a&&(!!a.vocabAuto||a.type==='vocab');}
+// 숙제로 세는가 — 꺼져 있으면 앱 단어 학습 숙제는 몫·밀림·완료율·캘린더에서 빠진다('끝난 숙제'에는 남는다)
+function hwCounted(a){return ppWordAppOn()||!hwIsWordApp(a);}
+// 도장은 지난 날을 다시 세지 않는다 — 끈 날 전의 빈 단어 몫이 갑자기 도장으로 바뀌지 않게
+const PP_WORDAPP_OFF_FROM='2026-11-28';
 // ── 숙제 판정은 여기 한 곳에서 ────────────────────────────────
 // 같은 사실(끝났나·밀렸나·오늘 몫이 남았나)을 화면마다 따로 계산하다 서로 어긋났다.
 // 화면은 아래 두 함수만 부르고 직접 세지 않는다.
@@ -81,6 +99,8 @@ function hwState(a,todayStr){
     st.todayPending=!st.finished&&st.lastDate===today;
     if(!st.finished&&a.due&&a.due<today){st.overdueRows=1;if(!from||a.due>=from)st.overdueRows14=1;}
   }
+  // 앱 단어 학습을 끈 동안 그 숙제는 '끝난 것'으로 본다 — 오늘 몫·밀림이 없고, 숙제 탭의 '끝난 숙제' 에 기록(한 날 수)으로 남는다
+  if(!hwCounted(a)){st.finished=true;st.wordAppOff=true;st.todayRow=null;st.todayPending=false;st.overdueRows=0;st.overdueRows14=0;}
   return st;
 }
 // ↓ 아래 셋은 부르는 쪽이 많아 이름을 남긴다. 속은 전부 hwState 다.
@@ -91,13 +111,13 @@ function hwFinished(a){
 // '지금 남은 숙제' 로 셀 때 쓰는 기준 — 일정형은 **오늘 몫**만 본다.
 // (지난 날 하나만 비어도 학부모 화면에 계속 '남은 숙제'로 뜨던 문제. 밀린 날은 hwOverdueDays 로 따로 알린다)
 function hwPendingNow(a,todayStr){
-  if(!a||a._deleted||a.completedAt)return false;
+  if(!a||a._deleted||a.completedAt||!hwCounted(a))return false;
   const st=hwState(a,todayStr);
   return st.scheduled?st.todayPending:true;   // 단건은 종전대로 — 완료 전이면 남은 것
 }
 // 오늘 이전에 안 한 칸 수 (밀린 숙제). 수업으로 처리된 몫은 빼고 센다.
 function hwOverdueDays(a,todayStr,winDays){
-  if(!a||a._deleted||a.completedAt)return 0;
+  if(!a||a._deleted||a.completedAt||!hwCounted(a))return 0;
   const st=hwState(a,todayStr);
   if(!(winDays>0))return st.overdueRows;
   if(winDays===PP_OVERDUE_WIN)return st.overdueRows14;
@@ -838,6 +858,7 @@ function ppHwScope(stu,list){
   const enroll=(typeof ppStuSince==='function')?ppStuSince(stu):String(stu.enrollDate||'').slice(0,10);
   return (list||[]).filter(a=>{
     if(!a||a._deleted||a.sid!==stu.id)return false;
+    if(!hwCounted(a))return false;          // 앱 단어 학습을 끈 동안은 완료율에 넣지 않는다
     const d=a.due||a.date||'';
     if(enroll&&d&&d<enroll)return false;
     return true;
@@ -920,6 +941,45 @@ function ppUnitWords(bookId,unitKeys){
     ws.forEach(w=>{ if(w&&w.word)out.push({word:w.word,ko:w.ko||'',pos:w.pos||'',example:w.example||'',en_def:w.en_def||'',src:b.title+' '+k}); });
   });
   return out;
+}
+// ── 다음 단어 테스트 범위 (2026-11-28) ──────────────────────────
+// 그 학생의 **바로 앞 수업 기록**(date 보다 앞 날짜) 하나에서 어휘 영역 교재의 단원들을 범위로 본다.
+// 앞 수업에 어휘 교재가 없으면 범위는 비어 있다(null) — 다른 수업을 거슬러 찾지 않는다.
+// 단어는 교재 DB 에서 꺼낸다(ppUnitWords) — 지어내지 않는다.
+// 학생 화면은 내일 날짜로 부른다(오늘 수업한 단원이 다음 테스트 범위).
+// 수업 기록 창은 그 수업 날짜로 부른다(그 날 볼 테스트 = 앞 수업에서 배운 단원). 선생님이 그 자리에서 고친다.
+function ppWordTestParts(l){
+  const out=[];
+  Object.entries((l&&l.materials)||{}).forEach(([k,v])=>{
+    if(k.replace(/_\d+$/,'')!=='vocab'||!v||!String(v.book||'').trim())return;
+    const units=String(v.unit||'').split(',').map(x=>x.trim()).filter(Boolean);
+    const tbs=(typeof _cache!=='undefined'?(_cache.globalTextbooks||[]):[]);
+    const tb=v.bookId?tbs.find(b=>b.id===v.bookId):tbs.find(b=>b.title===String(v.book).trim());
+    out.push({bookId:tb?tb.id:(v.bookId||''),book:tb?tb.title:String(v.book).trim(),units});
+  });
+  return out;
+}
+function ppWordTestOf(parts){
+  const ps=(parts||[]).filter(p=>p&&(p.book||p.bookId));
+  if(!ps.length)return null;
+  const seen=new Set(),words=[];
+  ps.forEach(p=>{
+    const ws=p.bookId&&p.units.length?ppUnitWords(p.bookId,p.units):[];
+    ws.forEach(w=>{const k=ppWordKey(w);if(!k||seen.has(k))return;seen.add(k);words.push(w);});
+  });
+  const label=ps.map(p=>[p.book,p.units.join(', ')].filter(Boolean).join(' ')).join(' · ');
+  return {parts:ps,words,label};
+}
+function ppNextWordTest(sid,date){
+  if(!sid)return null;
+  const d=String(date||ppToday());
+  const prev=((typeof DB!=='undefined'&&typeof DB.less==='function')?DB.less():[])
+    .find(l=>l&&l.sid===sid&&l.date&&l.date<d&&l.att!=='absent');
+  if(!prev)return null;
+  const r=ppWordTestOf(ppWordTestParts(prev));
+  if(!r)return null;
+  r.lessonId=prev.id;r.lessonDate=prev.date;
+  return r;
 }
 // ── Review 단원이 덮는 범위 ────────────────────────────────────
 // Review 단원에는 새 단어가 없다(요즘 초등 영단어 Unit 5·10·…, Easy Link Review 1~3 등).
@@ -3504,7 +3564,7 @@ function hwOnDay(a,ds){return hwDaysOf(a).indexOf(ds)>=0;}
 function hwItemsForDays(sid,dates){
   const want=new Set(dates||[]),out={};
   (dates||[]).forEach(d=>{out[d]=[];});
-  const all=(typeof _cache!=='undefined'?(_cache.assignments||[]):[]).filter(a=>a&&!a._deleted&&a.sid===sid);
+  const all=(typeof _cache!=='undefined'?(_cache.assignments||[]):[]).filter(a=>a&&!a._deleted&&a.sid===sid&&hwCounted(a));
   const singles=[];
   all.forEach(a=>{
     const sch=_hwSchedOf(a)||[];
@@ -3531,10 +3591,13 @@ function hwItemsForDays(sid,dates){
 }
 function hwDayItems(sid,ds){return hwItemsForDays(sid,[ds])[ds]||[];}
 function hwDayCount(sid,ds){const it=hwDayItems(sid,ds);return {total:it.length,done:it.filter(x=>x.done).length};}
-function hwDayStatus(sid,ds){
+// opts.stamp — 도장 계산. 앱 단어 학습을 끈 날(PP_WORDAPP_OFF_FROM) 전의 날은 전처럼 센다.
+function hwDayStatus(sid,ds,opts){
   let total=0,done=0;
+  const _skipWord=!ppWordAppOn()&&!(opts&&opts.stamp&&ds<PP_WORDAPP_OFF_FROM);
   (typeof _cache!=='undefined'?(_cache.assignments||[]):[]).forEach(a=>{
     if(a._deleted||a.sid!==sid)return;
+    if(_skipWord&&hwIsWordApp(a))return;
     if((a.schedule||[]).length){
       const _auto=a.category==='recur'&&!!a.auto;
       const sch=_hwSchedOf(a);          // 자동 진행 재계산 + 교재형 단원 맞춤까지 같은 결과를 본다
@@ -3575,7 +3638,7 @@ function hwChallengeProgress(stu){
   while(guard++<420){
     const ds=ppYmd(d);
     if(ds>today)break;
-    const st=hwDayStatus(stu.id,ds);
+    const st=hwDayStatus(stu.id,ds,{stamp:true});
     if(st.perfect){stamps.push(ds);fullDays.push(ds);}
     d.setDate(d.getDate()+1);
   }

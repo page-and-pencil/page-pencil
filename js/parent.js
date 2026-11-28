@@ -675,7 +675,8 @@ async function loadParent(sid){
   }
 
   // 블록 F — 성장 기록
-  const vocabCards=ppLive(_cache.vocab_cards).filter(c=>c.sid===sid);
+  // 앱 단어 학습을 끈 동안 '단어 마스터(세 번 맞힌 단어)' 칸은 없다 — 앱 학습에서 오는 숫자다
+  const vocabCards=ppWordAppOn()?ppLive(_cache.vocab_cards).filter(c=>c.sid===sid):[];
   const masteredVocab=vocabCards.filter(c=>(c.hits||0)>=3).length;
   const totalVocab=vocabCards.length;
   const booksThisMonth=rds.filter(r=>r.date&&r.date.startsWith(thisMonthStr)).length;

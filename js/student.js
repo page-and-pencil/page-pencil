@@ -170,6 +170,7 @@ let vocabStudyMode='daily';
 let vocabStarOnly=false;    // ⭐ 별표 단어만 학습
 let vocabChunkAll=false;    // 구간으로 나누지 않고 한 번에
 function openVocabStudy(mode){
+  if(!ppWordAppOn()){swStuTab('st-vocab');return;}   // 앱 단어 학습을 끈 동안은 '다음 테스트 단어' 로
   // 학습 기록은 서버에 남아야 한다 — 제한 중에는 시작하지 않는다 (했다가 사라지지 않게)
   if(typeof ppLimited==='function'&&ppLimited()){
     try{toast('서버 점검 중이라 학습 기록이 저장되지 않아요 — 풀린 뒤에 해 주세요');}catch(e){}
@@ -1151,7 +1152,9 @@ function swStuTab(id){
       else p.classList.remove('active');
     });
     if(id==='st-home')renderStudentHome(currentStudentSid);
-    if(id==='st-vocab'){if(typeof gmState!=='undefined'&&gmState)_gmRender();else if(typeof wnState!=='undefined'&&wnState)renderWrongNote();else if(typeof quizState!=='undefined'&&quizState)_qzRender();
+    // 앱 단어 학습을 끈 동안 단어 탭은 '다음 테스트 단어' 한 화면 — 카드·퀴즈·게임으로 가는 길은 모두 여기로 온다
+    if(id==='st-vocab'&&!ppWordAppOn())renderNextWordTest(currentStudentSid);
+    else if(id==='st-vocab'){if(typeof gmState!=='undefined'&&gmState)_gmRender();else if(typeof wnState!=='undefined'&&wnState)renderWrongNote();else if(typeof quizState!=='undefined'&&quizState)_qzRender();
       // 탭으로 들어온 길은 시작 화면을 먼저 보여 준다 — 설명 없이 카드가 떨어지던 것 (2026-11-14)
       else if(window._vcGo){window._vcGo=false;renderVocabDeck(currentStudentSid);}
       else renderVocabStart(currentStudentSid);}
@@ -1174,6 +1177,35 @@ function swStuTab(id){
     }catch(e){delete root.dataset.ppDir;}
   }
   swap();
+}
+
+// ── 다음 테스트 단어 (앱 단어 학습을 끈 동안의 단어 탭, 2026-11-28) ──
+// 범위는 ppNextWordTest 하나에서 — 오늘 수업한 단원까지 들어가게 내일 날짜로 묻는다.
+// 그림 문자 없이 · 단추 32px 이상 · 굵기 400·600
+let _nwtHide=false;
+function renderNextWordTest(sid){
+  const el=document.getElementById('st-vocab');if(!el)return;
+  const esc=x=>String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  const r=(typeof ppNextWordTest==='function')?ppNextWordTest(sid,ppShiftDate(ppToday(),1)):null;
+  const words=r?r.words:[];
+  let body;
+  if(!r)body='<div class="nwt-empty">선생님이 테스트 범위를 정하면 여기에 나와요</div>';
+  else if(!words.length)body='<div class="nwt-empty">이 범위의 단어 목록이 아직 없어요</div>';
+  else body='<div class="nwt-list'+(_nwtHide?' hide-ko':'')+'" id="nwt-list">'+words.map((w,i)=>'<div class="nwt-row">'
+      +'<button type="button" class="nwt-say" aria-label="'+esc(w.word)+' 발음 듣기" title="발음 듣기" data-w="'+esc(w.word)+'" onclick="speakWord(this.dataset.w)">'+(luIcon('volume-2',16)||'듣기')+'</button>'
+      +'<span class="nwt-w">'+esc(w.word)+'</span>'
+      +'<span class="nwt-ko">'+esc(w.ko||'')+'</span></div>').join('')+'</div>';
+  el.innerHTML='<div class="nwt">'
+    +'<div class="nwt-head"><div class="nwt-t">다음 테스트 단어</div>'
+      +(r?'<div class="nwt-sub">'+esc(r.label)+(words.length?' · '+words.length+'개':'')+'</div>':'')+'</div>'
+    +(words.length?'<div class="nwt-bar"><button type="button" class="nwt-hide'+(_nwtHide?' on':'')+'" id="nwt-hide" aria-pressed="'+_nwtHide+'" onclick="nwtToggleKo()">'+(_nwtHide?'뜻 보이기':'뜻 가리기')+'</button></div>':'')
+    +body+'</div>';
+}
+function nwtToggleKo(){
+  _nwtHide=!_nwtHide;
+  const l=document.getElementById('nwt-list');if(l)l.classList.toggle('hide-ko',_nwtHide);
+  const b=document.getElementById('nwt-hide');
+  if(b){b.textContent=_nwtHide?'뜻 보이기':'뜻 가리기';b.classList.toggle('on',_nwtHide);b.setAttribute('aria-pressed',String(_nwtHide));}
 }
 
 // ── VOCAB DECK (레벨별: 초급=암기 / 중급=암기+리콜 / 고급=암기(영어)+리콜) ──
@@ -2499,6 +2531,7 @@ function _qzOpts(card,field){
   return opts;
 }
 function openVocabQuiz(sid,opts){
+  if(!ppWordAppOn()){swStuTab('st-vocab');return;}   // 앱 단어 학습을 끈 동안은 '다음 테스트 단어' 로
   if(typeof ppLimited==='function'&&ppLimited()){
     try{toast('서버 점검 중이라 학습 기록이 저장되지 않아요 — 풀린 뒤에 해 주세요');}catch(e){}
     return;
@@ -2780,6 +2813,7 @@ async function _quizHwAutoCheck(sid,setKey){
 // 묶음이 크면 20개씩 끊어서 이어 한다. 카드 기록(hits·box·due)은 건드리지 않는다.
 let wnState=null;
 function openWrongNote(sid){
+  if(!ppWordAppOn()){swStuTab('st-vocab');return;}   // 앱 단어 학습을 끈 동안은 '다음 테스트 단어' 로
   const set=ppWrongRemain(sid);
   if(!set.remain.length){toast('이번 주 오답 복습을 다 했어요 ✓');return;}
   const chunk=set.remain.slice(0,PP_WN_CHUNK);
@@ -2987,6 +3021,7 @@ function renderGameResult(){
 }
 // ── A. 타임어택 매칭 ─────────────────────────────────────────
 function openGameMatch(sid){
+  if(!ppWordAppOn()){swStuTab('st-vocab');return;}   // 앱 단어 학습을 끈 동안은 '다음 테스트 단어' 로
   const set=_gmSet(sid);
   if(!set){toast('게임에 쓸 단어가 모자라요 (뜻이 있는 단어 3개 이상)');return;}
   const n=Math.min(GM_MATCH_PAIRS,set.cards.length);
@@ -3051,6 +3086,7 @@ function gmPick(side,id){
 }
 // ── B. 크래시 ───────────────────────────────────────────────
 function openGameCrash(sid){
+  if(!ppWordAppOn()){swStuTab('st-vocab');return;}   // 앱 단어 학습을 끈 동안은 '다음 테스트 단어' 로
   const set=_gmSet(sid);
   if(!set){toast('게임에 쓸 단어가 모자라요 (뜻이 있는 단어 3개 이상)');return;}
   gmState={game:'crash',sid:sid,setKey:set.key,label:set.label,mode:'en',
@@ -3391,7 +3427,9 @@ function _bossCap(sid,kind,wk,cards,prog){
 function weeklyBossInfo(sid){
   const wk=_bossWeekKey();
   let h=0;for(const ch of (wk+sid))h=(h*31+ch.charCodeAt(0))>>>0;
-  const def=BOSS_POOL[h%BOSS_POOL.length];
+  // 앱 단어 학습을 끈 동안은 숙제(퀘스트) 보스만 — 단어 만나기·마스터·학습한 날 보스는 채울 길이 없다
+  const _pool=ppWordAppOn()?BOSS_POOL:BOSS_POOL.filter(b=>b.k==='q');
+  const def=_pool[h%_pool.length];
   const cards=ppLive(_cache.vocab_cards).filter(c=>c.sid===sid);
   let prog=0,go="openVocabStudy('daily')";
   if(def.k==='w')prog=cards.filter(c=>(c.lastSeen||'')>=wk).length;
@@ -3850,11 +3888,14 @@ function _todayVocabDone(sid){
 let _stuReminderTimer=null;
 function ensureStuReminderLoop(sid){
   if(_stuReminderTimer)clearInterval(_stuReminderTimer);
+  _stuReminderTimer=null;
+  if(!ppWordAppOn())return;     // 앱 단어 학습을 끈 동안은 켜 둔 학습 알림도 울리지 않는다
   _stuReminderTimer=setInterval(()=>_stuReminderTick(sid),60000);
   _stuReminderTick(sid);
 }
 function _stuReminderTick(sid){
   const s=stuNotifyState(sid);
+  if(!ppWordAppOn())return;
   if(!s.on||typeof Notification==='undefined'||Notification.permission!=='granted')return;
   const now=new Date();const t=ppToday();   // UTC 보정 — 오전 9시 전에 어제로 찍혀 알림이 두 번 가던 문제
   const [hh,mm]=(s.time||'17:00').split(':').map(Number);
@@ -3975,7 +4016,7 @@ function renderLastLesson(sid){
       <span style="font-size:var(--fs-sm);color:var(--slate);font-family:var(--fm)">${last.date||''}</span>
     </div>
     ${matHtml?`<div style="margin-bottom:6px">${matHtml}</div>`:''}
-    <button class="btn bt bsm" style="margin-top:8px;border-radius:var(--rpill)" onclick="openVocabStudy('last')">📚 지난 수업 단어 복습 →</button>
+    ${ppWordAppOn()?`<button class="btn bt bsm" style="margin-top:8px;border-radius:var(--rpill)" onclick="openVocabStudy('last')">📚 지난 수업 단어 복습 →</button>`:''}
   </div>`;
 }
 // 학생 응원 문구 — **읽기만 한다** (2026-11-08).
@@ -4078,7 +4119,7 @@ function renderStudentHome(sid){
   const allBooks=[...DB.libs()];
   // 매일 반복·클래스5 숙제를 요일별 항목으로 펼침 (단어 숙제가 매일 눈에 띄도록)
   const _schedOf=a=>_hwSchedOf(a);
-  const regAssigns=allAssigns.filter(a=>!(a.schedule||[]).length);
+  const regAssigns=allAssigns.filter(a=>!(a.schedule||[]).length&&hwCounted(a));   // 앱 단어 학습을 끈 동안 단어 숙제는 빠진다
   const schedAssigns=allAssigns.filter(a=>(a.schedule||[]).length);
   // 그 날 할 일 — 대시보드·진도 캘린더와 같은 공용 hwDayItems 로 (2026-11-15). 일정형 먼저, 단건 뒤.
   const dayItems=ds=>hwDayItems(sid,ds).map(x=>x.sc?{a:x.a,sc:x.sc,done:x.done}:{a:x.a,done:x.done});
@@ -4191,7 +4232,7 @@ function renderStudentHome(sid){
         <button class="btn bo bsm stu-push-b" onclick="stuPushToggle('${sid}')">켜기</button>
       </div>
       <div id="stu-push-help"></div>
-      <details class="stu-push-sub"><summary>앱을 열어둘 때만 쓰는 학습 알림</summary>
+      ${ppWordAppOn()?`<details class="stu-push-sub"><summary>앱을 열어둘 때만 쓰는 학습 알림</summary>
         <div class="stu-push-sub-b">
           <span>🦉 매일 단어 학습 알림</span>
           <span style="display:flex;align-items:center;gap:6px">
@@ -4199,7 +4240,7 @@ function renderStudentHome(sid){
             <button class="btn ${notifyOn?'bt':'bo'} bxxs" onclick="toggleStuNotify('${sid}')">${notifyOn?'켜짐 ✓':'켜기'}</button>
           </span>
         </div>
-      </details>`
+      </details>`:''}`
     :`<div class="stu-push"><span class="stu-push-t">🔔 숙제 알림</span>
         <span class="stu-push-d">아직 이 기기에서는 받을 수 없어요 — 아래 방법을 보세요</span></div>
       ${typeof ppPushInstallHtml==='function'?ppPushInstallHtml():''}`;
@@ -4377,7 +4418,7 @@ function renderStudentHome(sid){
       +(sl&&sl.isToday&&selPending.length?'<div style="font-size:var(--fs-md);color:var(--slate);margin:2px 0 10px">남은 퀘스트 <b style="color:var(--tealt)">'+selPending.length+'개</b> — 다 깨면 오늘 도장을 받아요 ⭐</div>':'')
       +(sel>today&&items.length?'<div style="font-size:var(--fs-md);color:var(--tealt);margin:2px 0 10px">미리 해 두면 그날 도장으로 찍혀요 ⭐</div>':'');
     let body;
-    if(!items.length)body='<div class="wk-empty-day">이 날은 할 학습이 없어요 😊<br><span style="font-size:var(--fs-sm)">단어 복습으로 예습해볼까요?</span></div>';
+    if(!items.length)body='<div class="wk-empty-day">이 날은 할 학습이 없어요 😊'+(ppWordAppOn()?'<br><span style="font-size:var(--fs-sm)">단어 복습으로 예습해볼까요?</span>':'')+'</div>';
     else body=(allDoneToday?'<div class="wk-alldone"><div class="wk-alldone-i">🏆</div><div class="wk-alldone-t">오늘 퀘스트 올클리어!</div><div class="wk-alldone-s">오늘 도장 획득 ⭐ 내일 퀘스트에서 만나요</div></div>':'')
       +selPending.map((it,i)=>renderItem(it,i+1)).join('')
       +(selDone.length?'<div style="opacity:.72">'+selDone.map(it=>renderItem(it,0)).join('')+'</div>':'');
@@ -4400,18 +4441,19 @@ function renderStudentHome(sid){
   // 기간 한 줄('지금은 체력 기간이에요')은 학생 화면에서 뺐다 — '체력' 이 보스 체력과 겹쳐
   // 두 뜻으로 읽혔다 (2026-11-14). 학부모 화면에는 그대로 둔다.
   const examHtml=(typeof ppExamCardHtml==='function')?ppExamCardHtml(stu,{compact:true}):'';
+  const _wordApp=ppWordAppOn();   // 끈 동안: 오늘의 단어 학습 · 단어 테스트 · 오답 복습 · 단어 게임 · 지난 단어 복습 카드를 숨긴다
   const retestHtml=(typeof ppRetestCardHtml==='function')?ppRetestCardHtml(stu,{max:3}):'';
   el.innerHTML=`<div style="padding:1.25rem">${greetHtml}
     ${hwSection}
     ${retestHtml}
     ${examHtml}
     ${hwChHtml}
-    ${vocabCtaHtml}
-    ${quizCtaHtml}
-    ${wnCtaHtml}
+    ${_wordApp?vocabCtaHtml:''}
+    ${_wordApp?quizCtaHtml:''}
+    ${_wordApp?wnCtaHtml:''}
     <details style="margin-top:8px;margin-bottom:8px">
       <summary style="font-size:var(--fs-md);font-weight:700;color:var(--slate);cursor:pointer;user-select:none;list-style:none;display:flex;align-items:center;gap:6px;flex-wrap:wrap">🎮 보너스 · 내 기록 ${stuBossLine(sid)}<span style="font-size:var(--fs-sm);color:var(--teal)">▾</span></summary>
-      <div style="margin-top:8px">${stuBossCard(sid)}${(typeof stuGameCards==='function')?stuGameCards(sid):''}${stuXpCard(sid,streak)}${stuBadgeShelf(sid)}${renderVocabReview(sid)}</div>
+      <div style="margin-top:8px">${stuBossCard(sid)}${(_wordApp&&typeof stuGameCards==='function')?stuGameCards(sid):''}${stuXpCard(sid,streak)}${stuBadgeShelf(sid)}${_wordApp?renderVocabReview(sid):''}</div>
     </details>
     <!-- '✅ 지난 완료 기록' 묶음은 학생 화면에서 뺐다 (2026-11-09 원장 결정).
          선생님·학부모 화면의 완료 기록은 그대로다. 데이터·도장·올클리어 판정도 그대로. -->
@@ -4472,6 +4514,7 @@ async function submitHomeAsgnHw(sid,asgnId){
 }
 let vocabDeckFilter=null;
 function openVocabForAssignment(sid,asgnId){
+  if(!ppWordAppOn()){swStuTab('st-vocab');return;}   // 앱 단어 학습을 끈 동안은 '다음 테스트 단어' 로
   const a=(_cache.assignments||[]).find(x=>x.id===asgnId);
   vocabDeckFilter=a&&a.words?.length?{words:a.words,asgnId}:null;
   window._vcGo=true;          // 숙제에서 들어온 길도 바로 카드로

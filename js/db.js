@@ -1047,6 +1047,10 @@ async function loadAllData(bg,force){
     try{const jp=await supaGetSetting('jgPrepDays');if(jp!=null)_cache.settings.jgPrepDays=jp;}catch(e){}
     // 어휘 테스트 통과 기준 (없으면 기본 90% — ppVocabPassPct 가 판단)
     try{const vp=await supaGetSetting('vocabPassPct');if(vp!=null)_cache.settings.vocabPassPct=vp;}catch(e){}
+    // 앱 단어 학습 켜기/끄기 (없으면 'off' — ppWordAppOn 이 판단). 값이 바뀌면 화면을 다시 그린다.
+    try{const wa=await supaGetSetting('wordApp');const was=_cache.settings.wordApp;
+      if(wa==='on'||wa==='off')_cache.settings.wordApp=wa;   // 못 받으면(null) 기기에 있던 값을 그대로 쓴다
+      if(typeof ppWordAppApply==='function')ppWordAppApply(bg&&was!==_cache.settings.wordApp);}catch(e){}
     // 홈 신호 기준값 (없으면 PP_TH_DEFAULT — ppTh 가 판단)
     try{const bt=await supaGetSetting('bmThresholds');if(bt)_cache.settings.bmThresholds=bt;}catch(e){}
     try{const cc=await supaGetSetting('cmtChips');if(cc){_cache.settings.cmtChips=cc;DB.s('cmtChips',cc);}else{const lcc=DB.g('cmtChips');if(lcc)_cache.settings.cmtChips=lcc;}}catch(e){const lcc=DB.g('cmtChips');if(lcc)_cache.settings.cmtChips=lcc;}

@@ -173,6 +173,29 @@ function updateApiKeyStatusDot(){
   else if(k==='proxy'){dot.style.color='var(--okt)';dot.textContent='● 서버 키 사용 중';}
   else{dot.style.color='#b8860b';dot.textContent='● 저장됨';}
 }
+// ── 앱 단어 학습 켜기/끄기 (settings.wordApp, 2026-11-28 Todd 결정) ──
+// 끄면 숨기기만 한다 — 단어 카드·학습 기록·숙제 행은 지우지 않는다. 읽는 곳은 ppWordAppOn() 하나.
+function cfgWordAppPaint(){
+  const b=document.getElementById('cfg-wordapp');if(!b)return;
+  const on=ppWordAppOn();
+  b.textContent=on?'켜짐':'꺼짐';b.setAttribute('aria-checked',String(on));
+  b.className='btn bsm cfg-wa-b '+(on?'bt':'bo');
+}
+async function toggleWordApp(){
+  const prev=_cache.settings.wordApp,next=ppWordAppOn()?'off':'on';
+  _cache.settings.wordApp=next;
+  try{await supaSetSetting('wordApp',next);}
+  catch(e){console.warn('wordApp 저장 실패:',e);_cache.settings.wordApp=prev;ppWordAppApply(true);toast('저장 실패 — 네트워크를 확인해 주세요');return;}
+  ppWordAppApply(true);
+  toast(next==='on'?'앱 단어 학습을 켰어요':'앱 단어 학습을 껐어요 — 단어장과 기록은 그대로예요');
+}
+// 설정이 바뀌면 열려 있는 선생님 화면을 다시 그린다 (utils 의 ppWordAppApply 가 부른다)
+function ppWordAppRerender(){
+  try{cfgWordAppPaint();}catch(e){}
+  try{if(document.getElementById('t-dash')?.classList.contains('active'))renderDash();}catch(e){}
+  try{if(document.getElementById('t-assign')?.classList.contains('active')){renderAssignTab();renderAssignCal();}}catch(e){}
+  try{if(currentSpStuId&&document.getElementById('t-stu')?.classList.contains('active'))loadStuPanel(currentSpStuId);}catch(e){}
+}
 // ── [3] 설정 묶음 셋 — 한 화면이 3,938px 이라 고른 묶음만 보인다 (2026-11-15) ──
 const CFG_GROUPS={ops:'수업 운영',face:'학생·학부모에게 보이는 것',adv:'연결·고급'};
 let _cfgGroup='ops';
@@ -404,6 +427,7 @@ function swTab(id){
     const f=document.getElementById('ws-frame');if(f&&!f.getAttribute('src'))f.setAttribute('src','studio/index.html');
   }
   if(id==='t-cfg'){
+    cfgWordAppPaint();
     if(typeof renderThresholdSettings==='function')renderThresholdSettings();
     const c=DB.cld();document.getElementById('cfg-cld-name').value=c.name||'';document.getElementById('cfg-cld-preset').value=c.preset||'';
     document.getElementById('cfg-apikey').value=DB.api()?'••••••':'';
@@ -640,7 +664,7 @@ function spMoreMenu(btn){
   const it=(lbl,js,tip)=>'<button type="button" role="menuitem" class="pl-menu-i" title="'+escAttr(tip)+'" onclick="plMenuClose();'+js+'">'+lbl+'</button>';
   m.innerHTML=it('학생뷰','previewAsStudent(currentSpStuId)','학생 화면 미리보기 (체험 모드 — 저장되지 않아요)')
     +it('학부모뷰','previewAsParent(currentSpStuId)','학부모 화면 미리보기 (체험 모드 — 저장되지 않아요)')
-    +it('단어 학습 체험','tryStudentVocab(currentSpStuId)','학생 단어 학습을 직접 해 봅니다 — 학생 기록에는 남지 않아요');
+    +(ppWordAppOn()?it('단어 학습 체험','tryStudentVocab(currentSpStuId)','학생 단어 학습을 직접 해 봅니다 — 학생 기록에는 남지 않아요'):'');
   document.body.appendChild(m);
   const r=btn.getBoundingClientRect(),w=m.offsetWidth||170;
   m.style.left=Math.max(8,Math.min(r.right-w,window.innerWidth-w-8))+'px';
@@ -956,7 +980,8 @@ function renderSpVocab(sid){
   const _pick=(typeof dailyVocabPick==='function')?dailyVocabPick(sid):{cards:[],why:{},doneToday:0,lessonDate:''};
   const _WHY={lesson:{l:'직전 수업'},overdue:{l:'복습 도래'},fresh:{l:'새 단어'},ahead:{l:'선행'}};   // 그림 문자·색 바탕 없이 글자로 (2026-11-15)
   const _wCnt={};_pick.cards.forEach(c=>{const w=_pick.why[c.id];_wCnt[w]=(_wCnt[w]||0)+1;});
-  const todaySec='<section class="pl-sec sp-sec"><div class="pl-sec-h"><h3 class="pl-sec-t">오늘의 20개</h3><span class="pl-sec-aux">학생 앱과 같은 계산'
+  // 앱 단어 학습을 끈 동안 숨기는 자리에는 data-wordapp 을 단다 (style.css 가 html.pp-wordapp-off 에서 숨긴다)
+  const todaySec='<section class="pl-sec sp-sec" data-wordapp><div class="pl-sec-h"><h3 class="pl-sec-t">오늘의 20개</h3><span class="pl-sec-aux">학생 앱과 같은 계산'
       +(_pick.lessonDate?' · 직전 수업 '+_pick.lessonDate.slice(5):'')+'</span></div>'
     +'<div class="sp-why">'+Object.entries(_wCnt).map(([k,n])=>'<span>'+_WHY[k].l+' '+n+'</span>').join(' · ')+(_pick.doneToday?' · 오늘 이미 학습한 '+_pick.doneToday+'개 제외':'')+'</div>'
     +(_pick.cards.length?'<div class="pl-chips">'+_pick.cards.map(c=>{const w=_WHY[_pick.why[c.id]]||_WHY.ahead;
@@ -1017,7 +1042,7 @@ function renderSpVocab(sid){
     </div>
     <div id="vocab-list-hdr" style="font-size:var(--fs-md);font-weight:700;color:var(--navy);margin-bottom:6px"></div>
     <div id="vocab-list"></div>
-    <details style="margin-top:16px">
+    <details style="margin-top:16px" data-wordapp>
       <summary class="sp-sum">학습 방식 설정</summary>
       <div style="margin-top:10px;padding:12px;background:var(--cream2);border-radius:var(--rs);border:1.5px solid var(--border)">
         <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -1045,13 +1070,13 @@ function renderSpVocab(sid){
         <span style="font-size:var(--fs-sm);color:var(--slate)">${mb.plays?`최고 ${mb.best}점 · ${mb.plays}판`:'전체화면 4지선다 · 60초 · 정답 +10 / 오답 −10 / 패스 −5'}</span>
       </div>`;
     })()}
-    ${(typeof rpReportHtml==='function')?rpReportHtml(sid):''}
+    ${(ppWordAppOn()&&typeof rpReportHtml==='function')?rpReportHtml(sid):''}
     ${(function(){
       // 단어 스피드 테스트 설정 (P3) — 최고·최종·횟수만. 그래프는 P6.
       const q=ppQuizCfg(sid);
       const st=ppQuizStat(sid,'');
       const T=[['mc','뜻 고르기'],['mcr','단어 고르기'],['listen','듣고 고르기'],['spell','철자 쓰기']];
-      return `<details style="margin-top:8px">
+      return `<details style="margin-top:8px" data-wordapp>
         <summary class="sp-sum">단어 테스트 설정${st.all?` <span style="color:var(--teal);font-weight:600">— 최고 ${st.best}점 · 최종 ${st.last}점 · ${st.tries}회</span>`:''}</summary>
         <div style="padding:10px 2px 2px;display:flex;flex-direction:column;gap:8px">
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
@@ -1084,7 +1109,7 @@ function renderSpVocab(sid){
       const w=ppWrongStat(sid);
       if(!w.total&&!w.lastTotal&&!w.top.length)return '';
       const pct=w.total?Math.round(w.done/w.total*100):0;
-      return `<details style="margin-top:8px">
+      return `<details style="margin-top:8px" data-wordapp>
         <summary class="sp-sum">오답 복습${w.total?` <span style="color:var(--teal);font-weight:600">— 이번 주 ${w.done}/${w.total}</span>`:''}</summary>
         <div style="padding:10px 2px 2px;display:flex;flex-direction:column;gap:9px">
           <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:var(--fs-md);color:var(--navy)">
@@ -1399,7 +1424,7 @@ function spVocabMenu(btn,cid,sid,ph){
   const nx=['학습중','숙달','신규'][ph]||'학습중';
   const ja=v=>String(v||'').replace(/\\/g,'\\\\').replace(/'/g,"\\'");
   _spMenu(btn,[['고치기',`spVocabEdit('${cid}','${sid}')`],['발음 듣기',`speakWord('${ja(c.word)}')`],
-    ['단계 → '+nx,`cycleVocabPhase('${cid}','${sid}',${ph})`],['삭제',`delVocabCard('${cid}','${sid}','${ja(c.word)}')`,'bad']]);
+    ...(ppWordAppOn()?[['단계 → '+nx,`cycleVocabPhase('${cid}','${sid}',${ph})`]]:[]),['삭제',`delVocabCard('${cid}','${sid}','${ja(c.word)}')`,'bad']]);
 }
 function spVocabEdit(cid,sid){
   const old=document.getElementById('vedit-'+cid);if(old){old.remove();return;}
@@ -3481,7 +3506,7 @@ function showInlineAssign(sid,date){
       <div class="f" style="margin:0"><label>종류</label>
         <select id="fu-atype" onchange="renderFuAssignFields()">
           <option value="reading">${luIcon('book',15)||''} 원서</option>
-          <option value="vocab">${luIcon('pencil',15)||''} 단어</option>
+          ${ppWordAppOn()?`<option value="vocab">${luIcon('pencil',15)||''} 단어</option>`:''}
           <option value="other">${luIcon('message-circle',14)||''} 기타</option>
         </select>
       </div>
@@ -11618,6 +11643,7 @@ function renderDashToday(dateLabel,todayClasses,todayStr,allStus){
 // ── 오늘 단어 학습 위젯 — 학생별 오늘 학습 단어 수 (20개 달성 🏆 → 다음 수업 때 칭찬으로 연결) ──
 function renderDashVocabToday(){
   const el=document.getElementById('dash-vocab-today');if(!el)return;
+  if(!ppWordAppOn()){el.innerHTML='';return;}    // 앱 단어 학습을 끈 동안은 '오늘 단어 학습' 묶음이 없다
   const today=ppToday();
   // 테스트에 적어 넣은 단어도 lastSeen 이 오늘로 찍혀 '학습' 으로 세였다 — 둘을 나눠 센다
   const bySid={},testBySid={};
@@ -13600,7 +13626,8 @@ function modalAssignCatChange(){
   }
   assignBookChange(); // 구분 변경(자동 채움 포함) 후 단원/챕터/과 칩 재계산
   const extra=document.getElementById('modal-assign-extra');
-  if(cat==='vocab'&&sid){
+  // 앱 단어 학습을 끈 동안 '어휘' 는 교재 숙제로 낸다 — 단어 고르기·학습 목표 칸(앱 단어 학습 숙제)은 없다
+  if(cat==='vocab'&&sid&&ppWordAppOn()){
     const recentCards=ppLive(_cache.vocab_cards).filter(c=>c.sid===sid).slice(0,20);
     extra.innerHTML=`<div class="f" style="margin-top:8px"><label>단어 선택 (최근 카드)</label>
       <div style="max-height:130px;overflow-y:auto;border:1px solid var(--border);border-radius:var(--rs);padding:8px">
@@ -14197,7 +14224,7 @@ async function saveModalAssignment(){
   }
   const allLib=[...(_cache.library||[])];
   const isReading=cat==='book'||!!bookId||allLib.some(b=>b.title===book);
-  const type=isReading?'reading':cat==='vocab'?'vocab':cat==='other'?'other':'textbook';
+  const type=isReading?'reading':(cat==='vocab'&&ppWordAppOn())?'vocab':cat==='other'?'other':'textbook';
   const a={id:uid(),sid,type,category:cat,date,due,track:_assignTrackVal(),bookTitle:book,bookId:bookId||'',range,note};
   if(type==='vocab'){
     const checked=[...document.querySelectorAll('.modal-vocab-check:checked')].map(c=>c.value);
@@ -18628,7 +18655,7 @@ function spHwCatChange(sid){
   }
   if(bookEl)spAsgnBookChange(bookEl,sid,false); // 자동 채움 이후 단원 datalist 동기화 (라이브러리 등록 없음)
   const extra=document.getElementById(`asgn-extra-${sid}`);
-  if(cat==='vocab'&&extra){
+  if(cat==='vocab'&&extra&&ppWordAppOn()){
     const recentCards=ppLive(_cache.vocab_cards).filter(c=>c.sid===sid).slice(0,20);
     extra.innerHTML=`<div class="f" style="margin-top:6px"><label>단어 선택</label>
       <div style="max-height:120px;overflow-y:auto;border:1px solid var(--border);border-radius:var(--rs);padding:6px">
@@ -18647,7 +18674,7 @@ async function saveStudentAssign(sid){
   const allLib=[...(_cache.library||[])];
   const isReading=cat==='book'||allLib.some(b=>b.title===book);
   const KNOWN_CATS=['phonics','vocab','grammar','reading','listening','writing','naesin','book','class5','other',''];
-  const type=isReading?'reading':cat==='vocab'?'vocab':(cat==='other'||!KNOWN_CATS.includes(cat))?'other':'textbook';
+  const type=isReading?'reading':(cat==='vocab'&&ppWordAppOn())?'vocab':(cat==='other'||!KNOWN_CATS.includes(cat))?'other':'textbook';
   const a={id:uid(),sid,type,category:cat,date,due,bookTitle:book,range};
   if(type==='vocab'){
     const checked=[...document.querySelectorAll('.asgn-vocab-chk:checked')].map(c=>c.value);
