@@ -207,12 +207,19 @@ const CONTRAST = (sel) => {
       };
       return { y: read(o.y), f: read(o.f) };
     }, { y: YESTERDAY, f: FUT_DAY });
+    // 앞날이 다음 달이면(월말) 그 달로 열어 다시 읽는다 — 이번 달 달력의 다음 달 칸에는 숙제 줄이 없다
+    if (FUT_DAY.slice(0, 7) !== today.slice(0, 7)) {
+      await openCal(page, FUT_DAY);
+      r2.f = await page.evaluate(ds => { const c = document.querySelector('.pg-cal-card .pg-cell[data-ds="' + ds + '"]'); if (!c) return null;
+        return { ck: [...c.querySelectorAll('.pg-hw-row .pg-ck')].map(e => e.dataset.ck), names: [...c.querySelectorAll('.pg-hw-row .pg-hw-t')].map(e => e.textContent.trim()) }; }, FUT_DAY);
+    }
     ok("[1] 지난 날 미완은 '밀림' 과 경고색", !!r2.y && r2.y.late && /밀림/.test(r2.y.head) && /0\/2/.test(r2.y.head),
       r2.y ? '"' + r2.y.head + '"' : '칸 없음');
     ok('[1] 앞날 숙제 줄에 ☐', !!r2.f && r2.f.ck.length > 0 && r2.f.ck.every(x => x === '☐'),
       r2.f ? (r2.f.ck.join('') + ' · ' + r2.f.names.join(' / ')) : '칸 없음');
 
     // 다섯 개인 날 → 줄 셋 + '+2개' → 그날 창에 다섯
+    if (FIVE_DAY.slice(0, 7) !== today.slice(0, 7)) await openCal(page, FIVE_DAY);   // 월말이면 다음 달로
     const r3 = await page.evaluate(async (ds) => {
       const c = document.querySelector('.pg-cal-card .pg-cell[data-ds="' + ds + '"]');
       const rows = c.querySelectorAll('.pg-hw-row').length;
@@ -307,7 +314,8 @@ const CONTRAST = (sel) => {
       const dots = cells.reduce((a, c) => a + [...c.querySelectorAll('.pg-dot')].filter(vis).length, 0);
       const head = (document.querySelector('.pg-cell[data-ds="' + o.done + '"] .pg-hw-head') || {}).innerText || '';
       const maxDots = Math.max(...cells.map(c => [...c.querySelectorAll('.pg-dot')].filter(vis).length));
-      // 날을 누르면 그날 창
+      // 날을 누르면 그날 창 (월말이면 그 날의 달로 넘겨서)
+      if (o.five.slice(0, 7) !== String(_pgCalMonth)) { _pgCalMonth = o.five.slice(0, 7); renderClsLessons('cal-c1'); await new Promise(r => setTimeout(r, 500)); }
       document.querySelector('.pg-cell[data-ds="' + o.five + '"]').click();
       await new Promise(r => setTimeout(r, 450));
       const sh = document.getElementById('pg-daysheet');

@@ -1,4 +1,6 @@
 require('./_guard_assert');                 // 막음 장치 없이는 돌지 않는다
+// 학생 화면의 주간 보스·단어 탭을 전처럼 본다 — 앱 단어 학습 켜짐 (wordApp 값이 없으면 꺼짐, 2026-11-28)
+require('./_fakedb').fakeSetting('wordApp', 'on');
 // 시험지 풀이·채점·결과 — 전부 가짜 서버. AI 는 부르지 않는다.
 const path = require('path');
 const fs = require('fs');

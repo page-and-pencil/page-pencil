@@ -62,6 +62,8 @@ const serve = r => {
     writes.n++; writes.by[t] = (writes.by[t] || 0) + 1;
     return r.fulfill({ status: 201, contentType: 'application/json', body: '[]' });
   }
+  // 앱 단어 학습 켜짐 — 이 검사는 단어장 탭·⋯ 의 '단어 학습 체험' 까지 본다 (wordApp 값이 없으면 꺼짐, 2026-11-28)
+  if (t === 'settings') { const k = String(u.searchParams.get('key') || '').replace(/^eq\./, ''); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(k === 'wordApp' ? [{ key: k, value: 'on' }] : []) }); }
   let rows = t === 'vocab_cards' ? VC : D[t];
   if (rows) {
     const sid = u.searchParams.get('sid');
