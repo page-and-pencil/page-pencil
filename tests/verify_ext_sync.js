@@ -331,7 +331,7 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
     });
     ok('① 새로 끝난 줄이 done · doneBy class5 · doneAt = lastAt(한국 시각 → ISO) (옛 줄은 hwIdx 를 채운다)', r.l1 && r.l1.done === true && r.l1.doneBy === 'class5' && r.l1.doneAt === '2026-11-18T11:01:00.000Z' && r.l1.hwIdx === '1', JSON.stringify(r.l1));
     ok('② 날짜가 옮겨진 과제는 줄이 옮겨지고 둘이 되지 않는다', r.l3.length === 1 && r.l3[0].date === '2026-11-23' && r.stats.moved === 1, JSON.stringify(r.l3));
-    ok('③ 사라진 과제는 오늘 뒤 줄만 지운다 (지난 줄은 남긴다)', !r.l4 && !!r.l0 && r.stats.removed === 1, JSON.stringify({ l4: r.l4, l0: r.l0 }));
+    ok('③ 사라진 과제는 끝내지 않은 줄이면 날짜와 상관없이 지운다 (앞날·지난 날 모두)', !r.l4 && !r.l0 && r.stats.removed === 2, JSON.stringify({ l4: r.l4, l0: r.l0, removed: r.stats.removed }));
     ok("④ 손으로 체크한 줄은 그대로이고 '다른 곳' 1건", r.l2 && r.l2.done === true && r.l2.doneBy === 'teacher' && r.other.length === 1 && r.other[0].unit === 'L2', JSON.stringify(r.other));
     ok('⑤ 같은 응답을 두 번 합쳐도 결과가 같다', r.same);
     ok('⑥ 하루 두 과제가 두 줄로 남는다 · due 는 마지막 줄 날짜', r.d23 === 2 && !!r.l5 && r.due === '2026-11-23', r.d23 + ' · ' + r.due);
@@ -510,7 +510,7 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
       // 이미 완료로 적혀 있던 교재 (완료일 2026-10-20) — 다시 합쳐도 그대로
       const saved = [{ sid: 's', id: 'tb-n', title: '지어낸 교재 나', via: 'class5', type: '교재', completed: true, completedDate: '2026-10-20', active: false, startUnit: U(1), currentUnit: U(2) }];
       const out2 = ppExtC5Books(saved, a, 's', units, T);
-      // 그 교재 줄이 다시 미완료가 되면 되돌린다
+      // 완료로 적힌 교재에 앞날 줄이 다시 잡혀도(복습) 되돌리지 않는다
       const a2 = JSON.parse(JSON.stringify(a)); a2.schedule.push({ date: '2026-11-25', book: '지어낸 교재 나', unit: U(3) });
       const out3 = ppExtC5Books(saved, a2, 's', units, T);
       // 옛 줄 지우기 — 읽은 범위 안·오늘 뒤·hwIdx 없음·응답에 없음 (다 읽었을 때만)
@@ -538,7 +538,7 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
     });
     ok("교재 12단원 중 숙제 줄의 10단원을 모두 끝냄 → 완료 · 완료일 = 마지막으로 끝낸 날", r.ga && r.ga.completed === true && r.ga.completedDate === '2026-10-10', JSON.stringify(r.ga));
     ok('이미 완료로 적힌 교재 — 다시 합쳐도 완료 그대로 · completedDate 안 바뀜 (쓰기 없음)', r.out2.every(t => t.title !== '지어낸 교재 나'), JSON.stringify(r.out2));
-    ok('그 교재 줄이 다시 미완료가 되면 진행으로 되돌린다', r.out3.includes('지어낸 교재 나|false|'), JSON.stringify(r.out3));
+    ok('완료로 적힌 교재에 앞날 미완료 줄이 다시 잡혀도 되돌리지 않는다 (저장할 줄 0)', !r.out3.some(x => x.startsWith('지어낸 교재 나')), JSON.stringify(r.out3));
     ok("앞으로만 잡힌 교재는 목록에 생기지 않는다 · 오늘 시작한 교재는 '진행' 으로 생긴다", !r.out1.some(x => x.startsWith('지어낸 교재 다')) && r.out1.includes('지어낸 교재 라|false|'), JSON.stringify(r.out1));
     ok('hwIdx 없는 앞날 줄이 응답에 없으면 지워진다 · 지난 줄·손으로 체크한 줄·범위 밖 줄은 남는다', JSON.stringify(r.cDone) === JSON.stringify(['L1', 'L6', 'lesson 7', 'L9']), JSON.stringify(r.cDone));
     ok('more:true 인 동안(다 읽지 못함)에는 지우지 않는다', r.cMore.includes('L5'), JSON.stringify(r.cMore));
@@ -665,6 +665,42 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
       ok('수업 기록 저장으로 같은 단어가 들어오면 전처럼 되살아난다', writes.by.vocab_cards >= 1 && back && !back._deleted, JSON.stringify({ w: writes.by, del: back && back._deleted }));
       await ctx.close();
       FN.c5Empty = false; FN.rnWords = null; FN.rnDays = null;
+    }
+    // ═══ ⑤ 2026-12-03 라이브 — 클래스5 가 앞 과제를 다시 짰을 때 ═══
+    console.log('\n[⑤ 사라진 과제는 날짜와 상관없이 · 완료 교재는 그대로]');
+    {
+      const { ctx, page } = await mk({ role: 'teacher' });
+      const r = await page.evaluate(() => {
+        const T = ppToday();
+        const sh = n => { const d = new Date(T + 'T12:00:00'); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+        const base = { id: 'g5', sid: 's', type: 'class5', category: 'class5', schedule: [
+          { date: T, book: '지어낸 교재 아', unit: 'L1', hwIdx: 'g1' },                                            // 오늘 · 미완료 · gone → 지움
+          { date: sh(-1), book: '지어낸 교재 아', unit: 'L2', hwIdx: 'g2' },                                       // 어제 · 미완료 · gone → 지움
+          { date: sh(-2), book: '지어낸 교재 아', unit: 'L3', hwIdx: 'g3', done: true, doneBy: 'class5', doneAt: sh(-2) + 'T11:00:00.000Z' },   // 어제 전 · 완료 · gone → 남김
+          { date: sh(-1), book: '지어낸 교재 아', unit: 'L4', hwIdx: 'g4', done: true, doneBy: 'teacher' },        // 손으로 체크 · gone → 남김
+          { date: sh(3), book: '지어낸 교재 아', unit: 'L5', hwIdx: 'g5', done: true, doneBy: 'class5' },          // 앞날 · 완료 · gone → 남김
+          { date: T, book: '지어낸 교재 아', unit: 'L6' },                                                          // 오늘 · hwIdx 없음 · 응답에 없음 → 지움 (다 읽었을 때)
+          { date: sh(-1), book: '지어낸 교재 아', unit: 'L7' },                                                     // 어제 · hwIdx 없음 → 그대로
+        ] };
+        const rng = { from: sh(-14), to: sh(330) };
+        const m = ppExtMergeClass5(base, [], ['g1', 'g2', 'g3', 'g4', 'g5'], T, { ...rng, complete: true });
+        const mMore = ppExtMergeClass5(base, [], [], T, { ...rng, complete: false });
+        // 완료 교재에 앞날 미완료 줄이 새로 생김 (복습으로 다시 잡힘)
+        const a = { schedule: [
+          { date: sh(-30), book: '지어낸 교재 자', unit: 'U1', done: true, doneBy: 'class5', doneAt: sh(-30) + 'T11:00:00.000Z' },
+          { date: sh(120), book: '지어낸 교재 자', unit: 'U1' },
+        ] };
+        const saved = [{ sid: 's', id: 'tb-ja', title: '지어낸 교재 자', via: 'class5', type: '교재', active: true, completed: true, completedDate: sh(-30), currentUnit: '' }];
+        const out = ppExtC5Books(saved, a, 's', null, T);
+        return { units: m.assign.schedule.map(x => x.unit), removed: m.stats.removed, more: mMore.assign.schedule.map(x => x.unit), out, savedAfter: saved[0] };
+      });
+      ok('오늘·미완료·gone 줄 → 지워진다', !r.units.includes('L1'), JSON.stringify(r.units));
+      ok('어제·미완료·gone 줄 → 지워진다', !r.units.includes('L2'), JSON.stringify(r.units));
+      ok('지난 날·완료·gone 줄 → 남는다 (앞날 완료 줄도)', r.units.includes('L3') && r.units.includes('L5'), JSON.stringify(r.units));
+      ok('손으로 체크한 gone 줄 → 남는다', r.units.includes('L4'), JSON.stringify(r.units));
+      ok("hwIdx 없는 옛 줄 — 오늘 것은 지우고(다 읽었을 때) 지난 날 것은 그대로", !r.units.includes('L6') && r.units.includes('L7') && r.removed === 3 && r.more.includes('L6'), JSON.stringify({ units: r.units, removed: r.removed, more: r.more }));
+      ok('완료 교재에 앞날 미완료 줄이 새로 생겨도 저장할 줄 0개 · 완료일 그대로', r.out.length === 0 && r.savedAfter.completed === true && r.savedAfter.completedDate && r.savedAfter.currentUnit === '', JSON.stringify(r.out));
+      await ctx.close();
     }
     // 함수가 아직 없으면 '연동 준비 중'
     {

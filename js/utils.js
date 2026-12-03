@@ -4337,9 +4337,9 @@ function ppKstDay(iso){
 function _extDoneDay(x){return (x&&x.doneAt&&ppKstDay(x.doneAt))||String((x&&x.date)||'');}
 // assign : 그 학생의 클래스5 숙제 한 줄 (없으면 {sid} 로 빈 꼴을 넘긴다 — 새로 만든다)
 // rows   : ext-sync 응답 rows [{date,hwIdx,book,unit,progress,clear,lastAt,acnt,ecnt}]
-// gone   : 클래스5 에서 사라진 hwIdx 목록 — 오늘 뒤 줄만 지운다 (이번 응답에 다시 온 과제는 빼고)
+// gone   : 클래스5 에서 사라진 hwIdx 목록 — 끝내지 않은 줄은 날짜와 상관없이 지운다 (이번 응답에 다시 온 과제는 빼고)
 // opts   : {from, to, complete} — 이번에 읽은 범위. complete(상세를 끝까지 다 읽음)일 때만
-//          그 범위의 오늘 뒤·hwIdx 없음·응답의 어느 과제와도 맞지 않은 옛 줄을 지운다 (클래스5 에 없는 과제)
+//          그 범위의 오늘부터·hwIdx 없음·응답의 어느 과제와도 맞지 않은 옛 줄을 지운다 (클래스5 에 없는 과제)
 // 돌려주는 값 {assign, changed, created, stats:{done,newHw,moved,removed}, other:[{date,book,unit,why}], newlyDone:[줄]}
 function ppExtMergeClass5(assign,rows,gone,today,opts){
   const o=opts||{};
@@ -4389,9 +4389,11 @@ function ppExtMergeClass5(assign,rows,gone,today,opts){
   const kept=sch.filter(x=>{
     if(!x)return false;
     const d=String(x.date||'');
-    if(x.hwIdx&&goneSet.has(String(x.hwIdx))&&d>today&&!(x.done&&x.doneBy!=='class5')){stats.removed++;return false;}
+    // 클래스5 에서 사라진 과제 — 끝내지 않은 줄이면 날짜와 상관없이 지운다 (오늘 몫으로 남았다가 밀림이 되던 것).
+    // 끝낸 줄(클래스5·손 체크 모두)은 기록으로 남긴다 (2026-12-03 라이브 확인)
+    if(x.hwIdx&&goneSet.has(String(x.hwIdx))&&!x.done){stats.removed++;return false;}
     // 클래스5 에 없는 옛 줄 — 다 읽은 범위 안·오늘 뒤·손으로 체크하지 않은 줄만
-    if(o.complete&&!x.hwIdx&&d>today&&inRange(d)&&!x.done){stats.removed++;return false;}
+    if(o.complete&&!x.hwIdx&&d>=today&&inRange(d)&&!x.done){stats.removed++;return false;}   // 오늘부터 (지난 날 옛 줄은 그대로)
     return true;
   });
   kept.sort((x,y)=>String(x.date).localeCompare(String(y.date)));
@@ -4403,7 +4405,7 @@ function ppExtMergeClass5(assign,rows,gone,today,opts){
 // 클래스5 숙제 줄 → 그 학생 교재 목록(textbooks via 'class5')의 시작·현재 단원·완료
 //   · 끝낸 줄이 있거나 오늘 이전 줄이 있는 교재만 다룬다 — 앞으로만 잡힌 교재는 만들지 않는다
 //   · 완료 = 숙제 줄에 있는 그 교재의 줄을 모두 끝냄 (클래스5 는 단원을 건너뛰며 내므로 교재 DB 단원 수와 견주지 않는다)
-//     완료일 = 마지막으로 끝낸 줄의 날. 이미 완료로 적힌 교재는 줄이 다시 미완료가 되지 않는 한 그대로(완료일도)
+//     완료일 = 마지막으로 끝낸 줄의 날. 이미 완료로 적힌 교재는 늘 그대로(완료일도 — 복습 단원이 다시 잡혀도)
 //   · 손으로 넣은 같은 이름의 교재(via 없음)는 건드리지 않는다
 //   · active 는 건드리지 않는다 — 지금 자료는 '완료한 책도 active:true' 이고 학생 교재 목록이 active!==false 로 고른다
 //     (새로 만드는 줄만 active:true). 완료한 교재의 currentUnit 은 ''. startUnit 은 새로 만들 때와 진행 중일 때만
@@ -4423,7 +4425,9 @@ function ppExtC5Books(textbooks,assign,sid,unitsOf,today){
     const isNew=!mine[0];
     const cur=isNew?{sid,title:b.title,type:'교재',via:'class5',active:true,completed:false,currentUnit:''}:{...mine[0]};
     const allDone=done.length===lines.length;
-    if(allDone&&!isNew&&cur.completed===true)return;                     // 이미 완료 · 지금도 모두 끝남 → 쓰기 0
+    // 이미 완료로 적힌 교재는 되돌리지 않는다 — 클래스5 는 끝낸 교재의 단원을 복습으로 다시 내기도 한다(넉 달 뒤까지).
+    // completed·completedDate·currentUnit·active 모두 그대로, 저장 목록에도 넣지 않는다 (2026-12-03 라이브 확인)
+    if(!isNew&&cur.completed===true)return;
     const doneSorted=done.slice().sort((x,y)=>_extDoneDay(x).localeCompare(_extDoneDay(y))||String(x.date).localeCompare(String(y.date)));
     const lastDay=doneSorted.length?_extDoneDay(doneSorted[doneSorted.length-1]):'';
     const next={...cur};
