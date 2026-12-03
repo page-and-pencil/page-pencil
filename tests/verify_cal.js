@@ -154,7 +154,9 @@ const CONTRAST = (sel) => {
   {
     const { ctx, page } = await makePage(browser, { width: 1366, height: 900 });
     await openCal(page, today);
-    const r = await page.evaluate((o) => {
+    const r = await page.evaluate(async (o) => {
+      // 월초엔 '사흘 전'이 지난달 — 그 날의 달을 연다 (옆 달 칸에는 숙제 줄을 그리지 않는다)
+      if (o.done.slice(0, 7) !== String(_pgCalMonth)) { _pgCalMonth = o.done.slice(0, 7); renderClsLessons('cal-c1'); await new Promise(r => setTimeout(r, 500)); }
       const cell = ds => document.querySelector('.pg-cal-card .pg-cell[data-ds="' + ds + '"]');
       const box = e => { const b = e.getBoundingClientRect(); return { t: Math.round(b.top), b: Math.round(b.bottom), w: Math.round(b.width) }; };
       // 수업·숙제가 함께 있는 날
@@ -180,6 +182,7 @@ const CONTRAST = (sel) => {
         names: [...c.querySelectorAll('.pg-hw-row .pg-hw-t')].map(e => e.textContent.trim()),
       };
     }, { done: DONE_DAY });
+    if (DONE_DAY.slice(0, 7) !== today.slice(0, 7)) await openCal(page, today);   // 아래 검사는 이번 달 칸을 본다
     ok('[1] 수업 칩이 모두 숙제 줄보다 위', r.order === true, '수업 ' + r.lesN + '개 · 숙제 ' + r.rowN + '줄');
     ok('[1] 숙제 줄에 채운 바탕이 없다 (옅은 바탕 + 영역 색 체크 네모, 왼쪽 띠 없음)',
       !!r.rowBg && r.rowBg !== r.chipBg && /^0px|none/.test(r.rowBl) && /^1(\.5)?px solid/.test(r.ckBd),
@@ -312,7 +315,12 @@ const CONTRAST = (sel) => {
       const chipTxt = cells.reduce((a, c) => a + [...c.querySelectorAll('.pg-chip')].filter(vis).length, 0);
       const rowTxt = cells.reduce((a, c) => a + [...c.querySelectorAll('.pg-hw-row')].filter(vis).length, 0);
       const dots = cells.reduce((a, c) => a + [...c.querySelectorAll('.pg-dot')].filter(vis).length, 0);
-      const head = (document.querySelector('.pg-cell[data-ds="' + o.done + '"] .pg-hw-head') || {}).innerText || '';
+      let head = (document.querySelector('.pg-cell[data-ds="' + o.done + '"] .pg-hw-head') || {}).innerText || '';
+      if (o.done.slice(0, 7) !== String(_pgCalMonth)) {   // 월초 — 그 날의 달에서 머리 글을 읽는다
+        const keep = _pgCalMonth; _pgCalMonth = o.done.slice(0, 7); renderClsLessons('cal-c1'); await new Promise(r => setTimeout(r, 500));
+        head = (document.querySelector('.pg-cell[data-ds="' + o.done + '"] .pg-hw-head') || {}).innerText || '';
+        _pgCalMonth = keep; renderClsLessons('cal-c1'); await new Promise(r => setTimeout(r, 500));
+      }
       const maxDots = Math.max(...cells.map(c => [...c.querySelectorAll('.pg-dot')].filter(vis).length));
       // 날을 누르면 그날 창 (월말이면 그 날의 달로 넘겨서)
       if (o.five.slice(0, 7) !== String(_pgCalMonth)) { _pgCalMonth = o.five.slice(0, 7); renderClsLessons('cal-c1'); await new Promise(r => setTimeout(r, 500)); }

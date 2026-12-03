@@ -4584,3 +4584,37 @@ html.pp-wordapp-off [data-wordapp]{display:none!important;}
 .ext-login-acts .btn{flex:1;min-height:40px;}
 #m-ext-login .mdl,#m-ext-login .pl-input{box-shadow:none;}
 #m-ext-login .pl-input:focus{box-shadow:none;outline:2px solid var(--teal);outline-offset:1px;}
+
+/* ── 진도 조정 — 한 과 더·덜 · 영역 쉬기 · 목록 보기 (2026-12-03) ── */
+.pg-viewsw{display:inline-flex;border:1px solid var(--border);border-radius:var(--r-ctl,8px);overflow:hidden;flex:none;}
+.pg-vw{min-height:32px;min-width:48px;padding:0 10px;border:0;background:transparent;font:inherit;font-size:var(--fs-sm);font-weight:400;color:var(--text-muted);cursor:pointer;}
+.pg-vw+.pg-vw{border-left:1px solid var(--border);}
+.pg-vw.on{background:var(--bg);color:var(--text);font-weight:600;}
+.pg-adj{display:flex;flex-direction:column;gap:2px;margin:0 0 10px;}
+.pg-adj-h{font-size:var(--fs-md);font-weight:600;color:var(--text);margin-bottom:4px;}
+.pg-adj-n{display:block;font-size:12px;font-weight:400;color:var(--text-muted);margin-top:2px;}
+.pg-adj-row{display:flex;align-items:center;gap:8px;min-height:36px;border-bottom:1px solid var(--divider);}
+.pg-adj-row:last-child{border-bottom:0;}
+.pg-adj-l{flex:1;min-width:0;display:flex;align-items:center;gap:6px;font-size:var(--fs-md);font-weight:400;color:var(--text);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+.pg-adj-u{color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;}
+.pg-step{display:inline-flex;align-items:center;gap:2px;flex:none;}
+.pg-step-b{width:32px;height:32px;border:1px solid var(--border);border-radius:var(--r-ctl,8px);background:transparent;font:inherit;font-size:var(--fs-lg);font-weight:400;color:var(--text);cursor:pointer;line-height:1;}
+.pg-step-b:disabled{opacity:.35;cursor:default;}
+.pg-step-n{min-width:34px;text-align:center;font-size:var(--fs-md);font-weight:600;color:var(--text);font-variant-numeric:tabular-nums;}
+.pg-adj-offs{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-top:6px;}
+.pg-adj-ol{font-size:12px;color:var(--text-muted);margin-right:2px;}
+.pg-off{min-height:32px;padding:0 10px;border:1px solid var(--border);border-radius:var(--rpill,999px);background:transparent;font:inherit;font-size:var(--fs-sm);font-weight:400;color:var(--text-muted);cursor:pointer;}
+.pg-off.on{background:var(--bg);color:var(--text);font-weight:600;border-color:var(--text-muted);}
+.pg-list-t{font-size:var(--fs-base);font-weight:600;color:var(--text);}
+.pg-list-n{font-size:var(--fs-sm);color:var(--text-muted);line-height:1.6;margin:2px 0 8px;}
+.pg-list-n b{font-weight:600;color:var(--text);}
+.pg-list{display:flex;flex-direction:column;}
+.pg-li{padding:8px 0;border-top:1px solid var(--divider);}
+.pg-li-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:32px;}
+.pg-li-d{font-size:var(--fs-md);font-weight:600;color:var(--text);font-variant-numeric:tabular-nums;margin-right:auto;}
+.pg-li-today{font-size:12px;font-weight:600;color:var(--tealt,var(--teal));}
+.pg-li-x{font-size:var(--fs-sm);color:var(--text-muted);}
+.pg-li .pl-textbtn{min-height:32px;}
+.pg-li-skip .pg-li-d{color:var(--text-muted);}
+.pg-li .pg-adj{margin:2px 0 0;}
+.pg-list-empty{font-size:var(--fs-md);color:var(--text-muted);padding:12px 0;}

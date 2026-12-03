@@ -77,6 +77,8 @@ const ROWS = [
     if (r.request().method() === 'POST') { try { ASG.push(JSON.parse(r.request().postData() || '{}')); } catch (e) { } return r.fulfill({ status: 201, body: '' }); }
     return r.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
   });
+  // 학생 화면의 주간 보스 승리 기록(logs) — 주가 바뀌면 지어낸 학생도 이길 수 있다. 쓰기는 가짜로 받는다
+  await page.route('**/rest/v1/logs**', r => (r.request().method() === 'GET' || r.request().method() === 'HEAD') ? r.continue() : r.fulfill({ status: 201, contentType: 'application/json', body: '[]' }));
   await page.route('**/rest/v1/tests**', r => r.request().method() === 'POST' ? r.fulfill({ status: 201, body: '' }) : r.continue());
   const errs = [];
   page.on('console', m => { if (m.type() === 'error') errs.push(m.text().slice(0, 160)); });

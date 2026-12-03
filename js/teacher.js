@@ -7596,6 +7596,7 @@ function clearColF(key){
 // 새 기능이 어디 있는지 알려 주는 곳이 없었다. 선생님 눈에 보이는 기능을 더하거나 옮기면
 // 여기에 한 줄을 넣는다(공통 규칙). go 는 [함수 이름, 인자…] — 실제로 있는 함수여야 한다.
 const PP_WHATSNEW=[
+ {date:'2026-12-03',title:'진도 캘린더 — 한 과 더·덜, 이 날 리딩 수업 없음, 목록 보기',where:'클래스 → 진도 캘린더 (칩 우클릭 · 위쪽 [목록])',tab:'t-class',go:['swTab','t-class']},
  {date:'2026-11-28',title:'숙제 — 클래스5·리딩앤 기록을 단추 하나로 맞춰요',where:'숙제 → 머리 오른쪽',tab:'t-assign',go:['swTab','t-assign']},
  {date:'2026-11-28',title:'단어장 — 나온 곳·날짜가 보이고 CSV 로 내려받을 수 있어요',where:'학생 → 단어장',tab:'t-stu',go:['swTab','t-stu']},
  {date:'2026-11-28',title:'단어 — 앱 학습 대신 수업에서 테스트로 확인해요(설정에서 다시 켤 수 있어요)',where:'설정 → 수업 운영 → 앱 단어 학습',tab:'t-cfg',go:['cfgGoto','cfg-wordapp']},
@@ -15557,11 +15558,18 @@ function _pgPlacePinned(remaining,slots,pins,todayStr,normFn,matchFn){
   let si=0;
   remaining.forEach((u,idx)=>{
     if(idx in pinByIdx)return;
-    let after=''; // 이 유닛보다 앞선 핀 유닛들이 잡은 가장 늦은 날짜
-    pinIdxs.forEach(pi=>{if(pi<idx&&pinByIdx[pi]>after)after=pinByIdx[pi];});
+    let after='',before=''; // 앞선 핀 유닛의 가장 늦은 날 · 뒤 핀 유닛의 가장 이른 날
+    pinIdxs.forEach(pi=>{
+      if(pi<idx&&pinByIdx[pi]>after)after=pinByIdx[pi];
+      if(pi>idx&&(!before||pinByIdx[pi]<before))before=pinByIdx[pi];
+    });
     while(si<free.length&&after&&free[si]<=after)si++;
-    if(si<free.length)placed[free[si++]]=[u];
+    // 뒤 유닛을 앞으로 당겨 고정했으면(예: U5 를 U4 날로) 앞 유닛이 그 뒤로 밀리지 않게 그 날에 함께 둔다 — '한 과 더'
+    if(before&&(si>=free.length||free[si]>before)){(placed[before]=placed[before]||[]).push(u);return;}
+    if(si<free.length){const d=free[si++];(placed[d]=placed[d]||[]).push(u);}
   });
+  // 한 날 안에서는 단원 순서대로
+  Object.keys(placed).forEach(d=>placed[d].sort((a,b)=>remaining.indexOf(a)-remaining.indexOf(b)));
   return placed;
 }
 function _pgAncPins(anc){
@@ -15575,6 +15583,20 @@ function _pgSlotSkipped(c,tbId,ds){
   const l=((c&&c.slotSkip)||{})[tbId];
   return !!(l&&l.indexOf(ds)>=0);
 }
+// 그 날 이 교재를 몇 과 하나 — 기본 1, 뺀 날(slotSkip) 0, '한 과 더' 로 늘린 날 2~4 (c.dayUnits={tbId:{날짜:n}})
+// 숙제를 한 과 더 해 오거나 덜 해 온 날 수업 분량을 맞추는 자리. 뒤 진도는 이 수만큼 당겨지거나 밀린다.
+const PG_DAY_MAX=4;
+function _pgDayN(c,tbId,ds){
+  if(_pgSlotSkipped(c,tbId,ds))return 0;
+  const n=+((((c&&c.dayUnits)||{})[tbId]||{})[ds]);
+  return (n>=2&&n<=PG_DAY_MAX)?n:1;
+}
+// 그 날 이 영역 수업이 없나 (c.subjOff={영역:[날짜,…]}) — 리딩을 안 한 날 등. 그 영역 진도는 다음 수업일로 밀린다
+function _pgSubjOff(c,base,ds){
+  const l=((c&&c.subjOff)||{})[base];
+  return !!(l&&l.indexOf(ds)>=0);
+}
+function _pgSubjOffSet(c,base){return new Set(((c&&c.subjOff)||{})[base]||[]);}
 // 그 날이 이 클래스의 수업일인가 (요일 + 추가 수업일). 교재별 지정 요일(mat.days)과는 별개 조건 —
 // 클래스 요일에서 빠진 날엔 교재 요일이 남아 있어도 예정을 깔지 않는다 (요일 변경이 예정에 반영되게)
 function _pgIsClassDay(c,ds,extraSet){
@@ -15636,7 +15658,7 @@ function _pgProjection(classId,c,tb,mat,uptoDate,skipDates,fromDate,occupied,slo
       // 클래스 수업일이면서 이 교재의 지정 요일인 날만 — 클래스 요일을 바꾸면 없어진 요일의 예정이 사라지게
       if(!_pgIsClassDay(c,ds,extraSet))continue;
       if(!bDays.includes(_PG_DOW[cur.getDay()])&&!extraSet.has(ds))continue;
-      if(_pgSlotSkipped(c,tb.id,ds))continue; // 이 날은 이 교재를 뺌
+      // 뺀 날(✕)도 여기서는 슬롯으로 둔다 — 교대 책의 순번(i)을 정한 뒤에 거른다 (한쪽만 빼면 짝이 어긋나던 것)
       if(recDates.has(ds))continue;
       if(skipDates&&skipDates.has(ds))continue;
       if(occupied&&occupied.has(ds))continue; // 같은 과목의 다른 칩이 이미 있는 날 — 겹쳐 쌓이지 않게
@@ -15644,11 +15666,12 @@ function _pgProjection(classId,c,tb,mat,uptoDate,skipDates,fromDate,occupied,slo
     }
   }
   const placed={};
-  const useSlots=slotPick?slots.filter(slotPick):slots; // 교대 배치면 내 차례 슬롯만
+  // 교대 배치면 내 차례 슬롯만 → 그 날 이 교재 수(0=뺀 날, 2~=한 과 더)만큼 펼친다
+  const useSlots=(slotPick?slots.filter(slotPick):slots).flatMap(d=>{const n=_pgDayN(c,tb.id,d);return n?Array(n).fill(d):[];});
   const anc=(c.progressAnchors||{})[tb.id];
   const pins=_pgAncPins(anc);
   if(pins.length)return _pgPlacePinned(remaining,useSlots,pins,todayStr,_pgNorm,_pgDictMatch);
-  useSlots.forEach((d,i)=>{if(remaining[i])placed[d]=[remaining[i]];});
+  useSlots.forEach((d,i)=>{if(remaining[i])(placed[d]=placed[d]||[]).push(remaining[i]);});
   return placed;
 }
 // ── 딕테이션 분리 (클래스 c.dictSplit={tbId:[유닛,...]}) ──
@@ -15870,12 +15893,13 @@ function _pgComposePlan(classId,c,uptoDate){
   });
   const _addDay=ds=>{const d=new Date(ds+'T12:00:00');d.setDate(d.getDate()+1);return _pgYmd(d);};
   const _extraSet=new Set(c.extraDates||[]); // 추가 수업일 (특강 — 요일 외 매일 수업 기간)
+  const _rdOff=_pgSubjOffSet(c,'reading');   // '이 날 리딩 없음' — 리딩 체인(씽 포함)이 그 날을 건너뛴다
   const _slotFrom=(fromInclusive,bDays)=>{ // fromInclusive부터 첫 가용 수업일 (휴강일 건너뜀, 추가 수업일 포함)
     const cur=new Date(fromInclusive+'T12:00:00');
     for(let i=0;i<220;i++){
       const ds=_pgYmd(cur);
       if(ds>uptoDate)return'';
-      if(ds>=todayStr&&(bDays.includes(_PG_DOW[cur.getDay()])||_extraSet.has(ds))&&!usedDates.has(ds)&&!skipSet.has(ds))return ds;
+      if(ds>=todayStr&&(bDays.includes(_PG_DOW[cur.getDay()])||_extraSet.has(ds))&&!usedDates.has(ds)&&!skipSet.has(ds)&&!_rdOff.has(ds))return ds;
       cur.setDate(cur.getDate()+1);
     }
     return'';
@@ -15888,7 +15912,7 @@ function _pgComposePlan(classId,c,uptoDate){
     const gk=base==='naesin'?b.s:base; // 내신은 여러 교재 병행 — 체인 아님, 각자 투영
     (_subjGroups[gk]=_subjGroups[gk]||[]).push(b); // commonMaterials 키 순서 = 체인 순서
   });
-  const _procTrack=(group0,subjSkip,runMode)=>{
+  const _procTrack=(group0,subjSkip,runMode,hwSkip)=>{
     let group=group0;
     let cursor=todayStr; // 이 과목 체인에서 다음 교재가 시작 가능한 날
     const base0=(group[0]?.s||'').replace(/_\d+$/,''); // 어휘 과목은 전체가 '수업 없는 날 숙제' 방식
@@ -16029,7 +16053,7 @@ function _pgComposePlan(classId,c,uptoDate){
           const ds=_pgYmd(d);
           if(ds>uptoDate){overflow=true;break;}
           const dow=_PG_DOW[d.getDay()];
-          const isCls=((c.days||[]).includes(dow)||_extraSet.has(ds))&&!subjSkip.has(ds);
+          const isCls=((c.days||[]).includes(dow)||_extraSet.has(ds))&&!(hwSkip||subjSkip).has(ds);
           if(!isCls){ // 수업 없는 날 = 숙제일
             while(ui<remaining.length&&vPinned.has(_pgNorm(remaining[ui])))ui++; // 핀 유닛은 숙제일을 소비하지 않음
             if(ui>=remaining.length)break;
@@ -16059,7 +16083,7 @@ function _pgComposePlan(classId,c,uptoDate){
         :_pgProjection(classId,c,b.tb,b.mat,uptoDate,subjSkip,cursor,groupOcc);
       let maxD='';
       Object.entries(placed).forEach(([d,us])=>{ // 같은 날 여러 유닛 = 개별 칩 (한 유닛씩 따로 옮길 수 있게)
-        (Array.isArray(us)?us:[us]).forEach(u=>(ghostBy[d]=ghostBy[d]||[]).push({tbId:b.tb.id,unit:u,color:b.color,title:b.tb.title,s:b.s}));
+        (Array.isArray(us)?us:[us]).forEach(u=>(ghostBy[d]=ghostBy[d]||[]).push({tbId:b.tb.id,unit:u,color:b.color,title:b.tb.title,s:b.s,adj:true}));
         if(!isAlt&&!isPerClass)groupOcc.add(d); // 이 날은 이 과목이 차지 — 뒤 책 자동 흐름이 겹치지 않게
         //  (perClass 어휘는 여러 책을 같은 날 각 1과씩 병행하므로 날짜를 선점하지 않음)
         //  (교대 책은 서로의 배치일을 슬롯에서 빼면 순번이 어긋나므로 넣지 않음 — 대신 slotPick이 날짜를 나눔)
@@ -16079,7 +16103,11 @@ function _pgComposePlan(classId,c,uptoDate){
   };
   // 과목 그룹을 동시 진행 줄로 쪼개 각 줄을 독립 체인으로 처리 (줄이 하나면 기존과 완전히 동일)
   const _procGroup=(group0,subjSkip)=>{
-    _pgTracksOf(group0).forEach(t=>_procTrack(t.books,subjSkip,t.run));
+    // '이 날 이 영역 없음'(c.subjOff) — 그 영역 진도는 그 날을 휴강처럼 건너뛰어 다음 수업일로 밀린다
+    const base=String((group0[0]&&group0[0].s)||'').replace(/_\d+$/,'');
+    const off=_pgSubjOffSet(c,base);
+    const sk=off.size?new Set([...subjSkip,...off]):subjSkip;
+    _pgTracksOf(group0).forEach(t=>_procTrack(t.books,sk,t.run,off.size?subjSkip:null));
   };
   // 1차: 리스닝 외 과목 먼저 — 단어·어법 수업일이 확정돼야 리딩·리스닝이 그 날을 비켜감 (원장 규칙 2026-08-08)
   Object.entries(_subjGroups).forEach(([gk,group])=>{if(gk!=='listening')_procGroup(group,skipSet);});
@@ -16154,18 +16182,35 @@ function _pgComposePlan(classId,c,uptoDate){
       });
       const pinDates=new Set(Object.values(pinOf));
       let segEnd=segCursor,overflow=false;
+      // 그 날 이 책 몇 과 — 뺀 날(✕)은 0 이라 건너뛰고, '한 과 더' 한 날은 그 수만큼 같은 날에 (전엔 리딩만 ✕ 가 안 먹었다)
+      const nAt=ds=>_pgDayN(c,b.tb.id,ds);
+      let curD='',left=0;
+      const takeSlot=dry=>{
+        if(curD&&left>0){if(!dry)left--;return curD;}
+        let d2=_slotFrom(segCursor,bDays);
+        while(d2&&(pinDates.has(d2)||rdPinned.has(d2)||nAt(d2)===0))d2=_slotFrom(_addDay(d2),bDays); // 핀 날·뺀 날은 건너뜀
+        if(!d2)return'';
+        if(!dry){segCursor=_addDay(d2);curD=d2;left=nAt(d2)-1;}
+        return d2;
+      };
+      const placedRd=[];
       for(let i=0;i<remaining.length;i++){
         let d;
         if(i in pinOf)d=pinOf[i];
         else{
-          d=_slotFrom(segCursor,bDays);
-          while(d&&(pinDates.has(d)||rdPinned.has(d)))d=_slotFrom(_addDay(d),bDays); // 이 책·다른 리딩 책의 핀 날은 건너뜀
-          if(!d){overflow=true;break;}
-          segCursor=_addDay(d);
+          let after='',before='';  // 앞 핀 유닛의 가장 늦은 날 · 뒤 핀 유닛의 가장 이른 날 (순서 역전 금지)
+          Object.keys(pinOf).forEach(k=>{const pd=pinOf[k];if(+k<i&&pd>after)after=pd;if(+k>i&&(!before||pd<before))before=pd;});
+          if(after&&segCursor<=after){segCursor=_addDay(after);curD='';left=0;}
+          const cand=takeSlot(true);
+          if(before&&(!cand||cand>before))d=before;   // 뒤 과를 앞당겨 고정한 날 — 앞 과도 그 날에 함께
+          else{d=takeSlot(false);if(!d){overflow=true;break;}}
         }
-        if(d<=uptoDate)(ghostBy[d]=ghostBy[d]||[]).push({tbId:b.tb.id,unit:remaining[i],color:b.color,title:b.tb.title,s:b.s});
+        placedRd.push([d,i]);
         if(_addDay(d)>segEnd)segEnd=_addDay(d);
       }
+      placedRd.sort((x,y)=>x[0].localeCompare(y[0])||x[1]-y[1]).forEach(([d,i])=>{
+        if(d<=uptoDate)(ghostBy[d]=ghostBy[d]||[]).push({tbId:b.tb.id,unit:remaining[i],color:b.color,title:b.tb.title,s:b.s,adj:true});
+      });
       if(overflow){chainCursor='9999-12-31';return;}
       // 이 책 완주 → 싱투게더 → 다음 책은 그 다음 수업일부터
       // 핀으로 옮겨도 체인은 원래 슬롯(auto)을 그대로 소비 — 씽만 움직이고 뒤 진도·순서는 그대로
@@ -17006,6 +17051,7 @@ function _PG_AREA_KEY_HTML(){
 }
 function _pgCalHtml(classId){
   const c=DB.classes().find(x=>x.id===classId);if(!c)return'';
+  if(_pgViewGet()==='list')return _pgListCardHtml(classId);   // 목록 보기 — 앞으로의 수업을 줄로
   const todayStr=ppToday();
   const ym=_pgCalMonth||todayStr.slice(0,7);
   const[y,m]=ym.split('-').map(Number);
@@ -17154,6 +17200,7 @@ function _pgCalHtml(classId){
   return`<div class="pg-cal-card${_pgMoveSel&&_pgMoveSel.classId===classId?' pg-moving':''}">
     <div class="pg-cal-head">
       <span style="font-size:var(--fs-base);font-weight:800;color:var(--navy)">${luIcon('calendar',15)||''} 진도 캘린더</span>
+      ${_pgViewSwHtml(classId)}
       <button class="btn bo bxxs" onclick="pgCalNav(-1)" ondragover="pgNavDragOver(event,-1)" title="칩을 드래그한 채 올리면 이전 달로 넘어가요">◀</button>
       <span style="font-size:var(--fs-base);font-weight:700;color:var(--navy)">${y}년 ${m}월</span>
       <button class="btn bo bxxs" onclick="pgCalNav(1)" ondragover="pgNavDragOver(event,1)" title="칩을 드래그한 채 올리면 다음 달로 넘어가요">▶</button>
@@ -17185,6 +17232,9 @@ function _pgCalHtml(classId){
     ${_ppHelp('진도 캘린더 사용법',[
       ['🖐','칩 드래그','진도를 다른 날로 이동'],
       ['✕','칩 오른쪽 ✕','예정은 이 날에서 빼기 / 기록은 이 진도만 지우기'],
+      ['±','칩 우클릭 → 한 과 더·덜','숙제를 더(덜) 해 온 날 — 뒤 진도가 저절로 당겨지거나 밀려요'],
+      ['⏸','칩 우클릭 → 이 날 리딩 수업 없음','그 영역 진도 전체가 다음 수업일로'],
+      ['☰','위쪽 [목록]','앞으로의 수업을 줄로 — 끌지 않고 −/+ 로 조정'],
       ['🖱','칩 우클릭','기록 확정 · 📌 고정 · 빼기 · 예정 편집 메뉴'],
       ['⚡','예정 칩 더블클릭','그 날 수업으로 기록 확정'],
       ['◀▶','드래그 중 올려두기','달을 넘겨 다른 달로도 이동'],
@@ -17560,7 +17610,7 @@ function pgCellActions(ev,classId,date){
   }
   // 빈 수업일 → 선택 메뉴
   const opts=[];
-  if(future){opts.push({ico:'🗓',label:'예정 편집 (교재·유닛 조정)',run:()=>openPgPlan(classId,date)});}
+  if(future){opts.push({ico:'🗓',label:'이 날 진도 조정',sub:'과 수 · 영역 쉬기 · 유닛 바꾸기',run:()=>openPgPlan(classId,date)});}
   else{opts.push({ico:'📝',label:'수업 기록',run:()=>openClassLesson(classId,date)});}
   opts.push({ico:'🚫',label:future?'휴강 예정 (수업 안 함)':'수업 안 함 (휴강·결석)',sub:future?'진도 하루씩 밀림 · 안내 보내기로 이어져요':'이후 진도가 하루씩 밀려요',run:()=>pgToggleSkip(classId,date)});
   opts.push({ico:'🏖',label:'기간 휴강·방학 (여기부터)',sub:'끝나는 날짜를 클릭하면 기간이 표시돼요 (드래그로도 가능)',run:()=>{_pgRangeStart={classId,date};toast(`${skipDateLbl(date)}부터 — 마지막 날짜를 클릭하세요`);}});
@@ -17733,10 +17783,10 @@ function openPgPlan(classId,date){
       <button class="btn bd bsm" style="flex:none;padding:3px 7px;font-size:var(--fs-sm)" title="이 날은 이 교재를 빼요 — 진도는 다음 수업일로 밀려요 (다시 넣으려면 같은 버튼)" onclick="pgSlotSkipToggle('${g.tbId}')"></button>
     </div>`);
   });
-  document.getElementById('pg-plan-cur').innerHTML=rows.length
+  document.getElementById('pg-plan-cur').innerHTML=_pgAdjustHtml(classId,c,date,plan)+(rows.length
     ?`<div style="font-size:var(--fs-md);font-weight:700;color:var(--slate);margin-bottom:5px">이 날 예정</div>`+rows.join('')
       +`<div style="font-size:var(--fs-sm);color:var(--slate);margin-top:4px">유닛을 바꾸면 그 유닛이 이 날로 오고, 원래 유닛은 빈 수업일에 순서대로 다시 배치돼요.</div>`
-    :`<div style="font-size:var(--fs-md);color:var(--slate)">이 날 예정된 교재가 아직 없어요</div>`;
+    :`<div style="font-size:var(--fs-md);color:var(--slate)">이 날 예정된 교재가 아직 없어요</div>`);
   // 교재 select: 클래스 공통 교재 먼저, 그 외 교재 DB 전체 (단원 있는 교재만)
   const inCls=new Set(books.map(b=>b.tb.id));
   const all=(_cache.globalTextbooks||[]).filter(b=>tbUnitKeys(b).length&&!inCls.has(b.id));
@@ -17900,8 +17950,14 @@ function pgChipMenu(ev,kind,classId,ds,tbId,unit,sKey){
       ?{ico:'📌',label:'고정 해제',sub:'자동 배치로 되돌리기',run:()=>pgChipUnpin(classId,tbId,unit,ds)}
       :{ico:'📌',label:'이 날로 고정',sub:'다른 진도가 밀려도 이 날 유지',run:()=>pgChipPin(classId,tbId,unit,ds)},
     {ico:'🚫',label:'이 날에서 빼기',sub:'진도는 다음 수업일로',run:()=>pgChipSkip(null,classId,tbId,ds,name)},
-    {ico:'📝',label:'예정 편집',sub:'이 날 전체 보기',run:()=>openPgPlan(classId,ds)},
   ];
+  // 숙제를 한 과 더(덜) 해 온 날 — 이 날 이 교재 과 수를 바꾼다 (뒤 진도가 그만큼 당겨지거나 밀린다)
+  const n=c?_pgDayN(c,tbId,ds):1;
+  if(n<PG_DAY_MAX)items.splice(1,0,{ico:'➕',label:'한 과 더',sub:'다음 과도 이 날에 — 뒤 진도가 한 칸씩 당겨져요',run:()=>pgDayStep(classId,tbId,ds,1)});
+  if(n>1)items.splice(2,0,{ico:'➖',label:'한 과 덜',sub:'이 날 '+n+'과 → '+(n-1)+'과',run:()=>pgDayStep(classId,tbId,ds,-1)});
+  const base=String(sKey||'').replace(/_\d+$/,'');
+  if(base&&SLBL[base])items.push({ico:'⏸',label:'이 날 '+SLBL[base]+' 수업 없음',sub:SLBL[base]+' 진도 전체가 다음 수업일로 밀려요',run:()=>pgSubjOffToggle(classId,base,ds)});
+  items.push({ico:'📝',label:'이 날 진도 조정',sub:'과 수 · 영역 쉬기 · 유닛 바꾸기',run:()=>openPgPlan(classId,ds)});
   pgCellMenu(ev,classId,ds,items);
 }
 async function pgChipPin(classId,tbId,unit,ds){
@@ -18047,7 +18103,18 @@ function _pgTidyPlan(c){
     });
     if(left.length)skip[k]=left;else delete skip[k];
   });
-  return {anc:anc,skip:skip,rm:rm};
+  const du=JSON.parse(JSON.stringify(c.dayUnits||{}));
+  Object.keys(du).forEach(k=>{
+    const tb=(_cache.globalTextbooks||[]).find(b=>b.id===k);
+    Object.keys(du[k]||{}).forEach(d=>{if(String(d)<today){rm.push((tb?tb.title:k)+' '+d+' '+du[k][d]+'과 — 지난 날짜');delete du[k][d];}});
+    if(!Object.keys(du[k]||{}).length)delete du[k];
+  });
+  const so=JSON.parse(JSON.stringify(c.subjOff||{}));
+  Object.keys(so).forEach(b=>{
+    const left=(so[b]||[]).filter(d=>{if(String(d)>=today)return true;rm.push((SLBL[b]||b)+' '+d+' 수업 없음 — 지난 날짜');return false;});
+    if(left.length)so[b]=left;else delete so[b];
+  });
+  return {anc:anc,skip:skip,du:du,so:so,rm:rm};
 }
 function pgTidyProgress(classId){
   const c=DB.classes().find(x=>x.id===classId);if(!c)return;
@@ -18055,7 +18122,7 @@ function pgTidyProgress(classId){
   if(!t.rm.length){toast('정리할 게 없어요 — 이미 깔끔합니다');return;}
   const list=t.rm.slice(0,12).map(x=>'· '+x).join('\n')+(t.rm.length>12?'\n'+'… 외 '+(t.rm.length-12)+'건':'');
   askConfirm('진도 정돈','더 이상 효과가 없는 조정 '+t.rm.length+'건을 정리할까요?'+'\n'+'\n'+list+'\n'+'\n'+'수업 기록·교재 순서·요일 설정은 그대로입니다.','정리','bt',async()=>{
-    c.progressAnchors=t.anc;c.slotSkip=t.skip;
+    c.progressAnchors=t.anc;c.slotSkip=t.skip;c.dayUnits=t.du;c.subjOff=t.so;
     try{await supaUpsert('classes',classId,c,null);}
     catch(e){console.error('pgTidyProgress:',e);toast('저장 실패 — 네트워크를 확인해 주세요');return;}
     renderClsLessons(classId);
@@ -29824,4 +29891,163 @@ function esExtRead(old){
   if(c)e.class5Idx=c;else delete e.class5Idx;
   if(rn)e.readingn=true;else delete e.readingn;
   return Object.keys(e).length?e:undefined;
+}
+
+// ── 진도 조정 — 한 과 더·덜 · 이 날 이 영역 없음 · 목록 보기 (2026-12-03) ─────────────────
+// 숙제를 한 과 더(덜) 해 와서 수업 분량이 그날그날 다르다. 칩을 끌어 핀을 꽂는 대신
+// '이 날 이 교재 n과' 를 −/+ 로 바꾸고, 뒤 진도는 그 수만큼 저절로 당겨지거나 밀린다.
+//   c.dayUnits = {tbId:{날짜:n}}   n=2~4 (1 은 적지 않는다, 0 은 기존 slotSkip)
+//   c.subjOff  = {영역:[날짜,…]}    그 날 그 영역 수업 없음 — 그 영역 진도가 다음 수업일로
+async function _pgSaveClass(classId,c,why){
+  if(typeof ppSandbox==='function'&&ppSandbox()){toast('체험 모드에서는 저장하지 않아요');return false;}
+  try{await supaUpsert('classes',classId,c,null);}
+  catch(e){console.error(why||'_pgSaveClass',e);toast('저장 실패 — 네트워크를 확인해 주세요');return false;}
+  const i=(_cache.globalClasses||[]).findIndex(x=>x.id===classId);if(i>=0)_cache.globalClasses[i]=c;
+  return true;
+}
+function _pgAfterAdjust(classId,ds){
+  try{renderClsLessons(classId);}catch(e){}
+  const pm=document.getElementById('m-pg-plan');
+  if(_pgPlanCtx&&_pgPlanCtx.classId===classId&&_pgPlanCtx.date===ds&&pm&&pm.style.display!=='none'&&pm.classList.contains('open'))openPgPlan(classId,ds);
+}
+// 이 날 이 교재 과 수를 n 으로 (0=빼기, 1=기본, 2~4=더)
+async function pgDaySet(classId,tbId,ds,n){
+  pgMenuClose();
+  const c=DB.classes().find(x=>x.id===classId);if(!c||!tbId||!ds)return;
+  n=Math.max(0,Math.min(PG_DAY_MAX,+n||0));
+  const du=JSON.parse(JSON.stringify(c.dayUnits||{}));
+  const m=du[tbId]||{};
+  if(n>=2)m[ds]=n;else delete m[ds];
+  if(Object.keys(m).length)du[tbId]=m;else delete du[tbId];
+  c.dayUnits=du;
+  const sk={...(c.slotSkip||{})};
+  const list=(sk[tbId]||[]).filter(d=>d!==ds);
+  if(n===0){
+    list.push(ds);
+    // 뺄 때는 이 날짜 핀도 해제 (핀이 남으면 빼도 그대로 배치됨)
+    const anc={...(c.progressAnchors||{})};
+    const pins=_pgAncPins(anc[tbId]).filter(pn=>pn.date!==ds);
+    if(pins.length)anc[tbId]={pins};else delete anc[tbId];
+    c.progressAnchors=anc;
+  }
+  if(list.length)sk[tbId]=list;else delete sk[tbId];
+  c.slotSkip=sk;
+  if(!(await _pgSaveClass(classId,c,'pgDaySet')))return;
+  _pgAfterAdjust(classId,ds);
+  const tb=(_cache.globalTextbooks||[]).find(b=>b.id===tbId);
+  const nm=tb?(pgShortTitle(classId,tb.title,tb.id)||tb.title):'이 교재';
+  toast(n===0?nm+' — 이 날은 쉬어요 (진도는 다음 수업일로)':(nm+' — 이 날 '+n+'과'+(n>1?' (뒤 진도가 당겨져요)':'')));
+}
+async function pgDayStep(classId,tbId,ds,delta){
+  const c=DB.classes().find(x=>x.id===classId);if(!c)return;
+  return pgDaySet(classId,tbId,ds,_pgDayN(c,tbId,ds)+delta);
+}
+// 이 날 이 영역 수업 없음 — 켜고 끄기
+async function pgSubjOffToggle(classId,base,ds){
+  pgMenuClose();
+  const c=DB.classes().find(x=>x.id===classId);if(!c||!base||!ds)return;
+  const so=JSON.parse(JSON.stringify(c.subjOff||{}));
+  const l=so[base]||[];
+  const on=l.indexOf(ds)<0;
+  so[base]=on?l.concat([ds]).sort():l.filter(d=>d!==ds);
+  if(!so[base].length)delete so[base];
+  c.subjOff=so;
+  if(!(await _pgSaveClass(classId,c,'pgSubjOffToggle')))return;
+  _pgAfterAdjust(classId,ds);
+  toast((SLBL[base]||base)+(on?' — 이 날은 수업 없음 (진도는 다음 수업일로)':' — 이 날 다시 수업해요'));
+}
+// 그 날 진도 조정 줄들 — 교재별 −/+ 과 수 · 영역별 '수업 없음' (예정 편집 창·목록 보기가 같이 쓴다)
+function _pgAdjustRows(classId,c,ds,plan){
+  const by={};
+  (plan.ghostBy[ds]||[]).forEach(g=>{
+    if(!g.adj||g.check)return;
+    const e=by[g.tbId]=by[g.tbId]||{tbId:g.tbId,title:g.title,s:g.s,units:[]};
+    e.units.push(g.unit);
+  });
+  // 이 날 뺀 교재(0과)도 다시 넣을 수 있게 보여 준다
+  Object.entries(c.slotSkip||{}).forEach(([tbId,l])=>{
+    if(!(l||[]).includes(ds)||by[tbId])return;
+    const b=(plan.books||[]).find(x=>x.tb.id===tbId);if(!b)return;
+    by[tbId]={tbId,title:b.tb.title,s:b.s,units:[]};
+  });
+  const books=Object.values(by);
+  // 영역: 이 반 교재가 있는 영역 (어휘처럼 숙제로 도는 영역도 수업 확인 칩이 있으면 쉬게 할 수 있다)
+  const bases=[...new Set((plan.books||[]).map(b=>b.s.replace(/_\d+$/,'')))].filter(b=>SLBL[b]);
+  const offOn=b=>_pgSubjOff(c,b,ds);
+  return {books,bases,offOn};
+}
+function _pgStepHtml(classId,tbId,ds,n,label){
+  const mn=`pgDayStep('${classId}','${tbId}','${ds}',-1)`,pl=`pgDayStep('${classId}','${tbId}','${ds}',1)`;
+  return `<span class="pg-step" role="group" aria-label="${escAttr(label)} 이 날 과 수">`
+    +`<button type="button" class="pg-step-b" aria-label="한 과 덜"${n<=0?' disabled':''} onclick="event.stopPropagation();${mn}">−</button>`
+    +`<span class="pg-step-n">${n}과</span>`
+    +`<button type="button" class="pg-step-b" aria-label="한 과 더"${n>=PG_DAY_MAX?' disabled':''} onclick="event.stopPropagation();${pl}">+</button></span>`;
+}
+function _pgAdjustHtml(classId,c,ds,plan,noHead){
+  const {books,bases,offOn}=_pgAdjustRows(classId,c,ds,plan);
+  if(!books.length&&!bases.length)return '';
+  const rows=books.map(e=>{
+    const base=e.s.replace(/_\d+$/,'');
+    const n=_pgDayN(c,e.tbId,ds);
+    const sh=pgShortTitle(classId,e.title,e.tbId)||e.title;
+    return `<div class="pg-adj-row"><span class="pg-adj-l"><i class="pg-dot" style="--pgc:${_PG_CAT_COLORS[base]||'var(--text-muted)'}"></i>${escAttr(sh)}`
+      +`<span class="pg-adj-u">${e.units.length?escAttr(e.units.join(', ')):'쉬어요'}</span></span>${_pgStepHtml(classId,e.tbId,ds,n,sh)}</div>`;
+  }).join('');
+  const offs=bases.map(b=>{
+    const on=offOn(b);
+    return `<button type="button" class="pg-off${on?' on':''}" aria-pressed="${on}" onclick="pgSubjOffToggle('${classId}','${b}','${ds}')">${SLBL[b]} ${on?'수업 없음':'수업 있음'}</button>`;
+  }).join('');
+  return `<div class="pg-adj">`+(noHead?'':`<div class="pg-adj-h">이 날 진도 조정 <span class="pg-adj-n">숙제를 더(덜) 해 왔으면 과 수를 바꾸세요 — 뒤 진도가 저절로 당겨지거나 밀려요</span></div>`)
+    +rows+(offs?`<div class="pg-adj-offs"><span class="pg-adj-ol">영역</span>${offs}</div>`:'')+`</div>`;
+}
+// ── 목록 보기 — 앞으로의 수업을 날짜별 한 줄씩 (끌어 옮기지 않고 −/+ 로) ──
+const PG_VIEW_KEY='pp_pgView';
+function _pgViewGet(){try{return localStorage.getItem(PG_VIEW_KEY)==='list'?'list':'cal';}catch(e){return 'cal';}}
+function pgViewSet(v,classId){try{localStorage.setItem(PG_VIEW_KEY,v==='list'?'list':'cal');}catch(e){}try{renderClsLessons(classId);}catch(e){}}
+function _pgViewSwHtml(classId){
+  const v=_pgViewGet();
+  return `<span class="pg-viewsw" role="group" aria-label="보기">`
+    +`<button type="button" class="pg-vw${v==='cal'?' on':''}" aria-pressed="${v==='cal'}" onclick="pgViewSet('cal','${classId}')">달력</button>`
+    +`<button type="button" class="pg-vw${v==='list'?' on':''}" aria-pressed="${v==='list'}" onclick="pgViewSet('list','${classId}')">목록</button></span>`;
+}
+const PG_LIST_DAYS=10;   // 앞으로 수업 10번
+function _pgAgendaHtml(classId){
+  const c=DB.classes().find(x=>x.id===classId);if(!c)return '';
+  const todayStr=ppToday();
+  const extra=new Set(c.extraDates||[]),skip=new Set(c.skipDates||[]);
+  const isCls=ds=>(c.days||[]).includes(_PG_DOW[new Date(ds+'T12:00:00').getDay()])||extra.has(ds);
+  const dates=[];
+  const cur=new Date(todayStr+'T12:00:00');
+  for(let i=0;i<120&&dates.length<PG_LIST_DAYS;i++){
+    const ds=_pgYmd(cur);
+    if(isCls(ds))dates.push(ds);
+    cur.setDate(cur.getDate()+1);
+  }
+  if(!dates.length)return `<div class="pg-list-empty">수업 요일이 없어요 — 클래스 수정에서 요일을 정해 주세요</div>`;
+  const plan=_pgComposePlan(classId,c,dates[dates.length-1]);
+  const recOn=ds=>(_cache.lessons||[]).some(l=>l.classId===classId&&l.date===ds&&!l._deleted);
+  const DOWK=['일','월','화','수','목','금','토'];
+  return `<div class="pg-list">`+dates.map(ds=>{
+    const md=Number(ds.slice(5,7))+'/'+Number(ds.slice(8,10))+'('+DOWK[new Date(ds+'T12:00:00').getDay()]+')';
+    const head=`<div class="pg-li-h"><span class="pg-li-d">${md}${ds===todayStr?' <span class="pg-li-today">오늘</span>':''}</span>`;
+    if(skip.has(ds))return `<div class="pg-li pg-li-skip">${head}<span class="pg-li-x">휴강</span>`
+      +`<button type="button" class="pl-textbtn" onclick="pgToggleSkip('${classId}','${ds}')">수업일로 되돌리기</button></div></div>`;
+    if(recOn(ds))return `<div class="pg-li">${head}<span class="pg-li-x">기록함</span>`
+      +`<button type="button" class="pl-textbtn" onclick="openClassLessonEdit('${classId}','${ds}')">수업 기록 보기</button></div></div>`;
+    const checks=(plan.ghostBy[ds]||[]).filter(g=>g.check).map(g=>{
+      const us=g.units||[g.unit];
+      return `<div class="pg-adj-row"><span class="pg-adj-l"><i class="pg-dot" style="--pgc:${g.color}"></i>${escAttr(pgShortTitle(classId,g.title,g.tbId)||g.title)}<span class="pg-adj-u">숙제 확인 ${escAttr(us.length>1?us[0]+'~'+us[us.length-1]:us[0])}</span></span></div>`;
+    }).join('');
+    const sing=plan.singDates.has(ds)?`<div class="pg-adj-row"><span class="pg-adj-l"><i class="pg-dot" style="--pgc:#7B1FA2"></i>Sing Together</span></div>`:'';
+    return `<div class="pg-li">${head}<button type="button" class="pl-textbtn" onclick="openClassLesson('${classId}','${ds}')">수업 기록</button>`
+      +`<button type="button" class="pl-textbtn" onclick="openPgPlan('${classId}','${ds}')">유닛 바꾸기</button></div>`
+      +_pgAdjustHtml(classId,c,ds,plan,true)+checks+sing+`</div>`;
+  }).join('')+`</div>`;
+}
+function _pgListCardHtml(classId){
+  return `<div class="pg-cal-card pg-list-card"><div class="pg-cal-head">`
+    +`<span class="pg-list-t">${luIcon('list',15)||''} 앞으로의 수업</span>${_pgViewSwHtml(classId)}<span style="flex:1"></span>`
+    +`<button type="button" class="btn bo bxxs" title="만료된 핀·지난 조정을 한 번에 정리합니다 (수업 기록은 건드리지 않아요)" onclick="pgTidyProgress('${classId}')">진도 정돈</button></div>`
+    +`<div class="pg-list-n">숙제를 한 과 더 해 왔으면 <b>+</b>, 덜 해 왔으면 <b>−</b>. 리딩을 안 하는 날은 <b>리딩 수업 없음</b>. 뒤 진도는 저절로 맞춰져요.</div>`
+    +_pgAgendaHtml(classId)+`</div>`;
 }
