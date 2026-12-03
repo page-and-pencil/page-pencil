@@ -35,7 +35,9 @@ async function checkPw(inputId='pw-in',errId='pw-err'){
     }
   }
   if(typeof PP_AUTH_FALLBACK!=='undefined'&&PP_AUTH_FALLBACK===false){
-    if(errEl)errEl.textContent='비밀번호가 맞지 않습니다';
+    // 서버 로그인만 — 옛 방식(settings.pw)으로 넘어가지 않는다
+    const why=(typeof ppLoginWhy==='function')?ppLoginWhy():'';
+    if(errEl)errEl.textContent=!v?'비밀번호를 입력해 주세요':(why==='bad'?'비밀번호가 맞지 않습니다':'서버에 연결하지 못했어요 — 잠시 뒤 다시 해 주세요');
     return;
   }
   const vHash=await hashPw(v);
@@ -69,7 +71,7 @@ async function checkPin(nameId='pin-name',codeId='pin-code',errId='pin-err'){
   const read=()=>({name:(nameEl?.value||'').trim(),pin:(codeEl?.value||'')});
   let {name,pin}=read();
   if(!name){setErr('아이 이름을 입력해 주세요');return;}
-  if(!_cache.students.length){
+  if(!_cache.students.length&&(typeof PP_AUTH_FALLBACK==='undefined'||PP_AUTH_FALLBACK)){   // 3단계 — 로그인 전에는 받지 않는다
     setErr('확인하는 중이에요…');
     try{await loadAllDataFast(true);}catch(e){}
     const now=read();                 // 기다리는 동안 고쳐 넣었으면 그 값으로 본다
@@ -125,6 +127,15 @@ async function changePw(){
       _authOk=r.ok;
       if(!r.ok)console.warn('Auth 비밀번호 변경 실패:',r.status);
     }catch(err){_authOk=false;console.warn('Auth 비밀번호 변경 실패:',err);}
+  }
+  // 3단계(서버 로그인만) — settings.pw 는 더 쓰지 않는다. 서버 계정만 바꾸고, 실패하면 그대로 알린다
+  if(typeof PP_AUTH_FALLBACK!=='undefined'&&PP_AUTH_FALLBACK===false){
+    if(_authOk!==true){e.textContent=_authOk===null?'선생님 계정으로 다시 로그인한 뒤 바꿔 주세요':'서버에 연결하지 못했어요 — 잠시 뒤 다시 해 주세요';return;}
+    e.textContent='';
+    ['pw-cur','pw-nw','pw-cf'].forEach(i=>{const el=document.getElementById(i);if(el)el.value='';});
+    toast('비밀번호가 변경되었습니다');
+    if(typeof updateAuthModeRow==='function')updateAuthModeRow();
+    return;
   }
   // localStorage + Supabase 양쪽 저장
   const nwHash=await hashPw(nw);
@@ -7596,6 +7607,7 @@ function clearColF(key){
 // 새 기능이 어디 있는지 알려 주는 곳이 없었다. 선생님 눈에 보이는 기능을 더하거나 옮기면
 // 여기에 한 줄을 넣는다(공통 규칙). go 는 [함수 이름, 인자…] — 실제로 있는 함수여야 한다.
 const PP_WHATSNEW=[
+ {date:'2026-12-03',title:'로그인이 서버 방식만 남았어요 — 옛 QR 링크는 쓸 수 없어요',where:'설정 → QR 코드 생성 (새 링크로 보내 주세요)',tab:'t-cfg',go:['swTab','t-cfg']},
  {date:'2026-12-03',title:'진도 캘린더 — 한 과 더·덜, 이 날 리딩 수업 없음, 목록 보기',where:'클래스 → 진도 캘린더 (칩 우클릭 · 위쪽 [목록])',tab:'t-class',go:['swTab','t-class']},
  {date:'2026-11-28',title:'숙제 — 클래스5·리딩앤 기록을 단추 하나로 맞춰요',where:'숙제 → 머리 오른쪽',tab:'t-assign',go:['swTab','t-assign']},
  {date:'2026-11-28',title:'단어장 — 나온 곳·날짜가 보이고 CSV 로 내려받을 수 있어요',where:'학생 → 단어장',tab:'t-stu',go:['swTab','t-stu']},
@@ -20229,6 +20241,12 @@ async function fullBackup(){
   }catch(e){console.warn('fullBackup:',e);toast('백업 실패: '+(e.message||''));}
 }
 
+// 앱을 열 때 학생·학부모 토큰이 살아 있나 — 폴백 기간에는 늘 true
+async function _ppBootAlive(){
+  if(typeof PP_AUTH_FALLBACK==='undefined'||PP_AUTH_FALLBACK)return true;
+  try{if(typeof ppEnsureFresh==='function')await ppEnsureFresh();}catch(e){}
+  return !!(typeof ppSession==='function'&&ppSession());
+}
 // ── URL PARAM AUTO LOGIN ──
 // 로그인 전에는 아무것도 받지 않는다 (2026-11-08). 선생님 로그인은 Auth 가 먼저고,
 // 폴백이 필요할 때 checkPw 가 그때 한 번 settings.pw 를 읽는다.
@@ -20260,6 +20278,10 @@ document.addEventListener('DOMContentLoaded',async()=>{
         if(st){ if(_role==='student')await ppStudentEnter(st.id,st.name); else await ppParentEnter(st.id); }
         else toast('링크가 더 이상 유효하지 않습니다');
       }
+    } else if(pin&&role&&typeof PP_AUTH_FALLBACK!=='undefined'&&PP_AUTH_FALLBACK===false){
+      // 옛 QR 링크(?pin=) — 3단계부터는 쓸 수 없다. 자료를 받지 않고 안내 한 화면만 (주소의 PIN 은 바로 지운다)
+      try{history.replaceState(null,'',location.pathname+location.hash);}catch(e){}
+      ppOldLinkScreen();
     } else if(pin&&role&&(typeof PP_AUTH_FALLBACK==='undefined'||PP_AUTH_FALLBACK)){
       // 옛 QR 링크(?pin=). 3단계에서 PP_AUTH_FALLBACK 을 false 로 두면 이 가지가 통째로 꺼진다.
       // 주소에 PIN 이 남으면 방문 기록·화면 공유·캡처에 그대로 남고, [나가기] 뒤 새로고침에
@@ -20289,16 +20311,28 @@ document.addEventListener('DOMContentLoaded',async()=>{
             clearSession();show('s-land');
           }else{
           show('s-teacher');await initApp();}
+        } else if((session.role==='student'||session.role==='parent')&&typeof PP_AUTH_FALLBACK!=='undefined'&&PP_AUTH_FALLBACK===false
+          &&!(typeof ppSession==='function'&&ppSession()&&ppAuthRole()===session.role&&(!session.sid||!ppSession().sid||ppSession().sid===session.sid))){
+          // 3단계 — 서버 로그인 토큰이 없으면 pp_session 만으로 들어가지 않는다
+          clearSession();show('s-land');
+          if(typeof ppLandWhy==='function')ppLandWhy('다시 들어와 주세요 — 처음 받은 새 링크(QR)나 이름·PIN 으로');
         } else if(session.role==='student'){
           // 선생님 앱과 같은 길로 — 스냅샷으로 즉시 부팅하고 뒤에서 최신화(60KB).
           // 전에는 학생·학부모만 loadAllData() 를 직접 불러, 앱을 열 때마다 5.58MB 를 받았다.
+          // 3단계 — 자료를 받기 전에 토큰부터 살린다. 갱신이 거절되면 ppAuthGone 이 로그인 화면으로 보냈다
+          if(!(await _ppBootAlive())){/* 로그인 화면 */}
+          else{
           if(!_cache.students.length)await loadAllDataFast();
           const s=_cache.students.find(x=>x.id===session.sid&&!x.inactive);
           if(s){await loginStudent(s);}else clearSession();
+          }
         } else if(session.role==='parent'){
+          if(!(await _ppBootAlive())){/* 로그인 화면 */}
+          else{
           if(!_cache.students.length)await loadAllDataFast();
           const s=_cache.students.find(x=>x.id===session.sid&&!x.inactive);
           if(s){loadParentWithNotice(s.id);}else clearSession();
+          }
         }
       }
     }
