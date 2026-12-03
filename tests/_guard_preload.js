@@ -97,8 +97,52 @@ function probeAnswer(url, body) {
     return { ok: false, server: false };
   if (u.indexOf('/functions/v1/claude-proxy') >= 0 && (b === '' || b === '{}'))
     return { error: { message: 'API key required (검사 중에는 부르지 않습니다)' } };
+  // 로그아웃 — 아래 '가짜 로그인 토큰' 을 가진 탭이 [나가기] 를 누르면 보낸다. 서버로 내보내지 않고 대신 답한다
+  if (u.indexOf('/auth/v1/logout') >= 0) return {};
   return null;
 }
+
+// ── 가짜 로그인 토큰 (2026-12-03 PP_AUTH_FALLBACK=false 부터) ──
+// 서버 로그인만 남은 뒤로는 pp_session 만으로 선생님·학생·학부모 화면이 열리지 않는다.
+// 검사 대부분이 pp_session 을 심어 화면을 여는데, 그때 **지어낸 토큰** 을 sessionStorage 에 같이 넣는다.
+// 값은 실제 키가 아니고(아래 글자 그대로), 서버로 가는 요청은 이 장치가 전부 가짜로 답하거나 막는다.
+// '토큰이 없을 때' 를 보는 검사는 localStorage 'pp_test_noauth'='1' 을 먼저 심어 끈다.
+const FAKE_AUTH_SCRIPT = () => {
+  try {
+    const FAKE = 'pp-test-fake-token';
+    const put = () => {
+      try {
+        if (localStorage.getItem('pp_test_noauth') === '1') return;
+        const s = JSON.parse(localStorage.getItem('pp_session') || 'null');
+        if (!s || !s.role) return;
+        const cur = JSON.parse(sessionStorage.getItem('pp_auth') || 'null');
+        if (cur && cur.access_token) return;
+        sessionStorage.setItem('pp_auth', JSON.stringify({ role: s.role, sid: s.sid || '', access_token: FAKE, refresh_token: FAKE, expires_at: Date.now() + 864e5 }));
+      } catch (e) { }
+    };
+    // 학생·학부모 토큰이면 앱은 안전 뷰(students_safe·students_parent)를 읽는다. 검사의 가짜 서버는
+    // 대개 students 표 하나로 답하므로, 가짜 토큰을 넣은 탭에서만 그 이름을 students 로 바꿔 부른다
+    try {
+      const of = window.fetch.bind(window);
+      window.fetch = (u, o) => {
+        try {
+          if (typeof u === 'string' && localStorage.getItem('pp_test_noauth') !== '1' && /\/rest\/v1\/students_(safe|parent)\b/.test(u)) {
+            const a = JSON.parse(sessionStorage.getItem('pp_auth') || 'null');
+            if (a && a.access_token === FAKE) u = u.replace(/\/rest\/v1\/students_(safe|parent)\b/, '/rest/v1/students');
+          }
+        } catch (e) { }
+        return of(u, o);
+      };
+    } catch (e) { }
+    const orig = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) {
+      const r = orig.apply(this, arguments);
+      try { if (k === 'pp_session' && this === window.localStorage) put(); } catch (e) { }
+      return r;
+    };
+    put();
+  } catch (e) { }
+};
 
 function armContext(ctx) {
   // 컨텍스트 단계 — 검사가 거는 page.route 가 우선한다(가짜 서버는 그대로 돈다)
@@ -153,6 +197,7 @@ function patchContext(ctx) {
   ctx.__ppArmed = true;
   armContext(ctx);                 // 아무도 안 막은 요청을 잡는 바닥
   wrapRouteFn(ctx);                // 검사가 거는 ctx.route 의 continue() 를 가로챈다
+  try { if (typeof ctx.addInitScript === 'function') ctx.addInitScript(FAKE_AUTH_SCRIPT).catch(e => { if (process.env.PP_DBG_AUTH) console.log("FAKEAUTH-ERR", e.message); }); } catch (e) { if (process.env.PP_DBG_AUTH) console.log("FAKEAUTH-ERR2", e.message); }   // 가짜 로그인 토큰
   if (typeof ctx.newPage === 'function') {
     const np = ctx.newPage.bind(ctx);
     ctx.newPage = async (...a) => wrapRouteFn(await np(...a));

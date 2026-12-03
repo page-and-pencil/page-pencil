@@ -215,21 +215,16 @@ const say = (p, l, e) => { if (!p) fails++; console.log((p ? 'OK  ' : 'FAIL') + 
   console.log('\n── 6  선생님 세션 (토큰 없이 pp_session 만)');
   {
     const { ctx, page, state } = await mkCtx();
-    await ctx.addInitScript(() => { try { localStorage.setItem('pp_session', JSON.stringify({ role: 'teacher' })); } catch (e) { } });
+    // 막음 장치의 가짜 토큰을 끈다 — '토큰 없이 pp_session 만' 인 기기를 그대로 본다
+    await ctx.addInitScript(() => { try { localStorage.setItem('pp_test_noauth', '1'); localStorage.setItem('pp_session', JSON.stringify({ role: 'teacher' })); } catch (e) { } });
     await page.goto('http://127.0.0.1:5500/index.html', { waitUntil: 'domcontentloaded', timeout: 90000 });
     await page.waitForFunction(() => typeof landRole === 'function' && typeof ppSession === 'function',
       null, { timeout: 60000 });
     await page.waitForTimeout(1200);
     const now = await page.evaluate(() => ({ screen: (document.querySelector('.screen.active') || {}).id, fb: PP_AUTH_FALLBACK }));
-    say(now.fb === true, 'PP_AUTH_FALLBACK 는 true 그대로(3단계 전)', String(now.fb));
-    say(now.screen === 's-teacher', '병행 기간에는 pp_session 만으로도 선생님 화면', now.screen);
-    // 스위치를 끈 상태를 흉내 내 같은 분기를 확인
-    const off = await page.evaluate(() => {
-      const hasToken = !!(typeof ppSession === 'function' && ppSession() && ppAuthRole() === 'teacher');
-      const wouldBlock = (false === false) && !hasToken;   // PP_AUTH_FALLBACK===false 일 때의 조건
-      return { hasToken, wouldBlock };
-    });
-    say(off.wouldBlock === true, '스위치를 끄면 토큰 없는 선생님 세션은 로그인 화면으로', '토큰 ' + (off.hasToken ? '있음' : '없음'));
+    // 2026-12-03 3단계 — 스위치를 껐다 (fix/auth-fallback-off). 자세한 확인은 verify_auth_off
+    say(now.fb === false, 'PP_AUTH_FALLBACK 는 false (3단계 — 서버 로그인만)', String(now.fb));
+    say(now.screen === 's-land', '토큰 없이 pp_session 만으로는 선생님 화면이 열리지 않는다 — 첫 화면', now.screen);
     await ctx.close();
   }
 

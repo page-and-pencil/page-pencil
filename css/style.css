@@ -4618,3 +4618,6 @@ html.pp-wordapp-off [data-wordapp]{display:none!important;}
 .pg-li-skip .pg-li-d{color:var(--text-muted);}
 .pg-li .pg-adj{margin:2px 0 0;}
 .pg-list-empty{font-size:var(--fs-md);color:var(--text-muted);padding:12px 0;}
+
+/* ── 서버 로그인만 (2026-12-03) — 첫 화면 한 줄 안내 ── */
+.land-why{margin:12px 16px 0;padding:10px 14px;border:1px solid var(--border);border-radius:var(--r-card,12px);background:var(--cream2,#fff);font-size:var(--fs-md);font-weight:600;color:var(--text);line-height:1.5;text-align:center;}

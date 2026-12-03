@@ -107,6 +107,8 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
     opts = opts || {};
     SETTINGS = Object.assign({}, opts.settings || {});
     const ctx = await browser.newContext({ viewport: vp || { width: 1366, height: 800 }, locale: 'ko-KR', acceptDownloads: true });
+    // noAuth — 막음 장치의 가짜 로그인 토큰을 끈다 (pp_session 보다 먼저)
+    if (opts.noAuth) await ctx.addInitScript(() => { try { localStorage.setItem('pp_test_noauth', '1'); } catch (e) { } });
     await ctx.addInitScript(s => { try { localStorage.setItem('pp_session', JSON.stringify(s)); localStorage.setItem('pp_lastBackup', new Date().toISOString().slice(0, 7)); } catch (e) { } }, sess);
     // token — 선생님 토큰이 있는 탭처럼 (지어낸 값)
     if (opts.token) await ctx.addInitScript(() => { try { sessionStorage.setItem('pp_auth', JSON.stringify({ role: 'teacher', sid: '', access_token: 'h.fake-teacher.s', refresh_token: 'r-fake', expires_at: Date.now() + 3600e3 })); } catch (e) { } });
@@ -587,7 +589,7 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
     FN.c5Empty = false; FN.rnWords = null; FN.rnDays = null;
   }
   {
-    // 토큰이 없을 때 — [선생님 로그인 후 맞추기] → 비밀번호 창 → 가짜 로그인 → 한 번 돈다
+    // 함수가 토큰을 받지 않을 때(만료 등) — [선생님 로그인 후 맞추기] → 비밀번호 창 → 가짜 로그인 → 한 번 돈다
     FN.needToken = true; FN.class5 = 0; FN.readingn = 0; FN.probe = 0;
     const { ctx, page } = await mk({ role: 'teacher' }, null, { fnRoute, settings: { extSyncAt: { at: new Date(Date.now() - 7 * 3600e3).toISOString() } } });
     await page.route('**/auth/v1/token**', r => { let b = {}; try { b = JSON.parse(r.request().postData() || '{}'); } catch (e) { }
@@ -595,7 +597,8 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
       return r.fulfill({ status: 400, contentType: 'application/json', body: '{"error":"invalid_grant"}' }); });
     await wait(4500);
     const auto = { c5: FN.class5, rn: FN.readingn, probe: FN.probe };
-    ok('토큰이 없으면 저절로 도는 쪽은 함수 요청 0건', auto.c5 === 0 && auto.rn === 0 && auto.probe === 0, JSON.stringify(auto));
+    // 2026-12-03 서버 로그인만 — 토큰 없는 선생님 화면은 없다. 함수가 토큰을 받지 않는 경우(만료 등)로 본다
+    ok('함수가 선생님 토큰을 받지 않으면 저절로 도는 쪽은 클래스5·리딩앤 요청 0건 (확인 한 번뿐)', auto.c5 === 0 && auto.rn === 0 && auto.probe <= 1, JSON.stringify(auto));
     const b1 = await page.evaluate(async () => { swTab('t-assign'); await new Promise(r => setTimeout(r, 1200)); const b = document.getElementById('ext-btn'); return { txt: b && b.textContent, dis: b && b.disabled }; });
     ok("probe 'auth' → 단추 글이 '선생님 로그인 후 맞추기' (눌림)", b1.txt === '선생님 로그인 후 맞추기' && !b1.dis, JSON.stringify(b1));
     const w = await page.evaluate(async () => {

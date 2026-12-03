@@ -18,7 +18,7 @@ const SUPA_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJ
 // true  : 서버 로그인이 안 되면 지금까지의 방식(브라우저 PIN 대조·settings.pw)으로 들어간다.
 // false : 서버 로그인만 쓴다. anon 권한을 닫기(auth_step3_close_anon.sql) **전에** 이 값을
 //         false 로 바꿔 배포하고, 하루 이틀 문제가 없는지 본 뒤에 SQL 을 실행한다.
-const PP_AUTH_FALLBACK=true;
+const PP_AUTH_FALLBACK=false;   // 2026-12-03 3단계 — 서버 로그인만 (Todd 확인: 학생·학부모가 새 ?t= 링크로 들어오고 402 정리됨)
 const PP_AUTH_KEY='pp_auth';        // sessionStorage
 const PP_RT_KEY='pp_auth_rt';       // localStorage (학생·학부모만)
 let _ppAuth=null,_ppRefreshing=null;
@@ -68,9 +68,9 @@ async function ppRefresh(){
       const r=await fetch(SUPA_URL+'/auth/v1/token?grant_type=refresh_token',{
         method:'POST',headers:{'apikey':SUPA_KEY,'Content-Type':'application/json'},
         body:JSON.stringify({refresh_token:a.refresh_token})});
-      if(!r.ok){_ppAuthSave(null);return false;}
+      if(!r.ok){_ppAuthSave(null);ppAuthGone('로그인 시간이 지났어요 — 다시 들어와 주세요');return false;}
       const d=await r.json();
-      if(!d||!d.access_token){_ppAuthSave(null);return false;}
+      if(!d||!d.access_token){_ppAuthSave(null);ppAuthGone('로그인 시간이 지났어요 — 다시 들어와 주세요');return false;}
       _ppAuthSave({...a,access_token:d.access_token,refresh_token:d.refresh_token||a.refresh_token,
         expires_at:Date.now()+((d.expires_in||3600)*1000)});
       return true;
@@ -86,18 +86,58 @@ async function ppEnsureFresh(){
   if(!a.access_token||!a.expires_at||a.expires_at-Date.now()<60000)await ppRefresh();
 }
 // 선생님 로그인 (이메일+비밀번호). 실패하면 null 을 돌려주고 호출한 쪽이 옛 방식으로 폴백한다.
+let _ppLoginWhy='';   // 마지막 선생님 로그인이 왜 안 됐나 — 'bad'(비밀번호 틀림) · 'net'(서버에 닿지 못함)
 async function ppLoginTeacher(email,password){
+  _ppLoginWhy='';
   try{
     const r=await fetch(SUPA_URL+'/auth/v1/token?grant_type=password',{
       method:'POST',headers:{'apikey':SUPA_KEY,'Content-Type':'application/json'},
       body:JSON.stringify({email,password})});
-    if(!r.ok)return null;
+    if(!r.ok){_ppLoginWhy=(r.status===400||r.status===401||r.status===422)?'bad':'net';return null;}
     const d=await r.json();
-    if(!d||!d.access_token)return null;
+    if(!d||!d.access_token){_ppLoginWhy='net';return null;}
     _ppAuthSave({role:'teacher',sid:'',access_token:d.access_token,refresh_token:d.refresh_token,
       expires_at:Date.now()+((d.expires_in||3600)*1000)});
     return d;
-  }catch(e){return null;}
+  }catch(e){_ppLoginWhy='net';return null;}
+}
+function ppLoginWhy(){return _ppLoginWhy;}
+// ── 서버 로그인만 남은 뒤(3단계) ── 세션이 끊기면 로그인 화면으로 돌려보내고 이유를 한 줄로
+// (빈 화면·무한 로딩 대신). 폴백이 켜져 있으면 지금까지처럼 아무것도 하지 않는다.
+let _ppGoneAt=0;
+function ppAuthGone(why){
+  if(PP_AUTH_FALLBACK)return;
+  if(Date.now()-_ppGoneAt<3000)return;          // 동시에 여러 요청이 401 이어도 한 번만
+  _ppGoneAt=Date.now();
+  try{_ppAuthSave(null);}catch(e){}
+  try{if(typeof clearSession==='function')clearSession();}catch(e){}
+  try{if(typeof ppResetCache==='function')ppResetCache();}catch(e){}
+  try{if(typeof showLoading==='function')showLoading(false);}catch(e){}
+  try{if(typeof show==='function')show('s-land');}catch(e){}
+  ppLandWhy(why||'로그인이 끝났어요 — 다시 들어와 주세요');
+}
+// 첫 화면 맨 위 한 줄 안내 (로그인 시간이 지남 등)
+function ppLandWhy(msg){
+  if(typeof document==='undefined')return;
+  const land=document.getElementById('s-land');
+  let el=document.getElementById('land-why');
+  if(!msg){if(el)el.remove();return;}
+  if(!el&&land){el=document.createElement('div');el.id='land-why';el.className='land-why';el.setAttribute('role','status');land.insertBefore(el,land.firstChild);}
+  if(el)el.textContent=msg;
+}
+// 옛 QR 링크(?pin=) — 3단계부터는 쓸 수 없다. 자료를 받지 않고 이 한 화면만 보인다
+function ppOldLinkScreen(){
+  if(typeof document==='undefined')return;
+  if(document.getElementById('pp-oldlink-screen'))return;
+  const d=document.createElement('div');
+  d.id='pp-oldlink-screen';
+  d.className='pp-limit-screen pp-oldlink';
+  d.setAttribute('role','alert');
+  d.innerHTML='<div class="pp-limit-box">'
+    +'<div class="pp-limit-t">링크가 바뀌었어요</div>'
+    +'<div class="pp-limit-s">선생님께 새 링크를 받아 주세요.</div>'
+    +'<div class="pp-limit-s2">예전에 받은 QR·링크는 이제 쓸 수 없어요.</div></div>';
+  document.body.appendChild(d);
 }
 // 학생·학부모 로그인 (login 엣지 함수).
 // 돌려주는 값: {ok:true,...} / {ok:false,hard:true} = PIN 이 틀림(폴백 금지)
@@ -202,6 +242,7 @@ async function ppFetch(url,opts){
   let r=await fetch(url,opts);
   if(r.status===401&&ppSession()){
     const ok=await ppRefresh();
+    if(!ok&&!PP_AUTH_FALLBACK)return r;   // 3단계 — 공개 키로 다시 보내지 않는다 (ppRefresh 가 로그인 화면으로 보냈다)
     // 갱신에 성공하면 새 토큰으로, 실패하면(세션이 끊김) 공개 키로 한 번 더.
     // 한 번 더 보내지 않으면 그 요청만 빈손으로 끝나 화면 한 곳이 조용히 비어 보인다.
     // (3단계에서 anon 을 닫으면 이 재시도는 그냥 실패하므로 보안이 느슨해지지 않는다)
@@ -734,6 +775,7 @@ function ppDropSnapshot(){try{idbDel('pp_cache_v2');}catch(e){}}
 function ppMayLoad(){
   try{
     if(typeof ppSession==='function'&&ppSession())return true;
+    if(!PP_AUTH_FALLBACK)return false;   // 3단계 — 기기에 남은 pp_session 만으로는 자료를 받지 않는다
     const s=(typeof loadSession==='function')?loadSession():null;
     return !!(s&&s.role);
   }catch(e){return true;}
@@ -972,7 +1014,7 @@ async function loadAllData(bg,force){
       ...tables.map(t=>t==='global_textbooks'
         ?(_skipTb?Promise.resolve(null):supaFetchAll(t,true))
         :supaFetch(t==='students'?_stuTable:t,'',true)),
-      supaGetSetting('acct'),supaGetSetting('pw'),
+      supaGetSetting('acct'),PP_AUTH_FALLBACK?supaGetSetting('pw'):Promise.resolve(null),   // 3단계 — 옛 비밀번호는 쓰지 않으니 받지도 않는다
     ]);
     const missing=tables.filter((t,i)=>res[i].status==='rejected');
     if(missing.length)console.warn('Supabase 테이블 누락(404 등):',missing.join(', '));
