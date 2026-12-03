@@ -158,7 +158,7 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
       const all = (document.getElementById('s-parent') || {}).textContent || '';   // 다른 탭(점수)에 든 글까지
       const m = /오늘 숙제 (\d+)\/(\d+)/.exec(txt);
       window.__printed = '';
-      try { await printReport('wt-s1'); } catch (e) { }
+      try { await printReport('wt-s1', 'all'); } catch (e) { }   // 'all' — 월초엔 3일 전 수업이 지난달이라 '이번 달' 인쇄가 비었다
       await new Promise(r => setTimeout(r, 300));
       return { today: m ? m[1] + '/' + m[2] : (/오늘 몫 완료/.test(txt) ? 'done' : '–'), late: /\d+일 밀림/.test(all), master: /단어 마스터|세 번 맞힌/.test(all),
         studyLate: /학습\s*·\s*\d+일 밀림/.test(all), printed: window.__printed || '', test: /최근 단어 테스트/.test(txt) };
