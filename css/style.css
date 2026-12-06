@@ -4767,3 +4767,50 @@ html.pp-wordapp-off [data-wordapp]{display:none!important;}
 @media (max-width:900px){
   .wp-grid{grid-template-columns:minmax(0,1fr);}
 }
+
+/* ── 숙제 칩 · 숙제 띠 · 요일 부품 (2026-12-06 feat/hw-chips) ──
+   숙제는 '테두리만 있는 알약 + 맨 앞 체크 네모' — 수업 알약(채움)과 한눈에 다르게. 높이·글자는 수업 알약과 같다. */
+.pg-hw-row.pg-hwc{background:transparent;border:1px solid var(--pgc);border-radius:var(--r-ctl);padding:1.5px 4px;line-height:1.25;gap:3px;}
+.pg-hw-row.pg-hwc:hover{filter:none;}
+.pg-hw-row.pg-hwc .pg-hw-t{font-weight:600;}
+.pg-hw-row.pg-hwc.done .pg-hw-t{color:var(--text-muted);font-weight:400;}
+.pg-hw-row.pg-hwc.defer{border-style:dashed;}
+.pg-hw-row.pg-hwc.late .pg-hw-t{color:var(--badt);}
+.pg-hw-row.pg-hwc[draggable="true"]{cursor:grab;}
+.pg-hw-row.pg-hwc.big{padding:9px 10px;}
+.pg-hws-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 8px;min-width:0;}
+.pg-hws{display:inline-flex;align-items:center;gap:6px;min-height:32px;max-width:100%;padding:0 10px;border:1px solid var(--pgc);border-radius:var(--rpill,999px);background:transparent;font:inherit;font-size:var(--fs-sm);font-weight:400;color:var(--text);cursor:pointer;}
+.pg-hws[draggable="true"]{cursor:grab;}
+.pg-hws-ck{flex:none;width:10px;height:10px;box-sizing:border-box;border:1px solid var(--pgc);border-radius:2px;}
+.pg-hws-n{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;}
+.pg-hws-d{color:var(--text-muted);white-space:nowrap;}
+.pg-hws-add{min-height:32px;font-size:var(--fs-sm);}
+.hdp{display:flex;flex-direction:column;gap:8px;min-width:0;}
+.hdp-days{display:flex;gap:4px;flex-wrap:wrap;}
+.hdp-d{display:flex;flex-direction:column;align-items:center;gap:3px;width:40px;}
+.hdp-dt{width:40px;height:36px;border:1px solid var(--border);border-radius:var(--r-ctl,8px);background:transparent;font:inherit;font-size:var(--fs-md);font-weight:400;color:var(--text-muted);cursor:pointer;padding:0;}
+.hdp-d.on .hdp-dt{background:var(--teal);border-color:var(--teal);color:#fff;font-weight:600;}
+.hdp-dt:disabled{cursor:default;}
+.hdp-n{width:40px;height:32px;border:1px solid var(--teal);border-radius:var(--r-ctl,8px);background:transparent;font:inherit;font-size:var(--fs-sm);font-weight:600;color:var(--tealt,var(--teal));cursor:pointer;padding:0;}
+.hdp-cd{width:5px;height:5px;border-radius:50%;background:transparent;}
+.hdp-cd.on{background:var(--text-muted);}
+.hdp-q{display:flex;gap:6px;flex-wrap:wrap;}
+.hdp-qb{min-height:32px;padding:0 10px;border:1px solid var(--border);border-radius:var(--rpill,999px);background:transparent;font:inherit;font-size:var(--fs-sm);font-weight:400;color:var(--text);cursor:pointer;}
+.hdp-qb.on{background:var(--bg);font-weight:600;border-color:var(--text-muted);}
+.hdp-note{font-size:12px;color:var(--text-muted);line-height:1.5;}
+.hdp-pv{font-size:var(--fs-sm);color:var(--text);line-height:1.5;border-top:1px solid var(--divider);padding-top:6px;}
+.hdp-pv-e{color:var(--text-muted);margin-top:2px;}
+.hdp-f{display:flex;justify-content:flex-end;}
+.hdp-go{min-height:36px;min-width:80px;}
+.hdp-edit{margin-top:10px;padding:10px 0 4px;border-top:1px solid var(--divider);}
+.hdp-edit-h{font-size:var(--fs-md);font-weight:600;color:var(--text);margin-bottom:6px;}
+.hdp-edit-se{font-size:var(--fs-sm);color:var(--text-muted);margin-top:6px;}
+.hdp-fold{margin-top:8px;border-top:1px solid var(--divider);padding-top:4px;}
+.hdp-fold-s{min-height:36px;display:flex;align-items:center;gap:6px;cursor:pointer;font-size:var(--fs-md);font-weight:600;color:var(--text);}
+.hdp-fold-n{font-weight:400;color:var(--text-muted);}
+.al-rule-b{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;min-height:32px;min-width:32px;padding:2px 4px;border:1px solid transparent;border-radius:var(--r-ctl,8px);background:transparent;font:inherit;cursor:pointer;text-align:left;overflow:hidden;}
+.al-rule-b:hover{border-color:var(--border);}
+.hdp-dots{display:flex;gap:3px;}
+.hdp-dot{width:7px;height:7px;border-radius:50%;border:1px solid var(--text-muted);box-sizing:border-box;}
+.hdp-dot.on{background:var(--teal);border-color:var(--teal);}
+.hdp-dl{font-size:11px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;}
