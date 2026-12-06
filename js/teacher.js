@@ -676,7 +676,8 @@ function spMoreMenu(btn){
   const it=(lbl,js,tip)=>'<button type="button" role="menuitem" class="pl-menu-i" title="'+escAttr(tip)+'" onclick="plMenuClose();'+js+'">'+lbl+'</button>';
   m.innerHTML=it('학생뷰','previewAsStudent(currentSpStuId)','학생 화면 미리보기 (체험 모드 — 저장되지 않아요)')
     +it('학부모뷰','previewAsParent(currentSpStuId)','학부모 화면 미리보기 (체험 모드 — 저장되지 않아요)')
-    +(ppWordAppOn()?it('단어 학습 체험','tryStudentVocab(currentSpStuId)','학생 단어 학습을 직접 해 봅니다 — 학생 기록에는 남지 않아요'):'');
+    +(ppWordAppOn()?it('단어 학습 체험','tryStudentVocab(currentSpStuId)','학생 단어 학습을 직접 해 봅니다 — 학생 기록에는 남지 않아요'):'')
+    +it('주간 플래너',"wpOpen('',currentSpStuId)",'이 학생의 이번 주 수업·숙제 체크리스트를 뽑아요');
   document.body.appendChild(m);
   const r=btn.getBoundingClientRect(),w=m.offsetWidth||170;
   m.style.left=Math.max(8,Math.min(r.right-w,window.innerWidth-w-8))+'px';
@@ -7609,6 +7610,8 @@ function clearColF(key){
 // 새 기능이 어디 있는지 알려 주는 곳이 없었다. 선생님 눈에 보이는 기능을 더하거나 옮기면
 // 여기에 한 줄을 넣는다(공통 규칙). go 는 [함수 이름, 인자…] — 실제로 있는 함수여야 한다.
 const PP_WHATSNEW=[
+ {date:'2026-12-06',title:'주간 플래너 — 이번 주 수업·숙제를 체크리스트 한 장으로 뽑아요(뒷면은 지난주 정리)',where:'대시보드 · 진도 캘린더 · 학생 ⋯',tab:'t-dash',go:['wpOpen']},
+ {date:'2026-12-06',title:'주간 플래너 — 아이가 가져온 종이를 보고 체크만 옮기면 앱 기록이 이어져요',where:'주간 플래너 → 지난 플래너 체크 입력',tab:'t-dash',go:['wpCheckOpen']},
  {date:'2026-12-06',title:'숙제 확인 — 어디까지 해 왔는지 칩 하나로 고르면 수업 기록·숙제·앞으로 일정이 한 번에 맞춰져요',where:'수업 기록 창 · 진도 캘린더의 확인 알약',tab:'t-class',go:['swTab','t-class']},
  {date:'2026-12-06',title:'진도 캘린더 — 숙제 줄을 누르면 더·덜·쉬기·옮기기',where:'클래스 → 진도 캘린더 → 숙제 줄',tab:'t-class',go:['swTab','t-class']},
  {date:'2026-12-06',title:'단어장 — 수업을 기록하면 그날 나간 단어를 바로 뽑아요(진도 캘린더의 그날 창 · 수업 기록)',where:'클래스 → 진도 캘린더 → 그날 창 [단어장] · 수업 기록 저장 뒤',tab:'t-class',go:['swTab','t-class']},
@@ -11829,7 +11832,8 @@ function renderDashGreet(dateLabel,todayCount,recorded){
   }
   el.innerHTML='<div class="pl-head-main"><h1 class="pl-title">'+escAttr(dateLabel)+'</h1>'
     +'<div class="pl-sub" id="dash-sum">'+escAttr(sub)+'</div></div>'
-    +'<button class="btn bt pl-head-btn" onclick="mkGo()" title="시험지·학습 세트·단어 시험지를 한 화면씩 따라가며 만들어요">만들기</button>';
+    +'<span class="pl-head-btns"><button class="btn bo pl-head-wp" onclick="wpOpen()" title="이번 주 수업·숙제를 체크리스트 한 장으로 뽑아요 (뒷면은 지난주 정리)">주간 플래너</button>'
+    +'<button class="btn bt pl-head-btn" onclick="mkGo()" title="시험지·학습 세트·단어 시험지를 한 화면씩 따라가며 만들어요">만들기</button></span>';
 }
 function _dashMD(ds){return Number(ds.slice(5,7))+'/'+Number(ds.slice(8,10));}
 // 대시보드에서 수업 기록을 여는 곳은 모두 이 함수로 — 클래스 탭으로 옮기고 그 반을 고른 뒤 그 날 기록을 연다.
@@ -11961,6 +11965,11 @@ function renderDashToday(dateLabel,todayClasses,todayStr,allStus){
         +'</div>';
     }).join('');
   }
+  // 그 주의 마지막 수업 날 — '주간 플래너 뽑는 날' (그 주 것을 이미 뽑았으면 안 보인다)
+  try{(typeof wpDueToday==='function'?wpDueToday(todayStr):[]).forEach(c=>{
+    body+='<div class="pl-row pl-wp-due" onclick="wpOpen(\''+c.id+'\')"><span class="pl-row-main"><span class="pl-row-t">주간 플래너 뽑는 날 · '+escAttr(c.name||'반')+'</span>'
+      +'<span class="pl-row-sub">다음 주 수업·숙제 체크리스트 + 지난주 정리</span></span><span class="pl-link">주간 플래너</span></div>';
+  });}catch(e){console.warn('wpDueToday:',e);}
   el.innerHTML='<div class="pl-sec-h"><h2 class="pl-sec-t">오늘의 수업</h2><span class="pl-sec-aux">'+aux+'</span></div>'
     +'<div class="pl-list">'+body+'</div>';
 }
@@ -12300,6 +12309,13 @@ function renderDashActions(stus,uncheckedHwByStu,unpaidStus,scoreDrops,noLessonS
         action:`swTab('t-class');setTimeout(()=>{try{openClsDetail('${c.id}')}catch(e){}},200)`});
     });
   }
+  // 우선순위 4.85: 주간 플래너 — 기간이 끝났는데 아이가 가져온 종이의 체크를 아직 안 옮겼다
+  try{(typeof wpCheckDue==='function'?wpCheckDue(_today):[]).forEach(lg=>{
+    const st=(stus||[]).find(x=>x.id===lg.sid);if(!st||st.inactive)return;
+    items.push({icon:luIcon('list-checks',15),chip:'',
+      text:`${escAttr(st.name)} — 지난 플래너 체크 입력 (${Number(lg.from.slice(5,7))}/${Number(lg.from.slice(8,10))}~${Number(lg.to.slice(5,7))}/${Number(lg.to.slice(8,10))})`,
+      label:'체크 입력',action:`wpCheckOpen('','${lg.id}')`});
+  });}catch(e){console.warn('wpCheckDue:',e);}
   // 우선순위 4.9: 인쇄만 하고 답을 안 넣은 시험지 · 답은 넣었는데 결과를 안 본 시험지
   try{pbTodoRows().forEach(r=>items.push(r));}catch(e){}
   // 우선순위 5: 월별 리포트 미발송 (이달 1~7일은 준비 기간, 8일부터 알림)
@@ -17227,6 +17243,7 @@ function _pgCalHtml(classId){
       <button class="btn bo bxxs" onclick="pgCalNav(1)" ondragover="pgNavDragOver(event,1)" title="칩을 드래그한 채 올리면 다음 달로 넘어가요">▶</button>
       <span class="pg-ly">${_PG_LAYERS.map(L=>`<button class="pg-ly-b${LY[L.k]?' on':''}" title="${escAttr(L.lbl)} 칩 보이기/숨기기" onclick="pgLayerToggle('${L.k}','${classId}')">${L.ico} ${L.lbl}</button>`).join('')}</span>
       ${(LY.hw||LY.c5)&&clsStus.length>1?`<select class="filter-sel" style="font-size:var(--fs-sm);padding:3px 6px" title="숙제를 볼 학생" onchange="pgHwStuPick(this.value,'${classId}')">${clsStus.map(s=>`<option value="${s.id}"${hwStu&&s.id===hwStu.id?' selected':''}>${escAttr(s.name)} 숙제</option>`).join('')}</select>`:''}
+      <button class="btn bo bxxs pg-wp-btn" title="이번 주 수업·숙제를 체크리스트 한 장으로 뽑아요 (뒷면은 지난주 정리)" onclick="wpOpen('${classId}')">주간 플래너</button>
       <button class="btn bo bxxs" title="만료된 핀·중복 핀·지난 제외일을 한 번에 정리합니다 (수업 기록은 건드리지 않아요)" onclick="pgTidyProgress('${classId}')">${luIcon('eraser',14)||''} 진도 정돈</button>
       ${hasAnchor?`<button class="btn bo bxxs" title="드래그로 옮긴 예정을 원래 순서로 되돌립니다" onclick="pgClearAnchors('${classId}')">예정 초기화</button>`:''}
       <span style="flex:1"></span>
