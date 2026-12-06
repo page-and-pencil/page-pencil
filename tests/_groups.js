@@ -120,6 +120,7 @@ const TESTS = {
   'verify_google_login.js': { g: 'core', w: '선생님 구글 로그인 — 단추 · authorize(provider=google) · 돌아오면 선생님(role teacher)일 때만 선생님 화면, 주소 토큰 지움 · 아닌 계정·취소 안내 — 가짜 응답만' },
   'verify_auth_off.js': { g: 'core', w: '서버 로그인만 (PP_AUTH_FALLBACK=false) — 세 역할 서버 로그인·새로고침 유지 · pp_session 만으로 선생님 화면 안 열림 · 옛 ?pin= 링크 안내(요청 0) · 로그인 실패 까닭 · 갱신 거절 → 첫 화면 한 줄 · 체험 모드 — 가짜 서버만' },
   'verify_pg_adjust.js': { g: 'core', w: '진도 조정 — 리딩도 이 날에서 빼기가 먹음 · 한 과 더·덜(dayUnits) · 이 날 영역 수업 없음(subjOff) · 뒤 과 앞당김 순서 · 목록 보기 · 진도 정돈 — 가짜 서버만' },
+  'verify_ext_auto.js': { g: 'core', w: '리딩앤 기록 구체화(parseRnHistory 더 주는 값·ppLibMatch·새 원서 줄·같은 응답 쓰기 0·옛 줄 채우기) · ext_merge.js = 함수 merge.js · run 모드(가짜 DB: 쓰기 1·다시 읽고 합치기·full renamed) · cron 401·비밀값 0 · cron SQL · 앱 단추 {run:true} 1건·숙제 직접 쓰기 0·bad 면 옛 길·vocabNew 단어 한 번·failStreak 알림 · 리딩로그·학부모·플래너·칩 — 가짜 서버·가짜 함수만' },
   'verify_ext_sync.js': { g: 'core', w: '단어 기록 남기기 — 꺼져도 지난 앱 학습 기록(읽기만) · 단어장 나온 곳·처음 나온 날·출처 거르기 · CSV · hwEndNow 는 끝난 숙제로 · 클래스5·리딩앤 맞추기(parse.js 지어낸 HTML, anon 401, 합치는 규칙 ①~⑥·리딩앤, 단추→결과 한 줄, 6시간, 404 준비 중, 비밀값 0) — 가짜 서버·가짜 함수 응답만' },
   'verify_word_test_first.js': { g: 'core', w: '단어는 수업에서 테스트로 — 앱 단어 학습 끄기(값 없으면 꺼짐: 학생 카드 학습·퀴즈·알림 0, 단어 숙제는 몫·밀림·완료율에서 빠지고 끝난 숙제에 남음, 세 화면 숫자 같음, on 이면 전과 같음) · 수업 기록의 단어 테스트 줄 — 가짜 서버만' },
   'verify_visible.js': { g: 'core', w: 'Page & Pencil — ’설정한 것이 보이는가’ 점검 (node verify_visible.js)' },

@@ -652,7 +652,7 @@ async function loadParent(sid){
     const recentRds=rds.slice(0,3);
     blocks+=`<div class="card" id="pp-bks-card">
       <div class="ch"><span class="ct">${luIcon('book',16)}읽은 책</span><span class="p-dim">누적 ${rds.length}권</span></div>
-      <div class="cb" style="padding:12px 16px">
+      <div class="cb" style="padding:12px 16px">${ppParentWeekBooks(rds)}
         <div id="pp-bks-inner">
           ${recentRds.map((rd,ri)=>{
             const lib=ppFindLib(rd,allBookSrc);
@@ -896,6 +896,16 @@ async function loadParent(sid){
   showParentNoticeBanner();
 }
 // 읽음 기록 → 원서 DB 매칭. bookId 우선, 없으면 제목(기호·대소문자 무시)
+// 이번 주(월~일)에 읽은 책 — 제목 여섯 권까지, 나머지는 '외 n권' · 단어 수 합 (리딩앤 기록에 단어 수가 있을 때)
+function ppParentWeekBooks(rds){
+  const t=ppToday();const d=new Date(t+'T12:00:00');const mon=ppShiftDate(t,-((d.getDay()+6)%7)),sun=ppShiftDate(mon,6);
+  const wk=(rds||[]).filter(r=>r&&r.date>=mon&&r.date<=sun);
+  if(!wk.length)return '';
+  const titles=[];wk.forEach(r=>{if(r.title&&titles.indexOf(r.title)<0)titles.push(r.title);});
+  const words=wk.reduce((n,r)=>n+(+r.words||0),0);
+  return '<div class="pp-wk-books"><span class="pp-wk-l">이번 주</span> '+titles.slice(0,6).map(x=>escAttr(x)).join(' · ')
+    +(titles.length>6?' 외 '+(titles.length-6)+'권':'')+(words?' <span class="p-dim">· '+words.toLocaleString()+'단어</span>':'')+'</div>';
+}
 function ppFindLib(rd,src){
   if(!rd)return null;
   const n=x=>String(x||'').toLowerCase().replace(/[^a-z0-9가-힣]/g,'');

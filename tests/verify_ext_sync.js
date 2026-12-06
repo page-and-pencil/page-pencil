@@ -367,6 +367,7 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
       FN.bodies.push(b);
       if (FN.needToken && !/fake-teacher/.test(r.request().headers()['authorization'] || '')) { if (b.probe) FN.probe++; return r.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"auth"}' }); }
       if (b.probe) { FN.probe++; return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, class5: true, readingn: true }) }); }
+      if (b.run || b.cron) return r.fulfill({ status: 200, contentType: 'application/json', body: '{"error":"bad","source":""}' });   // 2026-12-06 feat/ext-auto — 옛 함수(run 모름) → 앱이 지금의 길로 한 번
       if (b.source === 'class5') {
         FN.class5++;
         if (FN.c5Empty) return r.fulfill({ status: 200, contentType: 'application/json', body: '{"more":false,"gone":[],"rows":[]}' });

@@ -4829,3 +4829,30 @@ html.pp-wordapp-off [data-wordapp]{display:none!important;}
 .hdp-sp-add{align-self:flex-start;min-height:32px;}
 .hdp-go:disabled{opacity:.45;cursor:default;}
 .hdp-row2{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:space-between;}
+
+/* 리딩앤 기록 (2026-12-06 feat/ext-auto) — 리딩로그 탭 · 학부모 '이번 주' · 캘린더 칩 작은 글 · 맞춤 기록 */
+.sp-rn{margin:0 0 16px;}
+.sp-rn-nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--divider);border-bottom:1px solid var(--divider);margin:6px 0 8px;}
+.sp-rn-n{display:flex;flex-direction:column;gap:2px;padding:8px 10px;min-width:0;}
+.sp-rn-n+.sp-rn-n{border-left:1px solid var(--divider);}
+.sp-rn-nl{font-size:12px;color:var(--text-muted);}
+.sp-rn-nv{font-size:var(--fs-lg);font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.sp-rn-nv small{font-size:var(--fs-sm);font-weight:400;color:var(--text-muted);margin-left:2px;}
+.sp-rn-list{display:flex;flex-direction:column;}
+.sp-rn-row{display:grid;grid-template-columns:36px minmax(0,1fr) auto auto auto;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--divider);font-size:var(--fs-md);}
+.sp-rn-cv{display:block;width:36px;height:48px;object-fit:cover;border:1px solid var(--border);border-radius:4px;background:var(--bg);}
+.sp-rn-m{display:flex;flex-direction:column;min-width:0;}
+.sp-rn-t{font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.sp-rn-s{font-size:var(--fs-sm);color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.sp-rn-w,.sp-rn-st,.sp-rn-d{font-size:var(--fs-sm);color:var(--text-muted);white-space:nowrap;font-variant-numeric:tabular-nums;}
+@media(max-width:480px){.sp-rn-row{grid-template-columns:36px minmax(0,1fr) auto;}.sp-rn-w,.sp-rn-st{display:none;}}
+.pp-wk-books{font-size:var(--fs-md);line-height:1.6;padding:0 0 8px;margin:0 0 6px;border-bottom:1px solid var(--border);}
+.pp-wk-l{font-weight:600;}
+.pg-hw-sub{font-size:11px;font-weight:400;color:var(--text-muted);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-left:2px;}
+.pg-hw-row.big .pg-hw-sub{font-size:var(--fs-sm);white-space:normal;}
+.ext-log-btn{min-height:32px;font-size:var(--fs-sm);}
+.ext-log{max-height:70vh;overflow:auto;}
+.ext-log-r{display:flex;flex-direction:column;gap:1px;padding:6px 0;border-top:1px solid var(--divider);font-size:var(--fs-sm);}
+.ext-log-t{font-weight:600;color:var(--text);}
+.ext-log-s{color:var(--text);}
+.ext-log-e{color:var(--badt);}

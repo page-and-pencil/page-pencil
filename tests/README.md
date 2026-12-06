@@ -86,6 +86,7 @@ core 29/29 통과 · 실제 서버 쓰기 0건 · 줄 수 전후 같음(item_ban
 | `verify_eb_big` | core | 실제 분량(6,139행)으로 — 전송량·속도·화면 |  |
 | `verify_egress` | core | egress 다이어트 동작 검증 — 교재 라이트 동기화의 정상·예외 경로. 쓰기는 전부 차단. |  |
 | `verify_egress2` | core | 로그인 1회당 전송량 — 교재를 다시 받지 않는지 확인 (읽기만) |  |
+| `verify_ext_auto` | core | 리딩앤 기록 구체화(parseRnHistory 더 주는 값·ppLibMatch·새 원서 줄·같은 응답 쓰기 0·옛 줄 채우기) · ext_merge.js = 함수 merge.js · run 모드(가짜 DB: 쓰기 1·다시 읽고 합치기·full renamed) · cron 401·비밀값 0 · cron SQL · 앱 단추 {run:true} 1건·숙제 직접 쓰기 0·bad 면 옛 길·vocabNew 단어 한 번·failStreak 알림 · 리딩로그·학부모·플래너·칩 — 가짜 서버·가짜 함수만 |  |
 | `verify_ext_sync` | core | 단어 기록 남기기 — 꺼져도 지난 앱 학습 기록(읽기만) · 단어장 나온 곳·처음 나온 날·출처 거르기 · CSV · hwEndNow 는 끝난 숙제로 · 클래스5·리딩앤 맞추기(parse.js 지어낸 HTML, anon 401, 합치는 규칙 ①~⑥·리딩앤, 단추→결과 한 줄, 6시간, 404 준비 중, 비밀값 0) — 가짜 서버·가짜 함수 응답만 |  |
 | `verify_failstate` | core | 저장 실패 상태 — ’저장 실패 · 다시 저장’ 이 뜨고, 눌러서 다시 저장하면 되살아난다 |  |
 | `verify_fit2` | core | 점수 탭 ②③④ 와 설정 탭을 320 / 390 / 1440 에서 측정. 실DB 쓰기 차단. |  |
