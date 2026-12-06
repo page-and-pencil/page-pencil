@@ -156,9 +156,11 @@ const lines = a => a.schedule.map(s => s.date + ' ' + s.unit + (s.done ? ' ✓' 
     ok('숙제는 칩 — 바탕 투명 · 테두리 1px(네 변) · 맨 앞 체크 네모', r.bg === 'rgba(0, 0, 0, 0)' && r.bd.every(x => x === '1px solid') && /pg-ck/.test(r.first), JSON.stringify(r.bd) + ' · ' + r.bg + ' · ' + r.first);
     ok('수업 알약(채움)과 바탕이 다르다 · 높이는 같다(±2px)', !!r.recBg && r.recBg !== r.bg && Math.abs(r.hRow - r.hRec) <= 2, r.recBg + ' / ' + r.bg + ' · 높이 ' + r.hRow + '/' + r.hRec);
     ok("범례 '채운 알약 = 수업한 것 · 점선 알약 = 수업 예정 · 체크 칩 = 숙제'", /채운 알약 = 수업한 것/.test(r.key) && /점선 알약 = 수업 예정/.test(r.key) && /체크 칩 = 숙제/.test(r.key), r.key.replace(/\s+/g, ' '));
-    // 지난 줄은 끌 수 없다
-    const pastLine = A1S.filter(s => s.date < T && s.date >= sh(T, -4).slice(0, 7) + '-01').pop();
-    if (pastLine) { const p = await chipOf(page, pastLine.date, 'hc-a1'); ok('지난 줄은 draggable 이 아니다', p && !p.drag, JSON.stringify(p)); }
+    // 지난 줄 — 안 한 줄은 끌 수 있고(2026-12-06 fix/hw-move-past), 한 줄은 끌 수 없다
+    const inM = s => s.date < T && s.date >= sh(T, -4).slice(0, 7) + '-01';
+    const pastOpen = A1S.filter(s => inM(s) && !s.done).pop(), pastDone = A1S.filter(s => inM(s) && s.done).pop();
+    if (pastOpen) { const p = await chipOf(page, pastOpen.date, 'hc-a1'); ok('지난 날의 안 한 줄은 draggable (지난 날로도 옮기기)', p && p.drag, JSON.stringify(p)); }
+    if (pastDone) { const p = await chipOf(page, pastDone.date, 'hc-a1'); ok('지난 날의 한 줄은 draggable 이 아니다', p && !p.drag, JSON.stringify(p)); }
     await cal(page, 'hc-s1', W);
     const strip = await page.evaluate(() => [...document.querySelectorAll('.pg-cal-card .pg-hws')].map(b => b.innerText.replace(/\s+/g, ' ').trim()));
     ok("숙제 띠 — '보기 단어책 일 · 월 수 금' · '클래스5 · 자동' · '단어장 외우기 · ○/○ 까지' · [+ 숙제]", strip.some(x => /단어책 일 월 수 금$/.test(x) || /월 수 금$/.test(x)) && strip.some(x => /클래스5 자동/.test(x)) && strip.some(x => /단어장 외우기 \d+\/\d+ 까지/.test(x))

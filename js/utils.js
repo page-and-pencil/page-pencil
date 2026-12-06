@@ -4645,12 +4645,16 @@ function ppHwRelay(a,o){
   if(o.defer)past.forEach(s=>{if(!s.done&&!conf.has(N(s.unit)))deferU.add(N(s.unit));});
   else past.forEach(s=>{if(ppIsFlexDefer(s))deferU.add(N(s.unit));});   // 앞서 연기로 넘긴 단원은 계속 앞날에
   // ② 앞날에 깔 단원 — 시작 단원부터 원래 마지막 단원까지, 확인·완료된 것과 (읽기일 때) 밀린 것을 빼고
+  //    손으로 날을 정한(pins) 단원은 '이미 지나간 단원' 규칙에서 뺀다 — 지난 줄을 앞날로 옮긴 단원이 없어지지 않게 (fix/hw-move-past)
+  const pinIdx=new Set();Object.entries(o.pins||a.pins||{}).forEach(([d,u])=>{if(d>=cutoff){const i=kidx(u);if(i>=0)pinIdx.add(i);}});
   const remaining=[];
-  for(let i=startIdx;i<=endIdx;i++){
+  const lo=Math.min(startIdx,...(pinIdx.size?[...pinIdx]:[startIdx]));
+  for(let i=lo;i<=endIdx;i++){
     const k=keys[i],n=N(k);
     if(conf.has(n)||doneSet.has(n))continue;
     if(owed.has(n)&&!deferU.has(n))continue;                  // 밀린 숙제로 지난 날에 남는다
-    if(i<maxConf&&!owed.has(n)&&!sch.some(s=>N(s.unit)===n&&s.date>=cutoff))continue;  // 이미 지나간 단원(숙제 줄이 없던 것)
+    if(i<startIdx&&!pinIdx.has(i))continue;
+    if(i<maxConf&&!owed.has(n)&&!pinIdx.has(i)&&!sch.some(s=>N(s.unit)===n&&s.date>=cutoff))continue;  // 이미 지나간 단원(숙제 줄이 없던 것)
     if(futReal.some(s=>N(s.unit)===n))continue;               // 앞날 줄을 미리 체크해 둔 것은 그 자리에
     remaining.push(k);
   }
