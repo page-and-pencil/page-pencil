@@ -181,7 +181,7 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
           head: (d.querySelector('.hd') || {}).textContent || '', h2: [...d.querySelectorAll('h2')].map(x => x.textContent), quick: cells('quickly'), look: cells('look after'), happily: cells('happily'),
           css: [...d.querySelectorAll('style')].map(s => s.textContent).join('') };
       }, h12);
-      ok('표 머리 — □ · 번호 · 영단어 · 품사 · 한국어 뜻 · 영어 뜻 · 예문', JSON.stringify(P.th) === '["","번호","영단어","품사","한국어 뜻","영어 뜻","예문"]', JSON.stringify(P.th));
+      ok('표 머리 — □ · No. · 영단어 · 품사 · 한국어 뜻 · 영어 뜻 · 예문 (번호 칸은 한 줄로 — feat/hw-flex [10])', JSON.stringify(P.th) === '["","No.","영단어","품사","한국어 뜻","영어 뜻","예문"]', JSON.stringify(P.th));
       ok("품사 'noun' → '명' · 'phrase' → '구' · 없으면 빈 칸", P.plant && P.plant[3] === '명' && P.look && P.look[3] === '구' && P.happily && P.happily[3] === '', JSON.stringify([P.plant && P.plant[3], P.look && P.look[3], P.happily && P.happily[3]]));
       const carr = await page.evaluate(h => { const d = new DOMParser().parseFromString(h, 'text/html'); const tr = [...d.querySelectorAll('tbody tr')].find(t => t.querySelector('.ww') && t.querySelector('.ww').textContent === 'carry'); return tr ? tr.children[6].innerHTML : ''; }, h12);
       ok('예문 속 그 단어(변화형 포함)는 <b> — planted · plants · carries', P.plant && /<b>planted<\/b>/.test(P.plant[6]) && /<b>plants<\/b>/.test(P.plant[6]) && /<b>carries<\/b>/.test(carr), (P.plant && P.plant[6]) + ' / ' + carr);

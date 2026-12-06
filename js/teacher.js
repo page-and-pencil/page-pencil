@@ -7609,6 +7609,8 @@ function clearColF(key){
 // 새 기능이 어디 있는지 알려 주는 곳이 없었다. 선생님 눈에 보이는 기능을 더하거나 옮기면
 // 여기에 한 줄을 넣는다(공통 규칙). go 는 [함수 이름, 인자…] — 실제로 있는 함수여야 한다.
 const PP_WHATSNEW=[
+ {date:'2026-12-06',title:'숙제 확인 — 어디까지 해 왔는지 칩 하나로 고르면 수업 기록·숙제·앞으로 일정이 한 번에 맞춰져요',where:'수업 기록 창 · 진도 캘린더의 확인 알약',tab:'t-class',go:['swTab','t-class']},
+ {date:'2026-12-06',title:'진도 캘린더 — 숙제 줄을 누르면 더·덜·쉬기·옮기기',where:'클래스 → 진도 캘린더 → 숙제 줄',tab:'t-class',go:['swTab','t-class']},
  {date:'2026-12-06',title:'단어장 — 수업을 기록하면 그날 나간 단어를 바로 뽑아요(진도 캘린더의 그날 창 · 수업 기록)',where:'클래스 → 진도 캘린더 → 그날 창 [단어장] · 수업 기록 저장 뒤',tab:'t-class',go:['swTab','t-class']},
  {date:'2026-12-06',title:'선생님 로그인 — Google 계정으로도 들어올 수 있어요',where:'첫 화면 → 선생님',tab:'t-dash',go:['swTab','t-dash']},
  {date:'2026-12-03',title:'로그인이 서버 방식만 남았어요 — 옛 QR 링크는 쓸 수 없어요',where:'설정 → QR 코드 생성 (새 링크로 보내 주세요)',tab:'t-cfg',go:['swTab','t-cfg']},
@@ -12825,7 +12827,7 @@ function _recurMaintainOne(a,today){
       if(ext.length){a.schedule=a.schedule.concat(ext);a.due=a.schedule[a.schedule.length-1].date;ch=true;}
     }
   }
-  const ns=(typeof recurRebase==='function')?recurRebase(a):null;
+  const ns=(typeof recurRebase==='function'&&!a.flex)?recurRebase(a):null;
   if(ns){a.schedule=ns;a.due=ns[ns.length-1]?.date||a.due;ch=true;} // 캐시는 즉시 반영 (렌더가 바로 새 날짜 사용)
   // 자동 진행(auto)이 아닌 교재형 숙제도 **수업 진도에 맞춘다** — 날짜는 선생님이 정한 그대로, 단원만.
   // 처음 고쳐 쓸 때 직전 일정 한 벌(schedulePrev)을 남겨 '되돌리기'가 가능하게 한다.
@@ -16805,6 +16807,7 @@ function _pgFlowChecks(classId,opts){
   //    한 번 '확인'을 누르면 접힌다(기기 기준). 되돌리기는 과제 수정 창에도 그대로 있다.
   (_cache.assignments||[]).forEach(a=>{
     if(!a||a._deleted||sids.indexOf(a.sid)<0)return;
+    if(a.flex)return;               // '여기까지' 로 맞추는 숙제 — 저장 알림의 [되돌리기] 가 대신한다
     if(!(a.schedulePrev||[]).length)return;
     const k='sync:'+a.id+':'+(a.schedulePrevAt||'');
     if(_pgChkSeen(k))return;
@@ -16997,10 +17000,10 @@ let _PG_DAY={};                       // ds → 그날 창에 쓸 자료 (진도
 function _pgHwRowHtml(x,big){
   const lbl=String(x.label||'').trim()||'숙제';
   const ck=x.sug?'·':(x.done?'☑':'☐');   // 그림은 CSS 네모가 그린다 — 글자는 data-ck 로만 (화면 읽기는 aria-label)
-  return `<div class="pg-hw-row${x.done?' done':''}${x.sug?' sug':''}${x.dim?' pg-dim':''}${big?' big':''}"`
+  return `<div class="pg-hw-row${x.done?' done':''}${x.sug?' sug':''}${x.dim?' pg-dim':''}${big?' big':''}${x.menu?' has-menu':''}"`
     +` style="--pgc:${x.color||'var(--text-muted)'}" title="${escAttr(x.tip||lbl)}"`
-    +(x.click?` onclick="event.stopPropagation();${x.click}"`:'')+'>'
-    +`<i class="pg-ck" data-ck="${ck}" aria-label="${x.sug?'제안':(x.done?'함':'안 함')}"></i><span class="pg-hw-t">${escAttr(lbl)}</span>`
+    +((x.menu||x.click)?` onclick="event.stopPropagation();${x.menu||x.click}"`:'')+'>'
+    +`<i class="pg-ck" data-ck="${ck}" aria-label="${x.sug?'제안':(x.done?'함':'안 함')}"${(x.menu&&x.click)?` onclick="event.stopPropagation();${x.click}"`:''}></i><span class="pg-hw-t">${escAttr(lbl)}</span>`
     +(x.del?`<i class="pg-x" title="이 숙제 지우기" onclick="${x.del}"></i>`:'')
     +'</div>';
 }
@@ -17141,7 +17144,7 @@ function _pgCalHtml(classId){
         const us=g.units||[g.unit];
         const lastU=us[us.length-1];
         const lbl=(sh?sh+' ':'')+'확인 '+(us.length>1?(us[0]+'~'+lastU):us[0]);
-        return `<span class="pg-chip ghost pg-hwcheck" style="--pgc:${g.color}" title="${escAttr(g.title+' — 숙제로 나간 '+us.join(', ')+' 를 이 수업에서 확인합니다 (클릭=수업 기록 창에 채워 열기 · 더블클릭=기록 확정)')}" onclick="event.stopPropagation();openClassLesson('${classId}','${ds}')" ondblclick="pgGhostDbl(event,'${classId}','${g.tbId}','${escJsA(lastU)}','${ds}','${escJsA(g.s)}')">${luIcon('book',14)||''} ${escAttr(lbl)}</span>`;
+        return `<span class="pg-chip ghost pg-hwcheck" style="--pgc:${g.color}" title="${escAttr(g.title+' — 숙제로 나간 '+us.join(', ')+' 를 이 수업에서 확인합니다 (클릭=어디까지 확인했나 고르기 · 더블클릭=예정대로 기록)')}" onclick="pgHwCheckPop(event,'${classId}','${ds}','${g.tbId}')" ondblclick="pgGhostDbl(event,'${classId}','${g.tbId}','${escJsA(lastU)}','${ds}','${escJsA(g.s)}')">${luIcon('book',14)||''} ${escAttr(lbl)}</span>`;
       }
       return `<span class="pg-chip ghost has-x" draggable="true" style="--pgc:${g.color}" title="${escAttr(g.title+' — '+g.unit+' (끌어서 이동 · 더블클릭=기록 확정 · 우클릭=메뉴 · ✕=이 날에서 빼기)')}" ondragstart="pgDragStart(event,'${classId}','${g.tbId}','${escJsA(g.unit)}','${escJsA(g.s)}')" oncontextmenu="pgChipMenu(event,'ghost','${classId}','${ds}','${g.tbId}','${escJsA(g.unit)}','${escJsA(g.s)}')" onclick="event.stopPropagation();pgChipTapDelayed(this,'${classId}','${g.tbId}','${escJsA(g.unit)}','${escJsA(g.s)}')" ondblclick="pgGhostDbl(event,'${classId}','${g.tbId}','${escJsA(g.unit)}','${ds}','${escJsA(g.s)}')">${sh?escAttr(sh)+' ':''}${g.unit}<i class="pg-x" title="이 날에서 빼기" onclick="pgChipSkip(event,'${classId}','${g.tbId}','${ds}','${escJsA(g.title)}')"></i></span>`;
     }).join('');
@@ -17174,6 +17177,7 @@ function _pgCalHtml(classId){
       hwList.push({label:x.label,color:x.color,done:!!x.done,
         tip:'숙제 · '+x.tip+(x.done?' · '+((typeof ppDoneWord==='function')?ppDoneWord(x.by):'제출완료')+(x.by&&x.by!=='lesson'?'('+(_PG_HW_BY[x.by]||x.by)+')':''):'')+' · 눌러서 완료 바꾸기, ✕=이 숙제 지우기',
         click:`pgHwToggle('${classId}','${x.aid}','${ds}',${x.sched})`,
+        menu:(x.sched&&x.kind==='recur')?`pgHwRowMenu(event,'${classId}','${x.aid}','${ds}')`:'',
         del:`pgHwDel(event,'${classId}','${x.aid}','${ds}',${x.sched})`});
     });
     // 아직 내기 전 수업 연계 숙제 제안 (점선 줄)
@@ -17747,6 +17751,7 @@ function pgCellMenu(ev,classId,date,opts){
 }
 // ── 미래 날짜 예정 편집: 완료 기록 없이 계획(공통 교재 + 앵커)으로 저장 ──
 let _pgPlanCtx=null; // {classId,date}
+let _pgPlanHs={};     // 예정 창의 '여기까지' 띠 — tbId → 띠 id
 function openPgPlan(classId,date){
   const c=DB.classes().find(x=>x.id===classId);if(!c)return;
   _pgPlanCtx={classId,date};
@@ -17765,7 +17770,16 @@ function openPgPlan(classId,date){
   }
   (plan.ortGhostBy[date]||[]).forEach(g=>rows.push(`<div style="font-size:var(--fs-md);color:var(--navy);padding:2px 0">• 📗 ${plan.clsStus.length>1?escAttr(g.name)+' · ':''}${escAttr(g.title)} <span style="font-size:var(--fs-sm);color:var(--slate)">(캘린더에서 드래그로 이동)</span></div>`));
   // 교재 예정: 유닛 select로 그 자리 유닛 교체 + 📌 고정/해제 (즉시 저장)
+  _pgPlanHs={};
   (plan.ghostBy[date]||[]).forEach(g=>{
+    if(g.check){   // 숙제로 도는 교재 — '여기까지' 띠 (여러 단원 확인)
+      const hid=hsNew(classId,g.tbId,date,'plan');
+      if(hid){
+        _pgPlanHs[g.tbId]=hid;
+        rows.push('<div class="hx-plan">'+hsHtml(hid)+'<div class="hx-pop-f"><button type="button" class="btn bt" onclick="hsCommit(\''+hid+'\')">'+(date>ppToday()?'예정으로 저장':'기록')+'</button></div></div>');
+        return;
+      }
+    }
     const cat=g.s.replace(/_\d+$/,'');
     const pill=SLBL[cat]?`<span class="spill ${SCLS[cat]}" style="font-size:var(--fs-sm);flex:none">${SLBL[cat]}</span>`:'';
     const b=books.find(x=>x.tb.id===g.tbId);
@@ -17800,7 +17814,7 @@ function openPgPlan(classId,date){
       <button class="btn bd bsm" style="flex:none;padding:3px 7px;font-size:var(--fs-sm)" title="이 날은 이 교재를 빼요 — 진도는 다음 수업일로 밀려요 (다시 넣으려면 같은 버튼)" onclick="pgSlotSkipToggle('${g.tbId}')"></button>
     </div>`);
   });
-  document.getElementById('pg-plan-cur').innerHTML=_pgAdjustHtml(classId,c,date,plan)+(rows.length
+  document.getElementById('pg-plan-cur').innerHTML=_pgAdjustHtml(classId,c,date,plan,false,_pgPlanHs)+(rows.length
     ?`<div style="font-size:var(--fs-md);font-weight:700;color:var(--slate);margin-bottom:5px">이 날 예정</div>`+rows.join('')
       +`<div style="font-size:var(--fs-sm);color:var(--slate);margin-top:4px">유닛을 바꾸면 그 유닛이 이 날로 오고, 원래 유닛은 빈 수업일에 순서대로 다시 배치돼요.</div>`
     :`<div style="font-size:var(--fs-md);color:var(--slate)">이 날 예정된 교재가 아직 없어요</div>`);
@@ -18327,6 +18341,7 @@ function clUpdateUnitHint(sel){
   }
   unitInp.placeholder=lastUnit?`직전: ${lastUnit}`:'단원 선택 또는 직접 입력';
   _pgAutoFillRow(sr); // 다음 단원 자동 채움 (신규 기록만, 손으로 적은 값은 보존)
+  try{hsAttachRow(sr);}catch(e){console.warn('hsAttachRow:',e);}   // 숙제로 도는 교재 — '여기까지' 띠
 }
 function lesUpdateUnitSel(sel){
   const sr=sel.closest('.sr');if(!sr)return;
@@ -19832,6 +19847,7 @@ async function saveClassLesson(){
   }
   const btn=document.getElementById('cl-save-btn');btn.disabled=true;
   toast('저장 중...');
+  const _hfBefore=(typeof hfSnapLessons==='function')?hfSnapLessons(classId,date):null;   // 되돌리기용
   const editMode=document.getElementById('cl-class-id').dataset.editMode==='true';
   try{
     // 수정 모드: 화면에서 사라진 기존 과제는 삭제 (내용 동일한 과제는 유지 — 완료 상태 보존)
@@ -19948,6 +19964,8 @@ async function saveClassLesson(){
       await wtSave(d,les&&les.id);
     }
     if(_wtRows.length)_wtAfterSave(_wtRows.map(d=>d.sid));
+    // 숙제로 도는 교재 — 확인한 단원에 맞춰 그 학생 숙제를 다시 깐다 (묻지 않고 바로, 알림에 되돌리기)
+    try{await hfAfterClassSave(classId,date,_hfBefore);}catch(e){console.warn('hfAfterClassSave:',e);}
     closeClsRecord();
     renderLes();renderRd();renderDash();renderClassTab();
     renderClsLessons(classId); // 열려 있는 상세의 기록 목록·진도 캘린더 즉시 갱신
@@ -30042,9 +30060,18 @@ function _pgStepHtml(classId,tbId,ds,n,label){
     +`<span class="pg-step-n">${n}과</span>`
     +`<button type="button" class="pg-step-b" aria-label="한 과 더"${n>=PG_DAY_MAX?' disabled':''} onclick="event.stopPropagation();${pl}">+</button></span>`;
 }
-function _pgAdjustHtml(classId,c,ds,plan,noHead){
+function _pgAdjustHtml(classId,c,ds,plan,noHead,hsMap){
   const {books,bases,offOn}=_pgAdjustRows(classId,c,ds,plan);
-  if(!books.length&&!bases.length)return '';
+  // 숙제로 도는 교재 — 과 수는 '여기까지' 띠와 같은 값 ([−][+] 가 띠의 고른 칩을 하나씩)
+  const hwRows=Object.entries(hsMap||{}).map(([tbId,hid])=>{
+    const st=_HS[hid];if(!st)return '';
+    const tb=_hsTb(tbId);if(!tb)return '';
+    const sh=pgShortTitle(classId,tb.title,tb.id)||tb.title;
+    return `<div class="pg-adj-row"><span class="pg-adj-l"><i class="pg-dot" style="--pgc:${_PG_CAT_COLORS[pgAreaOfTb(tb)]||'var(--text-muted)'}"></i>${escAttr(sh)}<span class="pg-adj-u">숙제 확인</span></span>`
+      +`<span class="pg-step" role="group" aria-label="${escAttr(sh)} 확인 단원 수"><button type="button" class="pg-step-b" aria-label="한 단원 덜" onclick="hsStep('${hid}',-1)">−</button>`
+      +`<span class="pg-step-n" data-hs-n="${hid}">${st.picked.size}과</span><button type="button" class="pg-step-b" aria-label="한 단원 더" onclick="hsStep('${hid}',1)">+</button></span></div>`;
+  }).join('');
+  if(!books.length&&!bases.length&&!hwRows)return '';
   const rows=books.map(e=>{
     const base=e.s.replace(/_\d+$/,'');
     const n=_pgDayN(c,e.tbId,ds);
@@ -30057,7 +30084,7 @@ function _pgAdjustHtml(classId,c,ds,plan,noHead){
     return `<button type="button" class="pg-off${on?' on':''}" aria-pressed="${on}" onclick="pgSubjOffToggle('${classId}','${b}','${ds}')">${SLBL[b]} ${on?'수업 없음':'수업 있음'}</button>`;
   }).join('');
   return `<div class="pg-adj">`+(noHead?'':`<div class="pg-adj-h">이 날 진도 조정 <span class="pg-adj-n">숙제를 더(덜) 해 왔으면 과 수를 바꾸세요 — 뒤 진도가 저절로 당겨지거나 밀려요</span></div>`)
-    +rows+(offs?`<div class="pg-adj-offs"><span class="pg-adj-ol">영역</span>${offs}</div>`:'')+`</div>`;
+    +hwRows+rows+(offs?`<div class="pg-adj-offs"><span class="pg-adj-ol">영역</span>${offs}</div>`:'')+`</div>`;
 }
 // ── 목록 보기 — 앞으로의 수업을 날짜별 한 줄씩 (끌어 옮기지 않고 −/+ 로) ──
 const PG_VIEW_KEY='pp_pgView';
@@ -30279,7 +30306,7 @@ function _wbPrintHtml(sheets){
       +sh.groups.map(g=>g.units.filter(u=>u.words.length).map(u=>
         '<h2>'+esc(g.book)+' · '+esc(u.unit)+(u.title?' '+esc(u.title):'')+'</h2>'
         +'<table><colgroup><col style="width:4%"><col style="width:4%"><col style="width:16%"><col style="width:6%"><col style="width:19%"><col style="width:23%"><col style="width:28%"></colgroup>'
-        +'<thead><tr><th aria-label="외웠으면 체크"></th><th>번호</th><th>영단어</th><th>품사</th><th>한국어 뜻</th><th>영어 뜻</th><th>예문</th></tr></thead><tbody>'
+        +'<thead><tr><th aria-label="외웠으면 체크"></th><th>No.</th><th>영단어</th><th>품사</th><th>한국어 뜻</th><th>영어 뜻</th><th>예문</th></tr></thead><tbody>'
         +u.words.map(w=>{no++;
           const irr=[w.v2,w.v3].map(x=>String(x||'').trim()).filter(Boolean);
           return '<tr><td class="ck"><span class="box"></span></td><td class="no">'+no+'</td>'
@@ -30376,4 +30403,461 @@ function wbAfterSaveBar(classId,date){
     +(n?'':'<span class="wb-zero">이 날 나간 단원에 단어가 없어요</span>')
     +'<button type="button" class="wb-after-x" aria-label="닫기" onclick="document.getElementById(\'wb-after\').remove()">×</button>';
   document.body.appendChild(d);
+}
+
+// ── 숙제로 도는 교재 — '여기까지' 띠 · 한 번에 맞추기 · 되돌리기 (2026-12-06 feat/hw-flex) ─────────────────
+// 학생이 숙제를 더(덜) 해 와 수업에서 확인하는 단원이 날마다 다르다. 칩 하나로 '어디까지' 를 고르면
+// 수업 기록 · 숙제 줄 · 앞으로의 일정이 한 번에 맞춰진다(utils.js ppHwRelay). 묻지 않고 바로, 대신 되돌리기.
+const HS_SHOW=10;
+const _HS={};          // 띠 상태 — id → {classId,tbId,date,keys,start,expected,picked,single,shown,dayN,mode}
+let _hsSeq=0;
+function _hsTb(tbId){return (_cache.globalTextbooks||[]).find(b=>b.id===tbId)||null;}
+function _hsSids(c){return DB.stus().filter(s=>!s.inactive&&c&&(c.studentIds||[]).includes(s.id)).map(s=>s.id);}
+function _hsN(u){return ppNormUnit(u);}
+// 이 반에서 이 교재가 숙제로 도는가 (교재형 숙제가 있다)
+function hsIsHwBook(classId,tb){
+  const c=DB.classes().find(x=>x.id===classId);if(!c||!tb)return null;
+  return (typeof ppBookHw==='function')?ppBookHw(_hsSids(c),tb):null;
+}
+// 띠 만들기 — 처음 값은 예정(그 날까지 해 왔어야 하는 단원). 그 날 기록이 있으면 기록 값.
+function hsNew(classId,tbId,date,mode){
+  const c=DB.classes().find(x=>x.id===classId);
+  const tb=_hsTb(tbId);if(!c||!tb)return '';
+  const keys=tbUnitKeys(tb);
+  const hw=hsIsHwBook(classId,tb);
+  const conf=ppHwConfirmed(classId,tb,{exceptDate:date});
+  const kidx=u=>keys.findIndex(k=>_ppUnitSame(_hsN(k),_hsN(u)));
+  let base=0;
+  if(hw){const ii=(hw.schedule||[]).map(s=>kidx(s.unit)).filter(i=>i>=0);if(ii.length)base=Math.min(...ii);}
+  let start=keys.findIndex((k,i)=>i>=base&&!conf.has(_hsN(k)));
+  if(start<0)start=keys.length;
+  const exp=new Set();
+  if(hw)(typeof _hwSchedOf==='function'?_hwSchedOf(hw):hw.schedule||[]).forEach(s=>{
+    if(!s||!s.date||s.date>=date)return;
+    const i=kidx(s.unit);if(i<0||conf.has(_hsN(keys[i])))return;
+    exp.add(keys[i]);
+  });
+  const expected=keys.filter(k=>exp.has(k));
+  // 그 날 기록이 있으면 그 값
+  const les=(_cache.lessons||[]).find(l=>l&&!l._deleted&&l.classId===classId&&l.date===date&&l.materials&&Object.values(l.materials).some(m=>m&&(m.bookId?m.bookId===tb.id:m.book===tb.title)));
+  let picked=new Set(expected);
+  if(les){
+    const m=Object.values(les.materials).find(m=>m&&(m.bookId?m.bookId===tb.id:m.book===tb.title));
+    const ks=String((m&&m.unit)||'').split(',').map(x=>x.trim()).filter(Boolean).flatMap(lb=>{const r=ppMatchUnitCtx(tb,lb,{classId,date});return r.length?r:[];});
+    if(ks.length)picked=new Set(ks);
+  }
+  const id='hs'+(++_hsSeq);
+  const ordered=keys.filter(k=>picked.has(k)).map(kidx);
+  const single=ordered.length>1&&ordered.some((x,i)=>i&&x!==ordered[i-1]+1);
+  _HS[id]={id,classId,tbId,date,keys,start,expected,picked,single,shown:HS_SHOW,dayN:{},mode:mode||'pane',hwId:hw?hw.id:''};
+  return id;
+}
+function _hsPickedList(st){return st.keys.filter(k=>st.picked.has(k));}
+function _hsMaxIdx(st){let m=-1;st.keys.forEach((k,i)=>{if(st.picked.has(k)&&i>m)m=i;});return m;}
+// 단원 이름 묶어 쓰기 — 책 순서로 이어진 묶음마다 'Day 6~10', 끊기면 ' · ' (Review 가 끼어도 이어진 것으로)
+function _hsLbl(st,list){
+  if(!list.length)return '없음';
+  const ix=list.map(k=>st.keys.indexOf(k));
+  const runs=[];ix.forEach((i,j)=>{if(j&&i===ix[j-1]+1)runs[runs.length-1].push(list[j]);else runs.push([list[j]]);});
+  return runs.map(r=>{
+    if(r.length===1)return r[0];
+    const f=/^(.*?)(\d+)$/.exec(r[0]),l=/^(.*?)(\d+)$/.exec(r[r.length-1]);
+    return (f&&l&&f[1]===l[1])?r[0]+'~'+l[2]:r[0]+'~'+r[r.length-1];
+  }).join(' · ');
+}
+function _hsSumText(st){
+  const exp=st.expected,pk=_hsPickedList(st);
+  const L=a=>_hsLbl(st,a);
+  const same=exp.length===pk.length&&exp.every(k=>st.picked.has(k));
+  if(same)return '예정 '+L(exp)+' · 예정대로';
+  const d=pk.length-exp.length;
+  return '예정 '+L(exp)+' → '+(st.date>ppToday()?'이 날 ':'오늘 ')+L(pk)+' · '+(d>0?(d===1?'한 단원 더':d+' 단원 더'):d<0?(d===-1?'한 단원 덜':(-d)+' 단원 덜'):'단원 바꿈');
+}
+// 다음 수업까지 낼 양 — 미리 보기 (저장하지 않는다)
+function _hsPreview(st){
+  const c=DB.classes().find(x=>x.id===st.classId);const hw0=(_cache.assignments||[]).find(a=>a.id===st.hwId);
+  if(!c||!hw0)return null;
+  const a=JSON.parse(JSON.stringify(hw0));
+  const baseDayN=a.flex?(a.dayN||{}):Object.assign(ppHwFlexDayN(a,c,_ppAddDay(st.date)),a.dayN||{});
+  a.dayN=Object.assign({},baseDayN,st.dayN);a.flex=true;
+  const r=ppHwRelay(a,{cutoff:_ppAddDay(st.date),picked:_hsPickedList(st),defer:true,cls:c});
+  if(!r)return null;
+  const next=_nextClassDay(st.date,(c.days||[]),new Set(c.skipDates||[]),new Set(c.extraDates||[]))||'';
+  const rc={days:c.days||[],skipSet:new Set(c.skipDates||[]),extraSet:new Set(c.extraDates||[])};
+  const days=[];
+  if(next)for(let ds=_ppAddDay(st.date);ds<next;ds=_ppAddDay(ds)){
+    const hit=ppRuleHit(a.recurRule||'noclass',new Date(ds+'T12:00:00'),ds,rc,a)?1:0;
+    const n=(a.dayN[ds]!=null)?+a.dayN[ds]:hit;
+    if(!hit&&a.dayN[ds]==null)continue;
+    days.push({ds,n,units:r.laid.filter(x=>x.date===ds).map(x=>x.unit)});
+  }
+  return {next,days,r};
+}
+function _hsMD(ds){const d=new Date(ds+'T12:00:00');return (d.getMonth()+1)+'/'+d.getDate();}
+function _hsMDW(ds){const d=new Date(ds+'T12:00:00');return (d.getMonth()+1)+'/'+d.getDate()+'('+['일','월','화','수','목','금','토'][d.getDay()]+')';}
+function hsHtml(id){
+  const st=_HS[id];if(!st)return '';
+  const tb=_hsTb(st.tbId);
+  const sh=(typeof pgShortTitle==='function'?pgShortTitle(st.classId,tb.title,tb.id):'')||tb.title;
+  const exp=new Set(st.expected);
+  const list=st.keys.slice(st.start,st.start+st.shown);
+  const chips=list.map((k,j)=>{
+    const i=st.start+j;const on=st.picked.has(k);
+    return '<button type="button" class="hx-chip'+(on?' on':'')+(exp.has(k)?' due':'')+'" aria-pressed="'+on+'" data-i="'+i+'" onclick="hsPick(\''+id+'\','+i+')">'+escAttr(k)+'</button>';
+  }).join('')+(st.start+st.shown<st.keys.length?'<button type="button" class="hx-chip hx-more" onclick="hsMore(\''+id+'\')">더</button>':'');
+  const pv=_hsPreview(st);
+  const nextHtml=(pv&&pv.next)?'<div class="hx-next"><span class="hx-next-l">다음 수업 '+_hsMDW(pv.next)+'까지:</span>'
+    +(pv.days.length?pv.days.map(d=>'<button type="button" class="hx-day'+(d.n===0?' off':'')+'" title="이 날 낼 단원 수 (누를 때마다 0→1→2→3)" onclick="hsDay(\''+id+'\',\''+d.ds+'\')">'+_hsMD(d.ds)+' '+(d.units.length?escAttr(d.units.join(' · ')):'쉼')+'</button>').join('')
+      :'<span class="hx-next-none">숙제 날이 없어요</span>')
+    +'<span class="hx-step"><button type="button" class="pg-step-b" aria-label="다음 수업까지 한 단원 덜" onclick="hsTotal(\''+id+'\',-1)">−</button><button type="button" class="pg-step-b" aria-label="다음 수업까지 한 단원 더" onclick="hsTotal(\''+id+'\',1)">+</button></span></div>':'';
+  return '<div class="hx" data-hs="'+id+'" tabindex="0" onkeydown="hsKey(event,\''+id+'\')" aria-label="'+escAttr(sh)+' 어디까지 확인했나">'
+    +'<div class="hx-top"><span class="hx-t">'+escAttr(sh)+' 확인</span>'
+    +'<span class="hx-step"><button type="button" class="pg-step-b" aria-label="한 단원 덜" onclick="hsStep(\''+id+'\',-1)">−</button><span class="pg-step-n" data-hs-n="'+id+'">'+st.picked.size+'과</span><button type="button" class="pg-step-b" aria-label="한 단원 더" onclick="hsStep(\''+id+'\',1)">+</button></span>'
+    +'<button type="button" class="pl-textbtn hx-one" aria-pressed="'+st.single+'" onclick="hsSingle(\''+id+'\')">'+(st.single?'하나씩 켜짐':'하나씩')+'</button></div>'
+    +'<div class="hx-chips" role="group" aria-label="단원">'+(chips||'<span class="hx-next-none">남은 단원이 없어요</span>')+'</div>'
+    +'<div class="hx-sum" data-hs-sum="'+id+'">'+escAttr(_hsSumText(st))+'</div>'
+    +nextHtml+'</div>';
+}
+function _hsPaint(id){
+  const st=_HS[id];if(!st)return;
+  document.querySelectorAll('.hx[data-hs="'+id+'"]').forEach(el=>{
+    const had=document.activeElement===el;
+    el.outerHTML=hsHtml(id);
+    if(had){const n=document.querySelector('.hx[data-hs="'+id+'"]');if(n)n.focus();}
+  });
+  document.querySelectorAll('[data-hs-n="'+id+'"]').forEach(x=>{x.textContent=st.picked.size+'과';});
+  if(st.onChange)try{st.onChange(st);}catch(e){}
+}
+function hsPick(id,i){
+  const st=_HS[id];if(!st)return;
+  const k=st.keys[i];if(!k)return;
+  if(st.single){if(st.picked.has(k))st.picked.delete(k);else st.picked.add(k);}
+  else{
+    const mx=_hsMaxIdx(st);
+    const to=(i===mx&&st.picked.has(k))?i-1:i;    // 고른 맨 끝 칩을 다시 누르면 하나 줄어든다
+    st.picked=new Set(st.keys.slice(st.start,to+1));
+  }
+  _hsPaint(id);
+}
+function hsStep(id,d){
+  const st=_HS[id];if(!st)return;
+  const mx=_hsMaxIdx(st);
+  if(d>0){const n=st.keys[Math.max(mx+1,st.start)];if(n)st.picked.add(n);if(st.keys.indexOf(n)>=st.start+st.shown)st.shown+=HS_SHOW;}
+  else if(mx>=0)st.picked.delete(st.keys[mx]);
+  _hsPaint(id);
+}
+function hsSingle(id){const st=_HS[id];if(!st)return;st.single=!st.single;_hsPaint(id);}
+function hsMore(id){const st=_HS[id];if(!st)return;st.shown+=HS_SHOW;_hsPaint(id);}
+function hsKey(e,id){
+  if(e.key==='ArrowRight'){e.preventDefault();hsStep(id,1);}
+  else if(e.key==='ArrowLeft'){e.preventDefault();hsStep(id,-1);}
+}
+function _hsDayNOf(st,ds){
+  const pv=_hsPreview(st);const d=pv&&pv.days.find(x=>x.ds===ds);
+  return d?d.n:1;
+}
+function hsDay(id,ds){const st=_HS[id];if(!st)return;st.dayN[ds]=(_hsDayNOf(st,ds)+1)%4;_hsPaint(id);}
+function hsTotal(id,d){
+  const st=_HS[id];if(!st)return;
+  const pv=_hsPreview(st);if(!pv||!pv.days.length)return;
+  if(d>0){const x=pv.days[pv.days.length-1];st.dayN[x.ds]=Math.min(3,x.n+1);}
+  else{const x=pv.days.slice().reverse().find(y=>y.n>0);if(!x)return;st.dayN[x.ds]=x.n-1;}
+  _hsPaint(id);
+}
+// ── 저장 — 숙제 다시 깔기 (학생 한 명) ──
+// 처음 이 흐름으로 들어오는 숙제는 지금 앞날 일정을 그대로 dayN 으로 옮겨 적는다(날짜가 바뀌지 않게)
+async function hfRelaySave(sid,tb,date,picked,pendDayN){
+  const a=(typeof ppBookHw==='function')?ppBookHw([sid],tb):null;
+  if(!a)return null;
+  const c=DB.classes().find(x=>x.active!==false&&(x.studentIds||[]).includes(sid));
+  const prev={schedule:JSON.parse(JSON.stringify(a.schedule||[])),dayN:a.dayN?{...a.dayN}:null,pins:a.pins?{...a.pins}:null,flex:!!a.flex,due:a.due||''};
+  const cut=_ppAddDay(date);
+  if(!a.flex){a.dayN=Object.assign(ppHwFlexDayN(a,c,cut),a.dayN||{});a.flex=true;}
+  if(pendDayN&&Object.keys(pendDayN).length)a.dayN=Object.assign({},a.dayN||{},pendDayN);
+  const r=ppHwRelay(a,{cutoff:cut,picked,defer:true,cls:c});
+  if(!r)return null;
+  a.schedule=r.schedule;
+  if(r.schedule.length)a.due=r.schedule[r.schedule.length-1].date;
+  a.flexPrev=prev;a.flexAt=new Date().toISOString();
+  await supaUpsert('assignments',a.id,a,a.sid);
+  return {a,r,prev};
+}
+// 수업 기록 한 줄의 그 교재 줄만 — 만들거나 고친다 (다른 영역 줄·코멘트는 그대로)
+async function hfLessonSet(classId,sid,date,tb,units){
+  const c=DB.classes().find(x=>x.id===classId);
+  let l=(_cache.lessons||[]).find(x=>x&&!x._deleted&&x.classId===classId&&x.sid===sid&&x.date===date);
+  const existed=!!l;
+  if(!l){l={id:uid(),sid,classId,date,att:'normal',cmt:'',materials:{}};(_cache.lessons=_cache.lessons||[]).unshift(l);}
+  l.materials=l.materials||{};
+  let key=Object.keys(l.materials).find(k=>{const m=l.materials[k];return m&&(m.bookId?m.bookId===tb.id:m.book===tb.title);});
+  if(!key){
+    key=Object.keys((c&&c.commonMaterials)||{}).find(k=>{const m=c.commonMaterials[k];return m&&(m.bookId===tb.id||m.book===tb.title);})||'vocab';
+    const base=key.replace(/_\d+$/,'');let n=2;
+    while(l.materials[key])key=base+'_'+(n++);       // 같은 칸에 다른 책이 있으면 빈 번호로
+  }
+  const before=l.materials[key]?{...l.materials[key]}:null;
+  l.materials[key]={book:tb.title,unit:units.join(', '),bookId:tb.id};
+  const {rowId,...data}=l;
+  await supaUpsert('lessons',l.id,data,sid);
+  return {id:l.id,existed,key,before};
+}
+// 알림 한 줄 + [되돌리기] — 바로 앞 한 번
+let _hfLast=null;
+function hfNotice(items,tb){
+  document.getElementById('hf-note')?.remove();
+  if(!items.length)return;
+  _hfLast={items,at:Date.now()};
+  const r=items[0].r;
+  const sh=(typeof pgShortTitle==='function'&&items[0].classId?pgShortTitle(items[0].classId,tb.title,tb.id):'')||tb.title;
+  const laid=(r&&r.laid)||[];
+  const first=laid[0];
+  const d=document.createElement('div');
+  d.id='hf-note';d.className='wb-after hf-note';d.setAttribute('role','status');
+  d.innerHTML='<span class="wb-after-t">'+escAttr(sh)+' 숙제를 '+(first?escAttr(first.unit)+' 부터 ':'')+'다시 깔았어요'
+    +(laid.length?' — '+escAttr(laid.slice(0,4).map(x=>_hsMD(x.date)+' '+x.unit).join(' · '))+(laid.length>4?' …':''):'')+'</span>'
+    +'<button type="button" class="btn bo bsm" onclick="hfUndo()">되돌리기</button>'
+    +'<button type="button" class="wb-after-x" aria-label="닫기" onclick="document.getElementById(\'hf-note\').remove()">×</button>';
+  document.body.appendChild(d);
+}
+async function hfUndo(){
+  const L=_hfLast;if(!L)return;
+  _hfLast=null;
+  document.getElementById('hf-note')?.remove();
+  for(const it of L.items){
+    const a=(_cache.assignments||[]).find(x=>x.id===it.a.id);
+    if(a&&it.prev){
+      a.schedule=it.prev.schedule;a.due=it.prev.due||a.due;
+      if(it.prev.dayN)a.dayN=it.prev.dayN;else delete a.dayN;
+      if(it.prev.pins)a.pins=it.prev.pins;else delete a.pins;
+      if(it.prev.flex)a.flex=true;else delete a.flex;
+      delete a.flexPrev;
+      try{await supaUpsert('assignments',a.id,a,a.sid);}catch(e){console.warn('hfUndo:',e);}
+    }
+    if(it.lesson){
+      const l=(_cache.lessons||[]).find(x=>x.id===it.lesson.id);
+      if(l){
+        if(it.lesson.before)l.materials[it.lesson.key]=it.lesson.before;else delete l.materials[it.lesson.key];
+        if(!it.lesson.existed&&!Object.keys(l.materials||{}).length){
+          try{await supaTrash('lessons',_cache.lessons,l.id);}catch(e){}
+        }else{const {rowId,...data}=l;try{await supaUpsert('lessons',l.id,data,l.sid);}catch(e){}}
+      }
+    }
+  }
+  _hfAfter(L.items[0]&&L.items[0].classId);
+  toast('되돌렸어요 — 숙제와 수업 기록이 저장 전으로 돌아갔어요');
+}
+function _hfAfter(classId){
+  try{_pgChkCache={};}catch(e){}
+  try{if(classId)renderClsLessons(classId);}catch(e){}
+  try{if(document.getElementById('t-assign')?.classList.contains('active'))renderAssignTab();}catch(e){}
+  try{renderDash();}catch(e){}
+}
+// 띠로 고른 값을 그 날 기록 + 숙제에 한 번에 (캘린더 작은 창 · 예정 창)
+async function hsCommit(id){
+  const st=_HS[id];if(!st)return;
+  if(typeof ppSandbox==='function'&&ppSandbox()){toast('체험 모드에서는 저장하지 않아요');return;}
+  const c=DB.classes().find(x=>x.id===st.classId);const tb=_hsTb(st.tbId);if(!c||!tb)return;
+  const picked=_hsPickedList(st);
+  if(st.date>ppToday()){
+    // 앞날 — 예정으로 저장 (그 날 이 단원들을 수업에서 확인 · 진도 핀)
+    const anc={...(c.progressAnchors||{})};
+    const pins=_pgAncPins(anc[tb.id]).filter(pn=>pn.date!==st.date&&!picked.some(u=>_hsN(u)===_hsN(pn.unit)));
+    picked.forEach(u=>pins.push({unit:u,date:st.date}));
+    if(pins.length)anc[tb.id]={pins};else delete anc[tb.id];
+    c.progressAnchors=anc;
+    if(!(await _pgSaveClass(c.id,c,'hsCommit')))return;
+    _hsClosePop();_hfAfter(c.id);
+    toast(_hsMDW(st.date)+' 예정으로 저장했어요 — '+(picked.length?ppWbUnitsLbl(picked):'확인 없음'));
+    return;
+  }
+  const items=[];
+  for(const sid of _hsSids(c)){
+    const les=await hfLessonSet(c.id,sid,st.date,tb,picked);
+    const res=await hfRelaySave(sid,tb,st.date,picked,st.dayN);
+    items.push({classId:c.id,a:res?res.a:{id:''},prev:res?res.prev:null,r:res?res.r:null,lesson:les});
+  }
+  _hsClosePop();
+  try{closeM('m-pg-plan');}catch(e){}
+  _hfAfter(c.id);
+  hfNotice(items.filter(x=>x.r||x.lesson),tb);
+}
+// 수업 기록 창 — 저장 전 그 교재 줄 값(되돌리기용)
+function hfSnapLessons(classId,date){
+  const out={};
+  (_cache.lessons||[]).forEach(l=>{
+    if(!l||l._deleted||l.classId!==classId||l.date!==date)return;
+    out[l.sid]={id:l.id,materials:JSON.parse(JSON.stringify(l.materials||{}))};
+  });
+  return out;
+}
+// 수업 기록 창 저장 직후 — 숙제로 도는 교재마다 그 학생 숙제를 다시 깐다
+async function hfAfterClassSave(classId,date,before){
+  const c=DB.classes().find(x=>x.id===classId);if(!c)return;
+  const pend={};
+  document.querySelectorAll('#cl-subj-rows .sr[data-hs]').forEach(sr=>{const st=_HS[sr.dataset.hs];if(st)pend[st.tbId]=st.dayN;});
+  const items=[];let tbShown=null;
+  for(const sid of _hsSids(c)){
+    const l=(_cache.lessons||[]).find(x=>x&&!x._deleted&&x.classId===classId&&x.sid===sid&&x.date===date);
+    if(!l||!l.materials)continue;
+    for(const [key,m] of Object.entries(l.materials)){
+      if(!m||!m.book)continue;
+      const tb=_pgTbOf(m);if(!tb||!hsIsHwBook(classId,tb))continue;
+      const picked=String(m.unit||'').split(',').map(x=>x.trim()).filter(Boolean).flatMap(lb=>ppMatchUnitCtx(tb,lb,{classId,date}));
+      const res=await hfRelaySave(sid,tb,date,picked,pend[tb.id]||{});
+      if(!res)continue;
+      const b=before&&before[sid];
+      const bm=b?Object.entries(b.materials).find(([k,v])=>v&&(v.bookId?v.bookId===tb.id:v.book===tb.title)):null;
+      items.push({classId,a:res.a,prev:res.prev,r:res.r,lesson:{id:l.id,existed:!!b,key,before:bm?bm[1]:null}});
+      tbShown=tbShown||tb;
+    }
+  }
+  if(items.length)hfNotice(items,tbShown);
+}
+// 수업 기록 창의 숙제 교재 줄 — 단원 칸 여러 줄 대신 띠. [직접 적기] 로 지금 칸으로 돌아간다
+function hsAttachRow(sr){
+  if(!sr||!sr.closest('#cl-subj-rows')||sr.dataset.hsOff==='1')return;
+  const classId=document.getElementById('cl-class-id')?.value;if(!classId)return;
+  const sel=sr.querySelector('select[data-f="book"]');if(!sel||!sel.value)return;
+  const bkId=sel.options[sel.selectedIndex]?.getAttribute('data-bk-id')||'';
+  const tb=_pgTbOf({book:sel.value,bookId:bkId});
+  sr.querySelector('.hx-wrap')?.remove();
+  const wrapU=sr.querySelector('.unit-inputs-wrap');
+  if(!tb||!hsIsHwBook(classId,tb)){if(wrapU)wrapU.classList.remove('hx-hid');sr.classList.remove('has-hx');delete sr.dataset.hs;return;}
+  const date=document.getElementById('cl-date')?.value||ppToday();
+  const id=hsNew(classId,tb.id,date,'pane');if(!id)return;
+  sr.dataset.hs=id;
+  const st=_HS[id];
+  st.onChange=()=>{
+    const inp=sr.querySelector('[data-f="unit"]');if(!inp)return;
+    [...(sr.querySelectorAll('.unit-irow'))].slice(1).forEach(x=>x.remove());
+    inp.value=_hsPickedList(st).join(', ');inp.dataset.auto='';
+    sr.querySelector('.pg-auto-chip')?.remove();
+  };
+  if(wrapU)wrapU.classList.add('hx-hid');   // 칸 자리는 남기고(격자) 보이지 않게
+  sr.classList.add('has-hx');
+  const box=document.createElement('div');
+  box.className='hx-wrap';
+  box.innerHTML=hsHtml(id)+'<button type="button" class="pl-textbtn hx-direct" onclick="hsDirect(this)">직접 적기</button>';
+  sr.appendChild(box);   // 줄 끝에 — 격자의 다음 줄을 통째로 쓴다 (× 는 제자리)
+  st.onChange(st);
+}
+function hsDirect(btn){
+  const sr=btn.closest('.sr');if(!sr)return;
+  sr.dataset.hsOff='1';delete sr.dataset.hs;sr.classList.remove('has-hx');
+  sr.querySelector('.hx-wrap')?.remove();
+  const w=sr.querySelector('.unit-inputs-wrap');if(w)w.classList.remove('hx-hid');
+}
+// ── 진도 캘린더 '확인' 알약 → 그 자리 작은 창 ──
+function _hsClosePop(){document.getElementById('hx-pop')?.remove();}
+function pgHwCheckPop(ev,classId,ds,tbId){
+  if(ev){ev.stopPropagation();ev.preventDefault();}
+  clearTimeout(_pgTapTimer);
+  _pgTapTimer=setTimeout(()=>{
+    _hsClosePop();
+    const id=hsNew(classId,tbId,ds,'pop');if(!id)return;
+    const fut=ds>ppToday();
+    const p=document.createElement('div');
+    p.id='hx-pop';p.className='hx-pop';p.setAttribute('role','dialog');p.setAttribute('aria-label',_hsMDW(ds)+' 숙제 확인');
+    p.innerHTML='<div class="hx-pop-h"><span>'+_hsMDW(ds)+' 숙제 확인</span><button type="button" class="wb-after-x" aria-label="닫기" onclick="_hsClosePop()">×</button></div>'
+      +hsHtml(id)
+      +'<div class="hx-pop-f"><button type="button" class="btn bo" onclick="_hsClosePop();openClassLesson(\''+classId+'\',\''+ds+'\')">수업 기록 열기</button>'
+      +'<button type="button" class="btn bt" id="hx-pop-save" onclick="hsCommit(\''+id+'\')">'+(fut?'예정으로 저장':'기록')+'</button></div>';
+    document.body.appendChild(p);
+    const r=(ev&&ev.target&&ev.target.getBoundingClientRect)?ev.target.getBoundingClientRect():{left:40,bottom:120,top:100};
+    const w=Math.min(420,window.innerWidth-16);p.style.width=w+'px';
+    let left=r.left;if(left+w>window.innerWidth-8)left=window.innerWidth-w-8;
+    p.style.left=Math.max(8,left)+'px';
+    let top=r.bottom+6;const h=p.offsetHeight;if(top+h>window.innerHeight-8)top=Math.max(8,r.top-h-6);
+    p.style.top=top+'px';
+    p.querySelector('.hx')?.focus();
+    setTimeout(()=>document.addEventListener('mousedown',_hsPopOutside,true),0);
+  },260);   // 더블클릭(예정대로 기록)과 겹치지 않게
+}
+function _hsPopOutside(e){
+  const p=document.getElementById('hx-pop');
+  if(!p){document.removeEventListener('mousedown',_hsPopOutside,true);return;}
+  if(!p.contains(e.target)){_hsClosePop();document.removeEventListener('mousedown',_hsPopOutside,true);}
+}
+// ── 캘린더 숙제 줄(체크 줄) 메뉴 — 완료 · 여기까지 · 한 단원 더 · 쉬기 · 단원 바꾸기 · 옮기기 ──
+// 손 조정은 숙제에 dayN·pins 로 적고, 같은 규칙으로 앞날을 다시 깐다(쓰기 한 번)
+async function hfEdit(aid,fn,msg){
+  const a=(_cache.assignments||[]).find(x=>x.id===aid);if(!a)return;
+  if(typeof ppSandbox==='function'&&ppSandbox()){toast('체험 모드에서는 저장하지 않아요');return;}
+  const c=DB.classes().find(x=>x.active!==false&&(x.studentIds||[]).includes(a.sid));
+  const prev={schedule:JSON.parse(JSON.stringify(a.schedule||[])),dayN:a.dayN?{...a.dayN}:null,pins:a.pins?{...a.pins}:null,flex:!!a.flex,due:a.due||''};
+  const today=ppToday();
+  if(!a.flex){a.dayN=Object.assign(ppHwFlexDayN(a,c,today),a.dayN||{});a.flex=true;}
+  a.dayN=a.dayN||{};a.pins=a.pins||{};
+  fn(a,c);
+  const r=ppHwRelay(a,{cutoff:today,defer:false,cls:c});
+  if(r){a.schedule=r.schedule;if(r.schedule.length)a.due=r.schedule[r.schedule.length-1].date;}
+  a.flexPrev=prev;
+  try{await supaUpsert('assignments',a.id,a,a.sid);}
+  catch(e){console.error('hfEdit:',e);toast('저장 실패 — 네트워크를 확인해 주세요');return;}
+  _hfAfter(c&&c.id);
+  const tb=_hsTb(a.bookId)||{title:a.bookTitle||'숙제',id:a.bookId};
+  hfNotice([{classId:c&&c.id,a,prev,r,lesson:null}],tb);
+  if(msg)toast(msg);
+}
+function _hfNOf(a,c,ds){
+  if(a.dayN&&a.dayN[ds]!=null)return +a.dayN[ds];
+  const rc={days:(c&&c.days)||[],skipSet:new Set((c&&c.skipDates)||[]),extraSet:new Set((c&&c.extraDates)||[])};
+  const cnt=(_hwSchedOf(a)||[]).filter(s=>s&&s.date===ds&&!ppIsFlexDefer(s)).length;
+  return cnt||(ppRuleHit(a.recurRule||'noclass',new Date(ds+'T12:00:00'),ds,rc,a)?1:0);
+}
+function pgHwRowMenu(ev,classId,aid,ds){
+  if(ev){ev.stopPropagation();ev.preventDefault();}
+  const a=(_cache.assignments||[]).find(x=>x.id===aid);if(!a)return;
+  const sc=(_hwSchedOf(a)||[]).find(s=>s&&s.date===ds&&!ppIsFlexDefer(s));
+  const done=!!(sc&&sc.done);
+  const items=[{ico:'',label:done?'완료 취소':'완료',run:()=>pgHwToggle(classId,aid,ds,true)}];
+  items.push({ico:'',label:'여기까지 다 했어요',sub:'이 줄과 그 앞의 안 한 줄 모두 완료',run:()=>hfUptoDone(aid,ds)});
+  if(ds>=ppToday()&&hwIsBookFlow(a)){
+    items.push({ico:'',label:'이 날 한 단원 더',sub:'뒤 일정이 한 칸씩 당겨져요',run:()=>hfEdit(aid,(x,c)=>{x.dayN[ds]=Math.min(3,_hfNOf(x,c,ds)+1);})});
+    items.push({ico:'',label:'이 날 쉬기',sub:'뒤로 한 칸씩 밀려요',run:()=>hfEdit(aid,x=>{x.dayN[ds]=0;delete x.pins[ds];})});
+    items.push({ico:'',label:'이 날 단원 바꾸기',sub:'그날은 고른 단원',run:()=>hfPinMenu(ev,classId,aid,ds)});
+    items.push({ico:'',label:'다른 날로 옮기기',sub:'날짜 고르기',run:()=>hfMovePop(ev,classId,aid,ds)});
+  }
+  pgCellMenu(ev,classId,ds,items);
+}
+async function hfUptoDone(aid,ds){
+  const a=(_cache.assignments||[]).find(x=>x.id===aid);if(!a)return;
+  if(typeof ppSandbox==='function'&&ppSandbox()){toast('체험 모드에서는 저장하지 않아요');return;}
+  const sch=_hwSchedOf(a)||[];
+  let n=0;
+  sch.forEach(s=>{if(s&&s.date&&s.date<=ds&&!s.done&&!ppIsFlexDefer(s)){s.done=true;s.doneBy='teacher';s.doneAt=new Date().toISOString();n++;}});
+  a.schedule=sch;
+  try{await supaUpsert('assignments',a.id,a,a.sid);}catch(e){toast('저장 실패 — 네트워크를 확인해 주세요');return;}
+  const c=DB.classes().find(x=>x.active!==false&&(x.studentIds||[]).includes(a.sid));
+  _hfAfter(c&&c.id);
+  toast(n+'줄을 완료로 바꿨어요');
+}
+function hfPinMenu(ev,classId,aid,ds){
+  const a=(_cache.assignments||[]).find(x=>x.id===aid);if(!a)return;
+  const tb=_hsTb(a.bookId);if(!tb)return;
+  const keys=tbUnitKeys(tb);
+  const sch=_hwSchedOf(a)||[];
+  const fut=sch.filter(s=>s&&s.date>=ppToday()&&!s.done).map(s=>s.unit);
+  const startI=fut.length?keys.findIndex(k=>_ppUnitSame(_hsN(k),_hsN(fut[0]))):0;
+  const opts=keys.slice(Math.max(0,startI),Math.max(0,startI)+10).map(k=>({ico:'',label:k,run:()=>hfEdit(aid,x=>{x.pins[ds]=k;if(x.dayN[ds]===0)delete x.dayN[ds];},_hsMD(ds)+' — '+k)}));
+  setTimeout(()=>pgCellMenu(ev,classId,ds,opts),0);
+}
+function hfMovePop(ev,classId,aid,ds){
+  const a=(_cache.assignments||[]).find(x=>x.id===aid);if(!a)return;
+  const sc=(_hwSchedOf(a)||[]).find(s=>s&&s.date===ds&&!ppIsFlexDefer(s));if(!sc)return;
+  _hsClosePop();
+  const p=document.createElement('div');p.id='hx-pop';p.className='hx-pop';
+  p.innerHTML='<div class="hx-pop-h"><span>'+escAttr(sc.unit||'')+' — 다른 날로</span><button type="button" class="wb-after-x" aria-label="닫기" onclick="_hsClosePop()">×</button></div>'
+    +'<div class="hx-pop-f"><input type="date" class="pl-input" id="hf-move-d" min="'+ppToday()+'" value="'+_ppAddDay(ds)+'" aria-label="옮길 날짜">'
+    +'<button type="button" class="btn bt" id="hf-move-go" onclick="hfMoveGo(\''+aid+'\',\''+ds+'\')">옮기기</button></div>';
+  document.body.appendChild(p);
+  p.style.left='16px';p.style.top='120px';p.style.width=Math.min(360,window.innerWidth-32)+'px';
+}
+function hfMoveGo(aid,ds){
+  const nd=(document.getElementById('hf-move-d')||{}).value||'';
+  if(!nd||nd===ds){_hsClosePop();return;}
+  const a=(_cache.assignments||[]).find(x=>x.id===aid);if(!a)return;
+  const sc=(_hwSchedOf(a)||[]).find(s=>s&&s.date===ds&&!ppIsFlexDefer(s));if(!sc)return;
+  _hsClosePop();
+  hfEdit(aid,(x,c)=>{x.dayN[ds]=Math.max(0,_hfNOf(x,c,ds)-1);delete x.pins[ds];x.pins[nd]=sc.unit;},sc.unit+' → '+_hsMD(nd));
 }

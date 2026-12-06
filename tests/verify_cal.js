@@ -246,7 +246,7 @@ const CONTRAST = (sel) => {
       const c = document.querySelector('.pg-cal-card .pg-cell[data-ds="' + ds + '"]');
       const row = c.querySelector('.pg-hw-row');
       const was = row.querySelector('.pg-ck').dataset.ck;
-      row.click();
+      (row.querySelector('.pg-ck') || row).click();   // 2026-12-06 feat/hw-flex — 체크 네모가 완료를 바꾼다(줄은 메뉴)
       await new Promise(r => setTimeout(r, 900));
       const c2 = document.querySelector('.pg-cal-card .pg-cell[data-ds="' + ds + '"]');
       return { was, now: c2.querySelector('.pg-hw-row .pg-ck').dataset.ck, head: (c2.querySelector('.pg-hw-head') || {}).textContent.trim() };

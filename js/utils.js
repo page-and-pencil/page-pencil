@@ -54,6 +54,7 @@ function hwIsBookFlow(a){return !!a&&a.category==='recur'&&!!a.bookId;}
 function _hwSchedOf(a){
   if(!a)return [];
   const sch=a.schedule||[];
+  if(a.flex&&typeof ppHwRelayRead==='function')return ppHwRelayRead(a)||sch;   // '어디까지 확인했나' 하나로 (feat/hw-flex)
   if(a.category==='recur'&&a.auto&&typeof recurRebase==='function')return recurRebase(a)||sch;
   if(hwIsBookFlow(a)&&typeof ppHwUnitSync==='function')return ppHwUnitSync(a)||sch;
   return sch;
@@ -78,7 +79,9 @@ function hwState(a,todayStr){
   const sch=_hwSchedOf(a);
   if(Array.isArray(sch)&&sch.length){
     st.scheduled=true;st.sched=sch;st.total=sch.length;
-    sch.forEach(s=>{
+    const schC=sch.filter(s=>!ppIsFlexDefer(s));   // 앞날에 다시 깔린 연기 줄 — 두 번 세지 않는다
+    st.total=schC.length;
+    schC.forEach(s=>{
       if(!s)return;
       const d=String(s.date||'');
       if(d>st.lastDate)st.lastDate=d;
@@ -126,7 +129,7 @@ function hwOverdueDays(a,todayStr,winDays){
   const today=todayStr||((typeof ppToday==='function')?ppToday():'');
   const from=(typeof ppShiftDate==='function')?ppShiftDate(today,-winDays):'';
   if(!st.scheduled)return (a.due&&a.due<today&&(!from||a.due>=from))?1:0;
-  return st.sched.filter(s=>s&&s.date&&s.date<today&&(!from||s.date>=from)&&!s.done&&s.doneBy!=='lesson').length;
+  return st.sched.filter(s=>s&&s.date&&s.date<today&&(!from||s.date>=from)&&!s.done&&s.doneBy!=='lesson'&&!ppIsFlexDefer(s)).length;
 }
 function ppToday(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
 // 임의 Date를 로컬 YYYY-MM-DD로 포맷
@@ -820,7 +823,7 @@ function ppDeferredHw(sid,onDate){
     if(!a||a._deleted||a.sid!==sid)return;
     if((a.schedule||[]).length){
       (a.schedule||[]).forEach(sc=>{
-        if(ppHwStatusOf(a,sc)!=='defer')return;
+        if(ppHwStatusOf(a,sc)!=='defer'||sc.deferFlex)return;   // flex 연기 줄은 앞날 일정에 이미 다시 깔렸다
         if(sc.hwDeferTo&&onDate&&sc.hwDeferTo>onDate)return;   // 아직 그 날이 안 됨
         out.push({a,sc,from:sc.date,to:sc.hwDeferTo||''});
       });
@@ -3316,7 +3319,7 @@ function ppCoveredUnits(a,tb,keys){
 // auto 숙제는 recurRebase 가 날짜까지 다시 깔므로 여기서 다루지 않는다.
 // 바뀐 새 schedule 배열, 바꿀 게 없으면 null.
 function ppHwUnitSync(a){
-  if(!hwIsBookFlow(a)||a.auto||a.noUnitSync)return null;
+  if(!hwIsBookFlow(a)||a.auto||a.noUnitSync||a.flex)return null;
   const sch=a.schedule||[];
   if(!sch.length)return null;
   const tb=(typeof _cache!=='undefined'?(_cache.globalTextbooks||[]):[]).find(b=>b.id===a.bookId);
@@ -3357,6 +3360,13 @@ function ppHwUnitSync(a){
 // 맞춘 결과를 과제에 적어 넣는다. 처음 고쳐 쓸 때 **직전 일정 한 벌**을 남긴다(되돌리기용).
 // 저장은 부르는 쪽이 한다. 바뀌었으면 true.
 function ppApplyUnitSync(a){
+  if(a&&a.flex){
+    const fs=(typeof ppHwRelayRead==='function')?ppHwRelayRead(a):null;
+    if(!fs)return false;
+    a.schedule=fs;
+    if(fs.length&&fs[fs.length-1].date)a.due=fs[fs.length-1].date;
+    return true;
+  }
   const ns=(typeof ppHwUnitSync==='function')?ppHwUnitSync(a):null;
   if(!ns)return false;
   if(!a.schedulePrev){
@@ -3444,7 +3454,7 @@ async function ppSaveAssignMerged(a,recompute){
 //  과거 날짜에 이미 깔렸던 몫은 done(doneBy:'lesson')으로 표시해 밀린 숙제로 남지 않게 한다.
 // 반환: 바뀐 새 schedule 배열, 바꿀 게 없으면 null
 function recurRebase(a){
-  if(!a||a.category!=='recur'||!a.auto||!(a.schedule||[]).length)return null;
+  if(!a||a.category!=='recur'||!a.auto||a.flex||!(a.schedule||[]).length)return null;   // flex 는 ppHwRelay 가 깐다
   const startDate=a.date||a.schedule[0].date;
   const startUnit=(a.schedule[0]||{}).unit||'';
   const tb=(typeof _cache!=='undefined'?(_cache.globalTextbooks||[]):[]).find(b=>b.id===a.bookId);
@@ -3575,7 +3585,7 @@ function hwItemsForDays(sid,dates){
   all.forEach(a=>{
     const sch=_hwSchedOf(a)||[];
     if(sch.length){
-      sch.forEach(sc=>{if(sc&&want.has(sc.date))out[sc.date].push({a,sc,done:!!sc.done,by:sc.doneBy||''});});
+      sch.forEach(sc=>{if(sc&&want.has(sc.date)&&!ppIsFlexDefer(sc))out[sc.date].push({a,sc,done:!!sc.done,by:sc.doneBy||''});});
       return;
     }
     singles.push(a);
@@ -3608,7 +3618,7 @@ function hwDayStatus(sid,ds,opts){
       const _auto=a.category==='recur'&&!!a.auto;
       const sch=_hwSchedOf(a);          // 자동 진행 재계산 + 교재형 단원 맞춤까지 같은 결과를 본다
       sch.forEach(s=>{
-        if(s.date!==ds)return;
+        if(s.date!==ds||ppIsFlexDefer(s))return;
         // 수업으로 처리된 몫은 '그 날 할 일'에서도 뺀다 (학생에게 낸 숙제가 아니게 됐으므로)
         if(s.done&&!_hwDoneByStudent(s,_auto))return;
         total++;if(s.done)done++;
@@ -4568,4 +4578,144 @@ function ppWbBoldEx(ex,w){
   }
   const alt=[...forms].sort((a,b)=>b.length-a.length).map(f=>f.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/'/g,"(?:'|&#39;|’)")).join('|');
   return t.replace(new RegExp('(^|[^A-Za-z])('+alt+')(?![A-Za-z])','gi'),(m0,a,b)=>a+'<b>'+b+'</b>');
+}
+
+// ── 숙제로 도는 교재 — '어디까지 확인했나' 하나로 다시 깔기 (2026-12-06 feat/hw-flex) ─────────────
+// 학생이 숙제를 더(덜) 해 와 수업에서 확인하는 단원이 그때그때 다르다. 기준은 '수업 기록에 적힌 단원' 하나다.
+//   a.flex  = true   이 흐름으로 맞추는 숙제 (처음 저장할 때 붙는다 — 열기만 해서는 바뀌지 않는다)
+//   a.dayN  = {날짜:0~3}   그날 낼 단원 수 (손 조정)
+//   a.pins  = {날짜:단원}  그날은 이 단원 (손 조정)
+//   연기 줄 = hwStatus 'defer' · deferFlex true · hwDeferTo 새 날짜 — 지난 줄을 지우지 않고 남기되 밀림·미완으로 세지 않는다
+function ppIsFlexDefer(s){return !!s&&s.hwStatus==='defer'&&!!s.deferFlex;}
+// 수업 기록에 **실제로 적힌** 단원 (정규화 키). '가장 멀리 나간 단원까지 전부'(ppCoveredUnits)와 다르다 —
+// 가운데 단원을 건너뛴 날(Day 6·8)도 Day 7 을 남겨 둔다. opts.exceptDate 의 기록은 빼고 센다(그 날을 고치는 중).
+function ppHwConfirmed(classId,tb,opts){
+  const o=opts||{};
+  const set=new Set();
+  if(!tb)return set;
+  const keys=(typeof tbUnitKeys==='function')?tbUnitKeys(tb):Object.keys(tb.units||{});
+  (typeof _cache!=='undefined'?(_cache.lessons||[]):[]).forEach(l=>{
+    if(!l||l._deleted||!l.materials||(classId&&l.classId!==classId))return;
+    if(o.exceptDate&&l.date===o.exceptDate)return;
+    if(o.upto&&(l.date||'')>o.upto)return;
+    if(o.sid&&l.sid&&l.sid!==o.sid)return;
+    Object.values(l.materials).forEach(m=>{
+      if(!m||(m.bookId?m.bookId!==tb.id:ppNormUnit(m.book)!==ppNormUnit(tb.title)))return;
+      String(m.unit||'').split(',').map(x=>x.trim()).filter(Boolean).forEach(lb=>{
+        let ks=(typeof ppMatchUnitCtx==='function')?ppMatchUnitCtx(tb,lb,{classId:l.classId,date:l.date}):[];
+        if(!ks.length){const n=ppNormUnit(lb);ks=keys.filter(k=>_ppUnitSame(ppNormUnit(k),n));}
+        ks.forEach(k=>set.add(ppNormUnit(k)));
+      });
+    });
+  });
+  const cls=(typeof DB!=='undefined'?DB.classes():[]).find(c=>c.id===classId);
+  const du=((cls&&cls.doneUpto)||{})[tb.id];
+  if(du){const di=keys.findIndex(k=>_ppUnitSame(ppNormUnit(k),ppNormUnit(du)));for(let i=0;i<=di;i++)set.add(ppNormUnit(keys[i]));}
+  return set;
+}
+function _ppAddDay(ds,n){const d=new Date(ds+'T12:00:00');d.setDate(d.getDate()+(n||1));return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+// 처음 이 흐름으로 들어올 때 — 지금 저장된 앞날 일정을 그대로 dayN 으로 옮겨 적는다(날짜가 바뀌지 않게)
+function ppHwFlexDayN(a,cls,cutoff){
+  const out={};
+  const fut=(a&&a.schedule||[]).filter(s=>s&&s.date&&s.date>=cutoff&&!ppIsFlexDefer(s));
+  if(!fut.length)return out;
+  const last=fut.reduce((m,s)=>s.date>m?s.date:m,'');
+  const cnt={};fut.forEach(s=>{cnt[s.date]=(cnt[s.date]||0)+1;});
+  const rc={days:(cls&&cls.days)||[],skipSet:new Set((cls&&cls.skipDates)||[]),extraSet:new Set((cls&&cls.extraDates)||[])};
+  for(let ds=cutoff,g=0;ds<=last&&g<900;ds=_ppAddDay(ds),g++){
+    const hit=ppRuleHit(a.recurRule||'noclass',new Date(ds+'T12:00:00'),ds,rc,a)?1:0;
+    const n=cnt[ds]||0;
+    if(n!==hit)out[ds]=n;
+  }
+  return out;
+}
+// 다시 깔기 — 순수 함수. 바뀐 결과 {schedule, deferred:[{unit,to}], first, laid:[{date,unit}]}
+//  o.cutoff  이 날부터 앞날을 다시 깐다 (수업 날 또는 오늘)
+//  o.picked  이번에 수업에서 확인한 단원 키들 (저장 전이라 기록에 아직 없을 수 있다)
+//  o.defer   true 면 cutoff 전의 안 한 줄(확인 안 된 단원)을 '연기'로 남기고 그 단원을 앞날에 다시 깐다.
+//            false(읽기)면 그 줄은 밀린 숙제로 그대로 두고 앞날에 다시 깔지 않는다.
+//  o.dayN · o.pins  손 조정 (없으면 a 의 것)
+//  o.confirmed  이미 확인된 단원 Set (없으면 수업 기록에서 센다)
+function ppHwRelay(a,o){
+  o=o||{};
+  if(!a||!hwIsBookFlow(a))return null;
+  const tbs=(typeof _cache!=='undefined')?(_cache.globalTextbooks||[]):[];
+  const tb=tbs.find(b=>b.id===a.bookId);if(!tb)return null;
+  const keys=(typeof tbUnitKeys==='function')?tbUnitKeys(tb):Object.keys(tb.units||{});
+  if(!keys.length)return null;
+  const N=ppNormUnit;
+  const kidx=u=>keys.findIndex(k=>_ppUnitSame(N(k),N(u)));
+  const cls=o.cls||(typeof DB!=='undefined'?DB.classes():[]).find(c=>c.active!==false&&(c.studentIds||[]).includes(a.sid));
+  const cutoff=o.cutoff||((typeof ppToday==='function')?ppToday():'');
+  const conf=new Set(o.confirmed||ppHwConfirmed(cls&&cls.id,tb,{upto:o.upto}));
+  (o.picked||[]).forEach(u=>{const i=kidx(u);if(i>=0)conf.add(N(keys[i]));});
+  const sch=(a.schedule||[]).map(s=>({...s}));
+  const idxs=sch.map(s=>kidx(s.unit)).filter(i=>i>=0);
+  if(!idxs.length)return null;
+  const startIdx=Math.min(...idxs),endIdx=Math.max(...idxs);
+  let maxConf=-1;keys.forEach((k,i)=>{if(conf.has(N(k))&&i>maxConf)maxConf=i;});
+  const real=s=>!!s&&!!s.done&&PP_DONE_REAL.includes(String(s.doneBy||''));
+  const past=sch.filter(s=>s.date&&s.date<cutoff);
+  const futReal=sch.filter(s=>s.date&&s.date>=cutoff&&real(s));
+  // ① 지난 줄 — 확인한 단원은 수업 처리로 완료 (사람이 체크한 줄은 그대로)
+  past.forEach(s=>{if(!s.done&&conf.has(N(s.unit))){s.done=true;s.doneBy='lesson';delete s.hwStatus;delete s.hwDeferTo;delete s.deferFlex;}});
+  const doneSet=new Set(sch.filter(s=>s.done).map(s=>N(s.unit)));
+  const owed=new Set();      // 지난 줄에 있었는데 안 한 단원
+  past.forEach(s=>{if(!s.done)owed.add(N(s.unit));});
+  const deferU=new Set();
+  if(o.defer)past.forEach(s=>{if(!s.done&&!conf.has(N(s.unit)))deferU.add(N(s.unit));});
+  else past.forEach(s=>{if(ppIsFlexDefer(s))deferU.add(N(s.unit));});   // 앞서 연기로 넘긴 단원은 계속 앞날에
+  // ② 앞날에 깔 단원 — 시작 단원부터 원래 마지막 단원까지, 확인·완료된 것과 (읽기일 때) 밀린 것을 빼고
+  const remaining=[];
+  for(let i=startIdx;i<=endIdx;i++){
+    const k=keys[i],n=N(k);
+    if(conf.has(n)||doneSet.has(n))continue;
+    if(owed.has(n)&&!deferU.has(n))continue;                  // 밀린 숙제로 지난 날에 남는다
+    if(i<maxConf&&!owed.has(n)&&!sch.some(s=>N(s.unit)===n&&s.date>=cutoff))continue;  // 이미 지나간 단원(숙제 줄이 없던 것)
+    if(futReal.some(s=>N(s.unit)===n))continue;               // 앞날 줄을 미리 체크해 둔 것은 그 자리에
+    remaining.push(k);
+  }
+  // ③ 날짜 — 요일 규칙 + dayN(그날 몇 단원) + pins(그날은 이 단원)
+  const dayN=o.dayN||a.dayN||{},pins=o.pins||a.pins||{};
+  const rc={days:(cls&&cls.days)||[],skipSet:new Set((cls&&cls.skipDates)||[]),extraSet:new Set((cls&&cls.extraDates)||[])};
+  const pinOf={};Object.entries(pins).forEach(([d,u])=>{if(d>=cutoff){const i=kidx(u);if(i>=0)pinOf[d]=keys[i];}});
+  const pinned=new Set(Object.values(pinOf).map(N));
+  const flow=remaining.filter(k=>!pinned.has(N(k)));
+  const laid=[];
+  const book=(sch[0]&&sch[0].book)||a.bookTitle||tb.title;
+  let fi=0,g=0;
+  const lastPin=Object.keys(pinOf).sort().pop()||'';
+  for(let ds=cutoff;(fi<flow.length||ds<=lastPin)&&g<1200;ds=_ppAddDay(ds),g++){
+    const hit=ppRuleHit(a.recurRule||'noclass',new Date(ds+'T12:00:00'),ds,rc,a)?1:0;
+    let n=(dayN[ds]!=null)?Math.max(0,Math.min(3,+dayN[ds]||0)):hit;
+    const real0=futReal.filter(s=>s.date===ds);
+    const units=[];
+    if(pinOf[ds]&&remaining.some(k=>N(k)===N(pinOf[ds]))){units.push(pinOf[ds]);n=Math.max(n,1);}
+    while(units.length+real0.length<n&&fi<flow.length)units.push(flow[fi++]);
+    units.forEach(u=>laid.push({date:ds,unit:u}));
+  }
+  // ④ 새 일정 — 지난 줄 + 앞날 사람이 체크한 줄 + 새로 깐 줄 (날짜순)
+  const deferred=[];
+  const firstAt={};laid.forEach(x=>{const n=N(x.unit);if(!firstAt[n])firstAt[n]=x.date;});
+  past.forEach(s=>{
+    if(s.done)return;
+    const n=N(s.unit);
+    if(deferU.has(n)){
+      s.hwStatus='defer';s.deferFlex=true;s.hwDeferTo=firstAt[n]||'';
+      if(o.defer)deferred.push({unit:s.unit,to:s.hwDeferTo});
+    }
+  });
+  const out=past.concat(futReal,laid.map(x=>({date:x.date,book,unit:x.unit})))
+    .sort((x,y)=>String(x.date).localeCompare(String(y.date))||(kidx(x.unit)-kidx(y.unit)));
+  return {schedule:out,deferred,laid,first:laid[0]||null};
+}
+// 읽기(화면·학생 기기): flex 숙제는 늘 같은 계산으로 — 저장 없이 보이는 값. 같으면 null.
+function ppHwRelayRead(a){
+  if(!a||!a.flex)return null;
+  const r=ppHwRelay(a,{cutoff:(typeof ppToday==='function')?ppToday():'',defer:false});
+  if(!r)return null;
+  const sch=a.schedule||[];
+  const same=r.schedule.length===sch.length&&r.schedule.every((s,i)=>{const o=sch[i];
+    return o&&o.date===s.date&&String(o.unit||'')===String(s.unit||'')&&!!o.done===!!s.done&&(o.doneBy||'')===(s.doneBy||'')&&(o.hwStatus||'')===(s.hwStatus||'');});
+  return same?null:r.schedule;
 }
