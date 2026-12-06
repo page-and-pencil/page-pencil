@@ -4881,3 +4881,24 @@ html.pp-wordapp-off [data-wordapp]{display:none!important;}
 .elib-lk-c{width:48px;height:64px;padding:0;border:1px solid var(--border);border-radius:4px;background:transparent;cursor:pointer;overflow:hidden;}
 .elib-lk-c img{width:100%;height:100%;object-fit:cover;display:block;}
 .lib-nocover{min-height:32px;margin-left:8px;}
+
+/* 학생 → 숙제 (2026-12-06 feat/hw-list) */
+.sp-hw-now-row{align-items:flex-start;}
+.sp-hw-line1{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;}
+.sp-hw-dots{display:inline-flex;align-items:center;gap:4px;}
+.sp-hw-line2{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:3px;font-size:var(--fs-sm);color:var(--text-muted);min-width:0;}
+.sp-hw-bar{width:90px;flex:none;}
+.sp-hw-n{font-variant-numeric:tabular-nums;color:var(--text);}
+.sp-hw-next{color:var(--text);}
+.sp-hw-late{min-height:32px;font-size:var(--fs-sm);color:var(--badt);}
+.sp-cb-none{flex:none;width:32px;}
+.sp-hw-addrow{margin:4px 0 12px;}
+.sp-hw-addrow .btn{min-height:36px;}
+.sp-asg-done{min-height:36px;margin:0;padding:2px 0;gap:10px;}
+.sp-done-l{font-size:var(--fs-sm);color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;}
+.sp-done-act{display:inline-flex;gap:4px;opacity:0;}
+.sp-asg-done:hover .sp-done-act,.sp-asg-done:focus-within .sp-done-act{opacity:1;}
+@media (hover:none){.sp-done-act{opacity:1;}}
+.sp-asgn-form[hidden],.sp-hw-fin-b[hidden]{display:none;}
+.sp-asg-done .pl-row-main{min-width:0;flex:1 1 auto;overflow:hidden;}
+.sp-hw-fin-b{min-width:0;}

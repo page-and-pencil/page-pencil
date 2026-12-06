@@ -108,6 +108,31 @@ function hwState(a,todayStr){
   if(!hwCounted(a)){st.finished=true;st.wordAppOff=true;st.todayRow=null;st.todayPending=false;st.overdueRows=0;st.overdueRows14=0;}
   return st;
 }
+// ── 숙제 목록의 순서 — 한 곳 (2026-12-06 feat/hw-list) ──────────────────
+// 지금 하는 숙제: 밀린 줄이 있는 숙제 → 오늘 줄이 남은 숙제 → 다음 줄이 가까운 순 (같으면 이름)
+// 끝난 숙제: 끝난 날이 최근인 순 (completedAt, 없으면 마지막 줄 날짜)
+function _ppHwNextDate(a,today){
+  const all=_hwSchedOf(a)||[];
+  const sch=all.filter(s=>s&&s.date&&!s.done&&s.date>=today&&!ppIsFlexDefer(s)).map(s=>s.date).sort();
+  if(sch.length)return sch[0];
+  if(!all.length&&!a.completedAt)return String(a.due||a.date||'9999');
+  return '9999';
+}
+function ppHwListOrder(list,todayStr){
+  const today=todayStr||ppToday();
+  return (list||[]).map(a=>{const st=hwState(a,today);return {a,late:st.overdueRows14>0?1:0,tod:st.todayPending?1:0,nx:_ppHwNextDate(a,today),nm:String(a.bookTitle||a.text||'')};})
+    .sort((x,y)=>(y.late-x.late)||(y.tod-x.tod)||x.nx.localeCompare(y.nx)||x.nm.localeCompare(y.nm,'ko'))
+    .map(x=>x.a);
+}
+function ppHwEndDate(a){
+  if(a&&a.completedAt)return String(a.completedAt).slice(0,10);
+  const sch=(a&&a.schedule)||[];
+  if(sch.length)return sch.map(s=>String((s&&s.date)||'')).sort().pop()||'';
+  return String((a&&(a.due||a.date))||'');
+}
+function ppHwDoneOrder(list){
+  return (list||[]).slice().sort((x,y)=>ppHwEndDate(y).localeCompare(ppHwEndDate(x)));
+}
 // ↓ 아래 셋은 부르는 쪽이 많아 이름을 남긴다. 속은 전부 hwState 다.
 function hwFinished(a){
   if(!a)return true;

@@ -2045,9 +2045,19 @@ async function loadStuPanel(sid){
     return '<section class="pl-sec sp-sec"><div class="pl-sec-h"><h3 class="pl-sec-t">숙제 도장 챌린지</h3><span class="pl-sec-aux">숙제를 전부 체크한 날마다 도장 1개 (누적)</span></div>'
       +setup(20,'작은 선물',false)+'</section>';
   })();
+  // 학생 → 숙제 (2026-12-06 feat/hw-list) — ① 지금 하는 숙제 ② [+ 숙제 내기](접힘) ③ 숙제 도장 챌린지 ④ 끝난 숙제(접힘)
+  const _hwToday=ppToday();
+  const _hwAct=ppHwListOrder(sAssigns.filter(a=>!hwState(a,_hwToday).finished),_hwToday);
+  const _hwFin=ppHwDoneOrder(sAssigns.filter(a=>hwState(a,_hwToday).finished));
+  const _hwTodN=_hwAct.filter(a=>hwState(a,_hwToday).todayPending).length;
+  const _hwLateN=_hwAct.reduce((n,a)=>n+hwState(a,_hwToday).overdueRows14,0);
+  const _hwFinOpen=!!_spHwFinOpen[sid],_hwFinN=_spHwFinShow[sid]||5;
   document.getElementById('sp-hw').innerHTML=`
-  ${_hwchBox}
-  <section class="pl-sec sp-sec sp-asgn-form">
+  <section class="pl-sec sp-sec sp-hw-now"><div class="pl-sec-h"><h3 class="pl-sec-t">지금 하는 숙제</h3><span class="pl-sec-aux">${_hwAct.length}개 · 오늘 할 것 ${_hwTodN} · 밀린 것 ${_hwLateN}</span></div>
+    ${_hwAct.length?_hwAct.map(a=>_spHwNowRowHtml(a,sHws.find(h=>h.assignmentId===a.id),sid)).join(''):'<div class="pl-row pl-row-static"><span class="pl-row-main"><span class="pl-row-t pl-muted">지금 하는 숙제가 없어요</span></span></div>'}
+  </section>
+  <div class="sp-hw-addrow"><button type="button" class="btn bo bsm" id="sp-hw-add-${sid}" aria-expanded="${!!_spHwFormOpen[sid]}" onclick="spHwFormToggle('${sid}')">+ 숙제 내기</button></div>
+  <section class="pl-sec sp-sec sp-asgn-form" id="sp-hw-form-${sid}"${_spHwFormOpen[sid]?'':' hidden'}>
     <div class="pl-sec-h"><h3 class="pl-sec-t">숙제 내기</h3></div>
     <div class="fg" style="margin-bottom:8px">
       <div class="f" style="margin-bottom:0"><label>날짜</label><input type="date" id="asgn-date-${sid}" value="${ppToday()}"></div>
@@ -2069,9 +2079,11 @@ async function loadStuPanel(sid){
     <div id="asgn-extra-${sid}"></div>
     <button class="btn bt bsm" onclick="saveStudentAssign('${sid}')">내기</button>
   </section>
+  ${_hwchBox}
   <div id="stu-weak-card"></div>
-  ${sAssigns.length?`<section class="pl-sec sp-sec"><div class="pl-sec-h"><h3 class="pl-sec-t">낸 숙제</h3><span class="pl-sec-aux">${sAssigns.length}건</span></div>
-    ${sAssigns.map(a=>_spAsgRowHtml(a,sHws.find(h=>h.assignmentId===a.id),sid)).join('')}
+  ${_hwFin.length?`<section class="pl-sec sp-sec sp-hw-fin"><div class="pl-fold-row"><button type="button" class="pl-fold-btn" aria-expanded="${_hwFinOpen}" onclick="spHwFinToggle('${sid}')"><span class="pl-sec-t">끝난 숙제</span><span class="pl-sec-aux">${_hwFin.length}건</span><span class="pl-chev" aria-hidden="true"></span></button></div>
+    <div class="sp-hw-fin-b"${_hwFinOpen?'':' hidden'}>${_hwFin.slice(0,_hwFinN).map(a=>_spHwDoneRowHtml(a,sid)).join('')}
+    ${_hwFin.length>_hwFinN?`<div class="sp-more-row"><button type="button" class="pl-textbtn" onclick="_spHwFinShow['${sid}']=${_hwFinN+20};loadStuPanel('${sid}')">더 보기 (${_hwFin.length-_hwFinN}건 남음)</button></div>`:''}</div>
   </section>`:''}
   ${sHws.filter(h=>!h.assignmentId).length?`<section class="pl-sec sp-sec"><div class="pl-sec-h"><h3 class="pl-sec-t">기타 제출</h3><span class="pl-sec-aux">${sHws.filter(h=>!h.assignmentId).length}건</span></div>
     ${sHws.filter(h=>!h.assignmentId).map(h=>`<div class="pl-row pl-row-static">
@@ -2081,7 +2093,6 @@ async function loadStuPanel(sid){
       ${h.checked?`<button type="button" class="pl-textbtn" title="미확인으로 되돌리기" onclick="unmarkHwChecked('${h.id}','${sid}')">확인 취소</button>`:`<button type="button" class="pl-textbtn" onclick="markHwChecked('${h.id}','${sid}')">확인</button>`}
     </div>`).join('')}
   </section>`:''}
-  ${!sAssigns.length&&!sHws.length?`<div class="pl-row pl-row-static"><span class="pl-row-main"><span class="pl-row-t pl-muted">낸 숙제가 없습니다</span></span><button type="button" class="pl-textbtn" onclick="openAssignModal('${sid}')">+ 숙제 내기</button></div>`:''}
   `;
 
   {const bf=document.getElementById('sp-brief');
@@ -2126,6 +2137,69 @@ function spTstTableHtml(list){
         +'<td class="pl-td-l tst-wr" title="'+escAttr(wr)+'">'+escAttr(wr)+'</td>'
         +'<td class="pl-td-act"><button type="button" class="pl-textbtn" onclick="swTab(\'t-tst\');setTimeout(()=>tstEditInline(\''+t.id+'\'),250)">수정</button></td></tr>';
     }).join('')+'</tbody></table></div>';
+}
+// 학생 → 숙제 (2026-12-06 feat/hw-list) — 접힘 상태는 학생마다 기억(이 화면 안에서)
+let _spHwFormOpen={},_spHwFinOpen={},_spHwFinShow={};
+function spHwFormToggle(sid){
+  _spHwFormOpen[sid]=!_spHwFormOpen[sid];
+  const f=document.getElementById('sp-hw-form-'+sid),b=document.getElementById('sp-hw-add-'+sid);
+  if(f)f.hidden=!_spHwFormOpen[sid];if(b)b.setAttribute('aria-expanded',String(!!_spHwFormOpen[sid]));
+  if(_spHwFormOpen[sid]&&f)setTimeout(()=>{try{f.scrollIntoView({block:'nearest'});}catch(e){}},0);
+}
+function spHwFinToggle(sid){_spHwFinOpen[sid]=!_spHwFinOpen[sid];loadStuPanel(sid);}
+// 밀린 줄을 누르면 진도 캘린더의 그 날 (그날 창)
+function hwGoDay(sid,ds){
+  const c=DB.classes().find(x=>x.active!==false&&(x.studentIds||[]).includes(sid));
+  if(!c){toast('이 학생의 반이 없어요');return;}
+  swTab('t-class');
+  setTimeout(()=>{try{openClsDetail(c.id);_pgHwStuId=sid;_pgCalMonth=ds.slice(0,7);renderClsLessons(c.id);setTimeout(()=>{try{pgDaySheet(ds);}catch(e){}},200);}catch(e){}},200);
+}
+// '지금 하는 숙제' 한 줄 — 이름 · 요일 점 · 진행 막대와 n/m · 다음 한 줄(오늘 / 다음) · 밀린 것 · [수정] · ⋯
+// 왼쪽 네모는 오늘 줄이 있을 때만 '오늘 줄 완료'(단건 숙제는 지금처럼 완료 네모)
+function _spHwNowRowHtml(a,hw,sid){
+  const today=ppToday();
+  const st=hwState(a,today);
+  const sch=(_hwSchedOf(a)||[]).filter(s=>s&&!ppIsFlexDefer(s));
+  const isSched=!!st.scheduled;
+  const todayRow=isSched?(st.todayRow||null):null;
+  const md=d=>Number(String(d).slice(5,7))+'/'+Number(String(d).slice(8,10));
+  const dw=d=>['일','월','화','수','목','금','토'][new Date(d+'T12:00:00').getDay()];
+  const name=(typeof _hdpName==='function')?_hdpName(a):(a.bookTitle||a.text||'숙제');
+  const dots=(isSched&&typeof hwDowDotsHtml==='function')?'<span class="sp-hw-dots">'+hwDowDotsHtml(a)+'</span>':'';
+  const pct=st.total?Math.round(st.doneCount/st.total*100):0;
+  let next;
+  if(!isSched)next=a.due?'마감 '+md(a.due)+' '+dw(a.due):'';
+  else if(todayRow)next='오늘'+(todayRow.unit?' '+todayRow.unit:'')+(todayRow.done?' · 함':'');
+  else{const nx=sch.filter(r=>!r.done&&r.date>today).sort((x,y)=>x.date.localeCompare(y.date))[0];next=nx?('다음 '+md(nx.date)+' '+dw(nx.date)+(nx.unit?' '+nx.unit:'')):'남은 줄 없음';}
+  const from14=ppShiftDate(today,-14);
+  const late=isSched?sch.filter(r=>r.date<today&&r.date>=from14&&!r.done&&r.doneBy!=='lesson'&&!(typeof ppIsWeekDefer==='function'&&ppIsWeekDefer(r))).sort((x,y)=>x.date.localeCompare(y.date)):[];
+  const lateBtn=late.length?'<button type="button" class="pl-textbtn sp-hw-late" title="진도 캘린더의 그 날" onclick="hwGoDay(\''+sid+'\',\''+late[0].date+'\')">밀린 것 '+late.length+' — '+late.slice(0,2).map(r=>md(r.date)+' '+dw(r.date)).join(', ')+(late.length>2?' …':'')+'</button>':'';
+  const canCheck=isSched?!!todayRow:true;
+  const done=isSched?!!(todayRow&&todayRow.done):!!a.completedAt;
+  const toggle=isSched?`spAsgToggle('${a.id}','${sid}',true)`:`spAsgToggle('${a.id}','${sid}',false)`;
+  const box=canCheck?'<button type="button" class="pl-cb'+(done?' on':'')+'" role="checkbox" aria-checked="'+done+'" aria-label="'+(isSched?'오늘 줄 완료':'완료로 표시')+'" title="'+(isSched?'오늘 줄 완료':'완료 바꾸기')+'" onclick="'+toggle+'"><span></span></button>':'<span class="sp-cb-none" aria-hidden="true"></span>';
+  return '<div class="pl-row asg-row sp-asg sp-hw-now-row" id="asgn-row-'+a.id+'">'+box
+    +'<span class="pl-row-main"><span class="sp-hw-line1"><span class="pl-row-t">'+escAttr(name)+'</span>'+dots+'</span>'
+    +'<span class="sp-hw-line2"><span class="pl-bar sp-hw-bar"><span style="width:'+pct+'%"></span></span><span class="sp-hw-n">'+st.doneCount+'/'+st.total+'</span>'
+    +'<span class="sp-hw-next">'+escAttr(next)+'</span>'+lateBtn+'</span>'
+    +(hw?'<span class="pl-row-sub">'+(hw.checked?'제출 · 확인됨':'제출 · 확인 대기')+'</span>':'')
+    +(hw&&hw.audioUrl?'<audio controls src="'+escAttr(hw.audioUrl)+'" style="width:100%;height:28px;margin-top:4px"></audio>':'')+'</span>'
+    +(hw&&!hw.checked?'<button type="button" class="pl-textbtn" onclick="markHwChecked(\''+hw.id+'\',\''+sid+'\')">확인</button>':'')
+    +'<button type="button" class="pl-textbtn" onclick="toggleAssignEdit(\''+a.id+'\',\''+sid+'\')">수정</button>'
+    +'<button type="button" class="pl-more" aria-label="더 보기" title="이 날 빼기 · 기록 리셋 · 삭제" onclick="spAsgMenu(this,\''+a.id+'\',\''+sid+'\','+(isSched&&todayRow?'true':'false')+','+(hw&&hw.checked?'\''+hw.id+'\'':'null')+')">⋯</button>'
+    +'</div>';
+}
+// '끝난 숙제' 한 줄 — 작은 글 한 줄: 이름 · 기간 · n/m · 끝난 날. [수정] · ⋯ 는 줄에 올렸을 때(터치는 늘)
+function _spHwDoneRowHtml(a,sid){
+  const st=hwState(a,ppToday());
+  const md=d=>d?Number(String(d).slice(5,7))+'/'+Number(String(d).slice(8,10)):'';
+  const name=(typeof _hdpName==='function')?_hdpName(a):(a.bookTitle||a.text||'숙제');
+  const start=String(a.date||((a.schedule||[])[0]||{}).date||'');
+  const end=ppHwEndDate(a);
+  const line=[name,(start?md(start):'')+(end&&end!==start?' ~ '+md(end):''),st.doneCount+'/'+st.total,'끝난 날 '+md(end)].filter(Boolean).join(' · ');
+  return '<div class="pl-row asg-row sp-asg-done" id="asgn-row-'+a.id+'"><span class="pl-row-main"><span class="sp-done-l" title="'+escAttr(line)+'">'+escAttr(line)+'</span></span>'
+    +'<span class="sp-done-act"><button type="button" class="pl-textbtn" onclick="toggleAssignEdit(\''+a.id+'\',\''+sid+'\')">수정</button>'
+    +'<button type="button" class="pl-more" aria-label="더 보기" title="기록 리셋 · 삭제" onclick="spAsgMenu(this,\''+a.id+'\',\''+sid+'\',false,null)">⋯</button></span></div>';
 }
 // 학생 패널 '낸 숙제' 한 줄 — 숙제 탭 '오늘 숙제' 와 같은 꼴 (체크 네모 · 이름 · 작은 글 · [수정] · ⋯)
 function _spAsgRowHtml(a,hw,sid){
@@ -7773,6 +7847,7 @@ function clearColF(key){
 // 새 기능이 어디 있는지 알려 주는 곳이 없었다. 선생님 눈에 보이는 기능을 더하거나 옮기면
 // 여기에 한 줄을 넣는다(공통 규칙). go 는 [함수 이름, 인자…] — 실제로 있는 함수여야 한다.
 const PP_WHATSNEW=[
+ {date:'2026-12-06',title:'학생 → 숙제 — 지금 하는 숙제가 위에, 끝난 숙제는 접어 두었어요',where:'학생 → 숙제',tab:'t-stu',go:['swTab','t-stu']},
  {date:'2026-12-06',title:'원서 — 목록에 없는 책도 그 자리에서 넣어요(표지 · 지은이는 찾아서 채움)',where:'학생 → 책 → + 원서 추가 · 완료 원서 CSV · 리딩로그',tab:'t-stu',go:['swTab','t-stu']},
  {date:'2026-12-06',title:'원서 — 리딩앤으로 읽은 책과 종이책으로 읽은 책을 한 목록으로 봐요(요약의 원서 진도 · 리딩로그 · 책 탭 · 학습 리포트)',where:'학생 → 요약 · 리딩로그 · 책',tab:'t-stu',go:['swTab','t-stu']},
  {date:'2026-12-06',title:'숙제 줄 — 지난 날로도 옮길 수 있어요(끌어 놓기 · 줄 메뉴의 다른 날로 옮기기)',where:'진도 캘린더 → 숙제 칩',tab:'t-class',go:['swTab','t-class']},
@@ -13649,8 +13724,11 @@ function renderAssignLive(){
   const fStu=document.getElementById('assign-filter-stu')?.value||'';
   const rows=DB.assigns().filter(a=>actIds.has(a.sid)&&(!fStu||a.sid===fStu))
     .map(a=>({a:a,st:hwState(a,today)}));
-  const live=rows.filter(x=>!x.st.finished);
-  const fin=rows.filter(x=>x.st.finished);
+  // 순서는 학생 → 숙제와 같은 함수 (feat/hw-list) — 밀린 것 → 오늘 → 다음 줄이 가까운 순 · 끝난 것은 끝난 날 최근 순
+  const _ordL=ppHwListOrder(rows.filter(x=>!x.st.finished).map(x=>x.a),today);
+  const _ordF=ppHwDoneOrder(rows.filter(x=>x.st.finished).map(x=>x.a));
+  const live=rows.filter(x=>!x.st.finished).sort((x,y)=>_ordL.indexOf(x.a)-_ordL.indexOf(y.a));
+  const fin=rows.filter(x=>x.st.finished).sort((x,y)=>_ordF.indexOf(x.a)-_ordF.indexOf(y.a));
   let show=live;
   if(_alFilter==='today')show=live.filter(x=>x.st.todayPending);
   else if(_alFilter==='late')show=live.filter(x=>x.st.overdueRows14>0);
@@ -19324,6 +19402,7 @@ async function saveStudentAssign(sid){
     await supaUpsert('assignments',a.id,a,sid);
     if(!_cache.assignments)_cache.assignments=[];
     _cache.assignments.unshift(a);
+    _spHwFormOpen[sid]=false;   // 낸 뒤에는 입력 칸을 접는다 — 새 숙제는 '지금 하는 숙제' 에 보인다
     await loadStuPanel(sid);
     swSpTab('sp-hw');
     toast('숙제를 냈어요');
