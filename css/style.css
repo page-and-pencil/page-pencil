@@ -561,8 +561,8 @@ div.ig-like{cursor:default;}
 .pg-cell.skip{background:repeating-linear-gradient(-45deg,var(--bg),var(--bg) 6px,var(--border) 6px,var(--border) 12px);border-color:var(--border);}
 .pg-cell.rangesel{background:rgba(249,168,37,.16);box-shadow:inset 0 0 0 2px #F9A825;} /* 드래그 기간 휴강 선택 */
 .pg-skip-mark{font-size:var(--fs-xs);font-weight:700;color:var(--text-muted);background:#fff;border:1px solid var(--border);border-radius:var(--r-ctl);padding:1.5px 4px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.pg-cell-menu{position:fixed;z-index:10000;background:#fff;border:1px solid var(--border);border-radius:var(--r-chip);box-shadow:0 10px 30px rgba(15,48,74,.22);padding:6px;font-family:var(--fb);}
-.pg-menu-date{font-size:var(--fs-sm);font-weight:800;color:var(--slate);padding:4px 8px 6px;}
+.pg-cell-menu{position:fixed;z-index:10000;background:#fff;border:1px solid var(--border);border-radius:var(--r-chip);box-shadow:none;padding:6px;font-family:var(--fb);}
+.pg-menu-date{font-size:var(--fs-sm);font-weight:600;color:var(--slate);padding:4px 8px 6px;}
 .pg-menu-item{display:flex;align-items:flex-start;gap:9px;width:100%;text-align:left;background:none;border:none;border-radius:var(--r-card);padding:9px 8px;cursor:pointer;font-family:var(--fb);font-size:var(--fs-base);font-weight:600;color:var(--navy);}
 .pg-menu-item:hover{background:var(--cream2);}
 .pg-menu-item>span{font-size:var(--fs-lg);flex-shrink:0;line-height:1.3;}
@@ -4669,3 +4669,35 @@ html.pp-wordapp-off [data-wordapp]{display:none!important;}
 .wb-after .btn{min-height:36px;}
 .wb-after-x{width:32px;height:32px;border:0;background:transparent;font-size:18px;color:var(--text-muted);cursor:pointer;}
 #m-wb .wb-mdl{box-shadow:none;}
+
+/* ── '여기까지' 띠 — 숙제로 도는 교재 (2026-12-06 feat/hw-flex) ── */
+.hx{display:flex;flex-direction:column;gap:6px;padding:6px 0;min-width:0;outline:none;}
+.hx:focus-visible{outline:2px solid var(--teal);outline-offset:2px;border-radius:var(--r-ctl,8px);}
+.hx-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.hx-t{font-size:var(--fs-md);font-weight:600;color:var(--text);margin-right:auto;}
+.hx-step{display:inline-flex;align-items:center;gap:2px;flex:none;}
+.hx-one{min-height:32px;font-size:var(--fs-sm);}
+.hx-one[aria-pressed="true"]{font-weight:600;color:var(--text);}
+.hx-chips{display:flex;gap:6px;overflow-x:auto;padding:2px 1px 4px;scrollbar-width:thin;-webkit-overflow-scrolling:touch;max-width:100%;}
+.hx-chip{flex:none;min-height:32px;min-width:44px;padding:0 10px;border:1px solid var(--border);border-radius:var(--rpill,999px);background:transparent;font:inherit;font-size:var(--fs-sm);font-weight:400;color:var(--text);cursor:pointer;white-space:nowrap;}
+.hx-chip.due{border-style:dashed;border-color:var(--text-muted);}
+.hx-chip.on{background:var(--teal);border-color:var(--teal);border-style:solid;color:#fff;font-weight:600;}
+.hx-chip.hx-more{color:var(--text-muted);}
+.hx-sum{font-size:var(--fs-sm);color:var(--text-muted);line-height:1.5;}
+.hx-next{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:var(--fs-sm);color:var(--text);}
+.hx-next-l{color:var(--text-muted);}
+.hx-next-none{color:var(--text-muted);font-size:var(--fs-sm);}
+.hx-day{min-height:32px;padding:0 8px;border:1px solid var(--border);border-radius:var(--r-ctl,8px);background:transparent;font:inherit;font-size:var(--fs-sm);font-weight:400;color:var(--text);cursor:pointer;}
+.hx-day.off{color:var(--text-muted);border-style:dashed;}
+.hx-wrap{display:flex;flex-direction:column;gap:2px;width:100%;min-width:0;}
+.hx-direct{align-self:flex-start;min-height:32px;font-size:var(--fs-sm);}
+.hx-plan{padding:6px 0 8px;border-bottom:1px solid var(--divider);margin-bottom:6px;}
+.hx-pop{position:fixed;z-index:1200;background:var(--surface,#fff);border:1px solid var(--border);border-radius:var(--r-card,12px);padding:10px 12px;max-width:calc(100vw - 16px);box-shadow:none;}
+.hx-pop-h{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:var(--fs-md);font-weight:600;color:var(--text);}
+.hx-pop-f{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;padding-top:6px;}
+.hx-pop-f .btn{min-height:36px;}
+.hx-pop-f input[type=date]{min-height:36px;flex:1;min-width:0;}
+.pg-hw-row.has-menu{cursor:pointer;}
+.pg-hw-row.has-menu .pg-ck{cursor:pointer;}
+.sr.has-hx>.hx-wrap{grid-column:1/-1;}
+.unit-inputs-wrap.hx-hid{visibility:hidden;height:0;overflow:hidden;}
