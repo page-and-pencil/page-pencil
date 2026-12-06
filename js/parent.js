@@ -1185,16 +1185,20 @@ async function printReport(sidArg,month,opts){
     if(k==='_book'||k.startsWith('_book_'))return;
     const baseK=k.replace(/_\d+$/,'');
     const label=typeof SLBL!=='undefined'?SLBL[baseK]||'':'';
-    if(!matMap[v.book])matMap[v.book]={label,book:v.book,bookId:v.bookId||'',units:[]};
+    if(!matMap[v.book])matMap[v.book]={label,area:baseK,book:v.book,bookId:v.bookId||'',units:[]};
     if(v.bookId&&!matMap[v.book].bookId)matMap[v.book].bookId=v.bookId;
     if(v.unit&&!matMap[v.book].units.includes(v.unit))matMap[v.book].units.push(v.unit);
   });});
   const tbOf=m=>{const L=(_cache.globalTextbooks||[]);return L.find(b=>m.bookId&&b.id===m.bookId)||L.find(b=>b.title===m.book)||null;};
-  const matRows=Object.values(matMap).map(m=>`<tr><td class="k">${E(m.label)}</td><td class="b">${E(m.book)}</td><td class="u">${m.units.length?E(_prUnitRange(m.units,tbOf(m))):'—'}</td><td class="n">${m.units.length||''}</td></tr>`).join('');
+  // 단원은 ppUnitsOf 로 갈라 모은다(한 날에 여러 단원을 한 글로 적은 날) · 줄 순서는 영역(읽기 · 듣기 · 어법 · 어휘 · 그 밖), 같은 영역은 그 달에 먼저 나간 교재가 위 (fix/polish-1206)
+  const _AREA_ORD={reading:0,listening:1,grammar:2,vocab:3};
+  const matRows=Object.values(matMap).map((m,i)=>({m,i,o:(_AREA_ORD[m.area]!=null?_AREA_ORD[m.area]:4)})).sort((x,y)=>x.o-y.o||x.i-y.i).map(({m})=>{
+    const rg=ppUnitRangeOf(tbOf(m),m.units);
+    return `<tr><td class="k">${E(m.label)}</td><td class="b">${E(m.book)}</td><td class="u">${rg.count?E(rg.text):'—'}</td><td class="n">${rg.count||''}</td></tr>`;}).join('');
   // 읽은 원서 — 최근에 읽은 순서 12권 · 나머지는 한 문장
   // 단계 이름 — 숫자뿐인 레벨은 시리즈를 앞에 (영어 여러 낱말 시리즈는 머리글자: Oxford Reading Tree → ORT)
   const serShort=v=>{const w=String(v||'').trim().split(/\s+/);return (w.length>1&&w.every(x=>/^[A-Za-z]/.test(x)))?w.map(x=>x[0]).join('').toUpperCase():String(v||'').trim();};
-  const lvOf=r=>{const lv=String(r.level||r.arLevel||'').trim();if(!lv)return '';return /^[\d.+]+$/.test(lv)&&r.series?serShort(r.series)+' '+lv:lv;};
+  const lvOf=r=>(typeof ppOrigStage==='function')?ppOrigStage(r):'';   // 단계 하나 — 리딩앤 단계 · AR · 시리즈 머리글자+숫자 level (묶음 이름은 쓰지 않는다)
   const firstKeys=new Set(_orR.filter(r=>r.first).map(r=>r.key));
   const bkCell=r=>`<div>${r.cover?`<img class="cv" src="${E(r.cover)}" alt="">`:'<i class="cv"></i>'}<span>${E(r.title)}<i>${E([lvOf(r),firstKeys.has(r.key)?'처음 읽음':'다시 읽음'].filter(Boolean).join(' '))}</i></span></div>`;
   let moreLine='';

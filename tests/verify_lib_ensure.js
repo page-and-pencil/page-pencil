@@ -18,6 +18,8 @@ const D = {
   library: [
     { id: 'old-1', title: 'Made Up Treehouse Mystery', series: 'Made Up Treehouse', ar: 2.6, arLevel: '2.6', level: 'L3', coverUrl: 'https://books.google.com/fake-cover-1', publisher: 'Fake Pub', pages: 70 },
     { id: 'old-2', title: 'Old Csv Book', series: 'Fake Old', ar: 3.1, coverUrl: 'https://covers.openlibrary.org/b/id/999-M.jpg' },
+    // (fix/polish-1206) 시리즈 이름으로만 찾을 수 있는 책 일곱 권 — 순서(ortSeq)를 섞어 둔다
+    ...['Fake Hut Seven', 'Fake Hut One', 'Fake Hut Three', 'Fake Hut Two', 'Fake Hut Five', 'Fake Hut Four', 'Fake Hut Six'].map((t, i) => ({ id: 'old-h' + i, title: t, series: 'Fake Magic Hut', ar: 2.5, ortSeq: [7, 1, 3, 2, 5, 4, 6][i] })),
   ],
 };
 const writes = { by: {}, bodies: [] };
@@ -35,6 +37,9 @@ function serve(route) {
   if (tb === 'library') {
     const il = u.searchParams.get('data->>title');
     if (il && /^ilike\./.test(il)) { const re = new RegExp('^' + il.slice(6).replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$', 'i'); rows = rows.filter(x => re.test(x.title)); }
+    const oq = u.searchParams.get('or');   // or=(data->>title.ilike.X,data->>series.ilike.X) — 제목 또는 시리즈
+    const om = oq && /^\(data->>title\.ilike\.([^,]+),data->>series\.ilike\.([^)]+)\)$/.exec(oq);
+    if (om) { const mk = p => new RegExp('^' + p.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$', 'i'); const r1 = mk(om[1]), r2 = mk(om[2]); rows = rows.filter(x => r1.test(x.title) || r2.test(x.series || '')); }
   }
   const sid = u.searchParams.get('sid'); if (sid && /^eq\./.test(sid)) rows = rows.filter(x => x.sid === sid.slice(3));
   return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rows.map(d => ({ id: d.id, sid: d.sid || null, data: d, updated_at: '2026-12-01T00:00:00Z' }))) });
@@ -111,6 +116,18 @@ const resetW = () => { writes.by = {}; writes.bodies = []; };
     document.querySelector('#sp-rd-dd .sp-dd-new').click(); _spRdQueue[0].done = true; await saveRdEntries(SID); await new Promise(r => setTimeout(r, 300));
     const L = _cache.library.find(b => b.title === 'Brand New Made Book'); const t = _cache.textbooks.find(x => x.title === 'Brand New Made Book'); return { lib: L && L.id, tb: t && t.bookId, done: t && t.completed }; }, SID);
   ok('고르고 저장하면 끝낸 원서 줄의 bookId 가 새 줄의 id', made.lib && made.tb === made.lib && made.done === true, JSON.stringify(made));
+  // (fix/polish-1206) 시리즈 이름으로 찾기 — 순서대로 다섯 권 · 'n권 모두 보기' · 여러 권 골라 저장
+  const ser = await page.evaluate(async () => { _spRdQueue.length = 0; const q = document.getElementById('sp-rd-q'); q.value = 'Fake Magic Hut'; spRdSearch(); await new Promise(r => setTimeout(r, 800));
+    const el = document.getElementById('sp-rd-legacy'); return { txt: el ? el.innerText : '', items: el ? [...el.querySelectorAll('.sp-dd-i')].map(x => x.textContent.split('·')[0].trim()) : [] }; });
+  ok("시리즈 이름을 치면 그 시리즈의 책이 순서대로 다섯 권 · 'Fake Magic Hut 7권 모두 보기'", ser.items.join(',') === 'Fake Hut One,Fake Hut Two,Fake Hut Three,Fake Hut Four,Fake Hut Five' && /Fake Magic Hut 7권 모두 보기/.test(ser.txt), JSON.stringify(ser.items) + ' ' + ser.txt.replace(/\s+/g, ' ').slice(0, 160));
+  resetW();
+  const ser2 = await page.evaluate(async SID => { document.querySelector('#sp-rd-legacy .sp-rd-ser-all').click(); await new Promise(r => setTimeout(r, 100));
+    const cbs = [...document.querySelectorAll('#sp-rd-legacy .sp-rd-ser-i input')]; const n = cbs.length; cbs[5].checked = true; cbs[6].checked = true;
+    document.querySelector('#sp-rd-legacy .sp-rd-ser-add').click(); await new Promise(r => setTimeout(r, 100));
+    const qn = _spRdQueue.map(x => x.title); _spRdQueue.forEach(x => { x.done = true; }); await saveRdEntries(SID); await new Promise(r => setTimeout(r, 400));
+    return { n, qn, lib: ['Fake Hut Six', 'Fake Hut Seven'].map(t => !!_cache.library.find(b => b.title === t)), tb: ['Fake Hut Six', 'Fake Hut Seven'].map(t => !!_cache.textbooks.find(x => x.title === t && x.completed)) }; }, SID);
+  const gw = writes.bodies.filter(x => x.t === 'global_textbooks').length, tw = writes.bodies.filter(x => x.t === 'textbooks').length;
+  ok('모두 보기 → 일곱 권 · 두 권을 골라 저장하면 원서 DB 줄 2 · 끝낸 원서 줄 2', ser2.n === 7 && ser2.qn.join(',') === 'Fake Hut Six,Fake Hut Seven' && ser2.lib.every(Boolean) && ser2.tb.every(Boolean) && gw === 2 && tw === 2, JSON.stringify(ser2) + ' 쓰기 ' + gw + '/' + tw);
   resetW();
   const csv = await page.evaluate(async SID => {
     const text = '제목,AR레벨,완료날짜\n"What a Din!","2.0","2026-11-01"\n"Old Csv Book","","2026-11-02"\n"Csv Brand New Book","3.3","2026-11-03"';
