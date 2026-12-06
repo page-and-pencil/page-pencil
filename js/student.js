@@ -4256,7 +4256,7 @@ function renderStudentHome(sid){
     const isVocabAuto=!!a.vocabAuto;
     const isWb=!!a.wb;   // 단어장 외우기 — 다음 수업 단어 테스트로 체크된다
     const title=isWb?'단어장 외우기':isRecur?(a.bookTitle||sc.book||'반복 숙제'):'클래스5';
-    const detail=isWb?((a.wb.count||0)+'개'):isRecur?(sc.unit||(sc.book&&sc.book!==title?sc.book:'')):[sc.book,sc.unit].filter(Boolean).join(' · ');
+    const detail=isWb?((a.wb.count||0)+'개'):isRecur?(((typeof ppRnText==='function')&&ppRnText(a,sc,'quest'))||sc.unit||(sc.book&&sc.book!==title?sc.book:'')):[sc.book,sc.unit].filter(Boolean).join(' · ');
     // 앱에서 하는 숙제(클래스5·오토보카·리딩앤)는 반복으로 넣었어도 그 앱 숙제처럼 보이게 한다
     const extApp=(isVocabAuto||isWb)?null:extAppForHw(title+' '+detail);
     const icon=isWb?'📒':isVocabAuto?'📚':extApp?'🎮':isRecur?'🔁':'🎮';

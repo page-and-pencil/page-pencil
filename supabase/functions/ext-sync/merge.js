@@ -232,12 +232,28 @@ function ppExtMergeReadingn(state,days,words,today){
   out.readingsUpd=[...rdUpd.values()];
   out.textbooksUpd=[...tbUpd.values()];
   // 책 이름이 '리딩앤' 인 반복 숙제 줄 — 그날 읽은 책이 있으면 done (손으로 체크한 줄은 그대로)
+  // 하루 권수(줄의 n, 없으면 숙제의 rnCount · 1~10)가 있는 줄은 그날 읽은 권수가 n 이상일 때만 done,
+  // 덜 읽었으면 done 이 아니고 read 에 읽은 권수 (2026-12-06 feat/rn-count). 이미 done 인 줄은 다시 보지 않는다.
+  // 읽은 권수 = 그날 리딩앤 응답의 책 + 이미 있는 읽기 기록(종이책 포함), 제목으로 한 번씩
+  const cntOn=new Map();
+  const addC=(d,t)=>{const k=_extLoose(t);if(!d||!k||d>today)return;if(!cntOn.has(d))cntOn.set(d,new Set());cntOn.get(d).add(k);};
+  readOn.forEach((ts,d)=>ts.forEach(t=>addC(d,t)));
+  (st.readings||[]).forEach(r=>{if(r&&!r._deleted&&r.sid===sid)addC(r.date,r.title);});
   (st.assigns||[]).forEach(a=>{
     if(!a||a._deleted||a.sid!==sid||!(a.schedule||[]).length)return;
     let ch=false;
     const sch=a.schedule.map(x=>{
-      if(!x||_extNorm(x.book)!=='리딩앤'||x.done||!readOn.has(x.date))return x;
-      ch=true;return {...x,done:true,doneBy:'readingn',doneAt:x.date+'T21:00:00.000Z'};   // 지금 자료와 같게 ISO
+      if(!x||_extNorm(x.book)!=='리딩앤'||x.done)return x;
+      const nv=(x.n!=null)?+x.n:+(a.rnCount||0);
+      const need=(nv>=1&&nv<=10)?Math.round(nv):0;
+      if(!need){
+        if(!readOn.has(x.date))return x;
+        ch=true;return {...x,done:true,doneBy:'readingn',doneAt:x.date+'T21:00:00.000Z'};   // 지금 자료와 같게 ISO
+      }
+      const got=cntOn.has(x.date)?cntOn.get(x.date).size:0;
+      if(got>=need){ch=true;return {...x,done:true,doneBy:'readingn',doneAt:x.date+'T21:00:00.000Z',read:got};}
+      if(got>0&&+x.read!==got){ch=true;return {...x,read:got};}
+      return x;
     });
     if(ch)out.assigns.push({...a,schedule:sch});
   });

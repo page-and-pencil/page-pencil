@@ -2169,11 +2169,11 @@ function _spHwNowRowHtml(a,hw,sid){
   const pct=st.total?Math.round(st.doneCount/st.total*100):0;
   let next;
   if(!isSched)next=a.due?'마감 '+md(a.due)+' '+dw(a.due):'';
-  else if(todayRow)next='오늘'+(todayRow.unit?' '+todayRow.unit:'')+(todayRow.done?' · 함':'');
-  else{const nx=sch.filter(r=>!r.done&&r.date>today).sort((x,y)=>x.date.localeCompare(y.date))[0];next=nx?('다음 '+md(nx.date)+' '+dw(nx.date)+(nx.unit?' '+nx.unit:'')):'남은 줄 없음';}
+  else if(todayRow){const u=ppRnText(a,todayRow,'short')||todayRow.unit;next='오늘'+(u?' '+u:'')+(todayRow.done?' · 함':'');}
+  else{const nx=sch.filter(r=>!r.done&&r.date>today).sort((x,y)=>x.date.localeCompare(y.date))[0];const u=nx&&(ppRnText(a,nx,'short')||nx.unit);next=nx?('다음 '+md(nx.date)+' '+dw(nx.date)+(u?' '+u:'')):'남은 줄 없음';}
   const from14=ppShiftDate(today,-14);
   const late=isSched?sch.filter(r=>r.date<today&&r.date>=from14&&!r.done&&r.doneBy!=='lesson'&&!(typeof ppIsWeekDefer==='function'&&ppIsWeekDefer(r))).sort((x,y)=>x.date.localeCompare(y.date)):[];
-  const lateBtn=late.length?'<button type="button" class="pl-textbtn sp-hw-late" title="진도 캘린더의 그 날" onclick="hwGoDay(\''+sid+'\',\''+late[0].date+'\')">밀린 것 '+late.length+' — '+late.slice(0,2).map(r=>md(r.date)+' '+dw(r.date)).join(', ')+(late.length>2?' …':'')+'</button>'
+  const lateBtn=late.length?'<button type="button" class="pl-textbtn sp-hw-late" title="진도 캘린더의 그 날" onclick="hwGoDay(\''+sid+'\',\''+late[0].date+'\')">밀린 것 '+late.length+' — '+late.slice(0,2).map(r=>md(r.date)+' '+dw(r.date)+((ppRnN(a,r)&&ppRnGot(a,r))?' '+Math.min(ppRnN(a,r),ppRnGot(a,r))+'/'+ppRnN(a,r)+'권':'')).join(', ')+(late.length>2?' …':'')+'</button>'
     +(hwIsBookFlow(a)&&typeof hwFromToday==='function'?'<button type="button" class="pl-textbtn sp-hw-late-go" title="이 단원을 오늘에 놓고 뒤를 한 칸씩 밀어요" onclick="spHwFromToday(\''+a.id+'\',\''+sid+'\',\''+late[0].date+'\',\''+escJsA(String(late[0].unit||''))+'\')">오늘부터 이어서</button>':''):'';
   const canCheck=isSched?!!todayRow:true;
   const done=isSched?!!(todayRow&&todayRow.done):!!a.completedAt;
@@ -7852,6 +7852,7 @@ function clearColF(key){
 // 새 기능이 어디 있는지 알려 주는 곳이 없었다. 선생님 눈에 보이는 기능을 더하거나 옮기면
 // 여기에 한 줄을 넣는다(공통 규칙). go 는 [함수 이름, 인자…] — 실제로 있는 함수여야 한다.
 const PP_WHATSNEW=[
+ {date:'2026-12-06',title:'리딩앤 원서 읽기 — 하루 몇 권인지 정하고, 읽은 권수가 숙제 줄에 보여요',where:'숙제 내기 · 숙제 고치기 → 하루 권수',tab:'t-assign',go:['swTab','t-assign']},
  {date:'2026-12-06',title:'교재 숙제 — 한 줄을 옮기면 뒤 일정도 낸 요일대로 함께 움직여요(이 줄만 옮기기도 돼요)',where:'진도 캘린더 → 숙제 줄 끌어 놓기 · 줄 메뉴',tab:'t-class',go:['swTab','t-class']},
  {date:'2026-12-06',title:'막히던 곳 — 수업 기록 · 교재 등록 · 시리즈 지정으로 바로 가는 단추가 생겼어요',where:'진도 캘린더 · 수업 기록 · 학생 → 책',tab:'t-class',go:['swTab','t-class']},
  {date:'2026-12-06',title:'학습 리포트 — 직결영어 모양으로 새로 짰어요(한 쪽 · 그림 문자 없음 · 읽은 원서 표지)',where:'학생 → ⋯ → 학습 리포트 인쇄',tab:'t-stu',go:['swTab','t-stu']},
@@ -13783,7 +13784,7 @@ function renderAssignLive(){
         :'<span class="al-rule">'+escAttr(rule||'-')+'</span>')
       +'<span class="al-bar pl-bar" title="'+pr.what+' 진도 '+pr.done+'/'+pr.total+'"><span style="width:'+pct+'%"></span></span>'
       +'<span class="al-num">'+pr.done+'<em>/'+pr.total+'</em></span>'
-      +'<span class="al-next">'+(nx?(escAttr(String(nx.date||'').slice(5).replace('-','/'))+' '+escAttr(nx.unit||nx.book||'')):'<span class="pl-muted">남은 몫 없음</span>')+'</span>'
+      +'<span class="al-next">'+(nx?(escAttr(String(nx.date||'').slice(5).replace('-','/'))+' '+escAttr(ppRnText(a,nx,'short')||nx.unit||nx.book||'')):'<span class="pl-muted">남은 몫 없음</span>')+'</span>'
       +'<span class="al-end">'+(st.lastDate?('~'+escAttr(st.lastDate.slice(5).replace('-','/'))):'-')+'</span>'
       +'<span class="al-late'+(st.overdueRows14?' bad':' zero')+'">'+(st.overdueRows14?(st.overdueRows14+'일'):'0')+'</span>'
       +'<span class="al-act">'
@@ -13959,7 +13960,10 @@ function _schedEditorHtml(a){
   const _md=d=>d?Number(d.slice(5,7))+'/'+Number(d.slice(8,10)):'';
   const top=pick?`<div class="hdp-edit"><div class="hdp-edit-h">요일</div>${hdpHtml(pick)}
     <div class="hdp-edit-se">시작 ${_md((rows[0]||{}).date||a.date)} · 끝나는 날 ${_md((rows[rows.length-1]||{}).date||a.due)}</div></div>`:'';
-  return top+`<details class="hdp-fold"${pick?'':' open'}><summary class="hdp-fold-s">날짜별로 직접 고치기 <span class="hdp-fold-n">${rows.length}일</span></summary>
+  const rnF=(typeof ppRnIs==='function'&&ppRnIs(a))?`<div class="f rn-count-f" id="rn-edit-wrap"><label for="rn-edit-count">하루 권수</label>
+    <span class="rn-count-in"><input type="number" id="rn-edit-count" class="pl-input" min="1" max="10" value="${a.rnCount||''}" placeholder="-" aria-label="하루 권수"><span>권</span></span>
+    <div class="rn-count-n">바꾸면 오늘 이후의 안 한 줄에만 — 지난 줄 · 끝난 줄은 그대로예요</div></div>`:'';
+  return top+rnF+`<details class="hdp-fold"${pick?'':' open'}><summary class="hdp-fold-s">날짜별로 직접 고치기 <span class="hdp-fold-n">${rows.length}일</span></summary>
     <div style="margin-top:10px;border:1px solid var(--border);border-radius:var(--rs);padding:12px">
     <div style="font-size:var(--fs-md);font-weight:700;color:var(--navy);margin-bottom:6px">${luIcon('calendar-days',14)||''} 날짜별 일정 ${rows.length}일${doneN?` <span style="font-weight:400;color:var(--okt)">· 완료 ${doneN}일</span>`:''}</div>
     <div style="font-size:var(--fs-sm);color:var(--slate);line-height:1.6;margin-bottom:8px">날짜·내용을 직접 고치고, ×로 하루를 빼고, 줄을 더할 수 있어요.<br>완료 표시는 날짜를 그대로 두면 유지됩니다. 숙제 자체를 없애려면 목록의 '삭제'를 쓰세요.${a.auto?`<br><b style="color:var(--warnt)">자동 진행(못 한 날 밀림)이 켜져 있습니다 — 손으로 고치면 꺼집니다.</b>`:''}${(typeof hwIsBookFlow==='function'&&hwIsBookFlow(a)&&!a.auto&&!a.noUnitSync)?`<br><b style="color:var(--tealt)">교재형 숙제 — 날짜는 그대로 두고 <u>단원만</u> 수업 진도에 맞춥니다.</b>`:''}${(a.schedulePrev||[]).length?`<br><button class="btn bo bxxs" style="margin-top:4px" onclick="hwUndoUnitSync('${a.id}')">${luIcon('undo-2',14)||''} 자동으로 맞춘 내용 되돌리기</button>`:''}</div>
@@ -14249,11 +14253,14 @@ function modalAssignCatChange(){
         </select>
       </div>
       <div class="f" id="rc-app-wrap" style="margin-bottom:8px"><label>어느 앱</label>
-        <select id="rc-app" style="width:100%">
+        <select id="rc-app" style="width:100%" onchange="rcRnToggle()">
           <option value="클래스5">${luIcon('gamepad-2',14)||''} 클래스5</option>
           <option value="오토보카">오토보카</option>
           <option value="리딩앤">${luIcon('book-open',14)||''} 리딩앤</option>
         </select>
+        <div class="f rn-count-f" id="rc-rn-wrap" style="display:none;margin-top:8px"><label for="rc-rn-count">하루 권수</label>
+          <span class="rn-count-in"><input type="number" id="rc-rn-count" class="pl-input" min="1" max="10" value="${ppRnDefault(sid)}" aria-label="하루 권수"><span>권</span></span>
+          <div class="rn-count-n">최근 2주에 하루에 읽은 권수 가운데 가장 흔한 값이에요</div></div>
         <div style="font-size:var(--fs-sm);color:var(--slate);margin-top:4px">학생 화면에 앱 열기 버튼이 함께 나오고, 다녀오면 체크를 물어봅니다.</div>
       </div>
       <div class="f" id="rc-fixed-wrap" style="display:none;margin-bottom:8px"><label>숙제 내용</label>
@@ -14520,6 +14527,12 @@ function recurDaysChange(){
   const w=document.getElementById('rc-custom-wrap');
   if(w)w.style.display=v==='custom'?'':'none';
 }
+// 하루 권수 칸 — 앱 숙제가 리딩앤일 때만 (feat/rn-count)
+function rcRnToggle(){
+  const w=document.getElementById('rc-rn-wrap');if(!w)return;
+  const on=(document.getElementById('rc-type')?.value||'')==='app'&&(document.getElementById('rc-app')?.value||'')==='리딩앤';
+  w.style.display=on?'':'none';
+}
 function recurTypeChange(){
   const t=document.getElementById('rc-type')?.value||'fixed';
   const f=document.getElementById('rc-fixed-wrap');const b=document.getElementById('rc-book-wrap');
@@ -14527,6 +14540,7 @@ function recurTypeChange(){
   if(f)f.style.display=t==='fixed'?'':'none';
   if(b)b.style.display=t==='book'?'':'none';
   if(ap)ap.style.display=t==='app'?'':'none';
+  rcRnToggle();
   // 교재 유형 기본값: 수업 없는 날 (단어 교재 로직 — 못 한 날은 자동으로 밀림)
   const dSel=document.getElementById('rc-days');
   if(dSel&&t==='book'&&!dSel.dataset.touched)dSel.value='noclass';
@@ -14683,6 +14697,9 @@ async function saveModalAssignment(){
         }
         }
       }
+      // 하루 권수 — 바꾸면 오늘 이후의 안 한 줄에만 (feat/rn-count)
+      {const el=document.getElementById('rn-edit-count');
+       if(el&&typeof ppRnIs==='function'&&ppRnIs(existing)){const n=Math.round(+el.value||0),o=+(existing.rnCount||0);if(n!==o&&(n===0||(n>=1&&n<=10)))ppRnSetCount(existing,n,ppToday());}}
       await supaUpsert('assignments',_editAssignId,existing,sid);
       const idx=(_cache.assignments||[]).findIndex(x=>x.id===_editAssignId);
       if(idx>=0)_cache.assignments[idx]=existing;
@@ -14774,7 +14791,7 @@ async function saveModalAssignment(){
     const openEnded=rcType!=='book'&&!due;
     const genEnd=due||_pgAddDays(start,90);
     const stCls=DB.classes().find(c=>(c.studentIds||[]).includes(sid));
-    let schedule,title,tbId='';
+    let schedule,title,tbId='',rnCount=0;
     if(rcType==='book'){
       const bkId=document.getElementById('rc-book')?.value||'';
       const tb=(_cache.globalTextbooks||[]).find(b=>b.id===bkId);
@@ -14787,6 +14804,7 @@ async function saveModalAssignment(){
       const app=(document.getElementById('rc-app')?.value||'클래스5').trim();
       schedule=buildRecurSchedule({rule,start,end:genEnd,clsDays:stCls?.days,skipDates:stCls?.skipDates,extraDates:stCls?.extraDates,recurDays:cDays,recurSkipOk:cSkipOk,text:app});
       title=app;
+      if(app==='리딩앤'){const n=Math.round(+(document.getElementById('rc-rn-count')?.value||0));if(n>=1&&n<=10)rnCount=n;}
     }else{
       const text=(document.getElementById('rc-text')?.value||'').trim();
       if(!text){toast('숙제 내용을 입력해 주세요');return;}
@@ -14796,7 +14814,7 @@ async function saveModalAssignment(){
     if(!schedule.length){toast('해당 조건에 맞는 날이 없어요 — 시작일·반복 요일을 확인해 주세요');return;}
     const a={id:uid(),sid,type:'recur',category:'recur',recurRule:rule,date:schedule[0].date,due:schedule[schedule.length-1].date,
       ...(rule==='custom'&&{recurDays:cDays,...(cSkipOk&&{recurSkipOk:true})}),
-      track:_assignTrackVal(),bookTitle:title,...(tbId&&{bookId:tbId,auto:true}),...(tbId&&Object.keys(cWdayN).length&&{wdayN:cWdayN}),...(openEnded&&{openEnded:true}),note,schedule}; // 교재형은 자동 진행(못 한 날 자동 밀림)
+      track:_assignTrackVal(),bookTitle:title,...(tbId&&{bookId:tbId,auto:true}),...(tbId&&Object.keys(cWdayN).length&&{wdayN:cWdayN}),...(openEnded&&{openEnded:true}),...(rnCount&&{rnCount}),note,schedule}; // 교재형은 자동 진행(못 한 날 자동 밀림)
     await supaUpsert('assignments',a.id,a,sid);
     if(!_cache.assignments)_cache.assignments=[];
     _cache.assignments.unshift(a);
@@ -17322,7 +17340,7 @@ function _pgHwChips(sid,ym){
           ord:app?15:(isRecur?10:20),kind:(app||!isRecur)?'class5':'recur',aid:a.id,sched:true,app:app?app.k:'',cat:a.category||'',
           defer:(typeof ppHwStatusOf==='function')&&ppHwStatusOf(a,sc)==='defer',
           color:(_PG_CAT_COLORS[_area]||(app?_PG_C5_COLOR:(isRecur?'#2F7D63':_PG_C5_COLOR))),
-          label:(app?(app.lbl+' '):'')+((typeof ppChipLabel==='function')?ppChipLabel(_tb,sc.unit||sc.book||'',_sh):(sc.unit||sc.book||a.bookTitle||'')),
+          label:(app?(app.lbl+' '):'')+(((typeof ppRnText==='function')&&ppRnText(a,sc,'unit'))||((typeof ppChipLabel==='function')?ppChipLabel(_tb,sc.unit||sc.book||'',_sh):(sc.unit||sc.book||a.bookTitle||''))),
           sub:(app&&app.k==='readingn')?_pgRnTitles(sid,ds):'',
           tip:`${asgSrcLabel(a)} — ${[a.bookTitle&&a.bookTitle!==sc.book?a.bookTitle:'',sc.book,sc.unit].filter(Boolean).join(' · ')}`,
           done:!!sc.done,by:sc.doneBy||''});
@@ -19797,7 +19815,7 @@ function _clAutoHwFor(classId,ds,excludeLessonDate){
         const _dfHere=(s.hwStatus==='defer'&&s.hwDeferTo===ds);
         if(!_dfHere&&s.date!==ds)return;
         const label=a.category==='class5'?'🎮 클래스5':'🔁 '+(a.bookTitle||'반복 숙제');
-        const txt=[s.book,s.unit].filter(Boolean).join(' · ')||a.bookTitle||'';
+        const txt=[s.book,ppRnText(a,s,'unit')||s.unit].filter(Boolean).join(' · ')||a.bookTitle||'';
         const k=label+'|'+_hwKeyNorm(txt)+'|'+(_dfHere?('df'+(s.date||'')):'');
         // 리딩앤처럼 '무슨 책'이 비어 있는 숙제는 수업에서 물어 적을 수 있게 (s.title에 보관)
         if(!seen.has(k)){seen.add(k);sched.push({label,txt,aid:a.id,sid:a.sid,date:ds,sched:true,

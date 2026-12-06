@@ -4906,3 +4906,10 @@ html.pp-wordapp-off [data-wordapp]{display:none!important;}
 /* 막히던 곳 · 쉬는 교재 (2026-12-06 feat/no-dead-end) */
 .sp-tb-rest{margin-top:6px;}
 .sp-bk-dup{margin-left:4px;}
+
+/* 리딩앤 하루 권수 칸 (2026-12-06 feat/rn-count) */
+.rn-count-f{margin-bottom:8px}
+.f.rn-count-f label,.mdl .f.rn-count-f label{font-weight:600}
+.rn-count-in{display:inline-flex;align-items:center;gap:6px}
+.rn-count-in input{width:72px;min-height:32px;text-align:center}
+.rn-count-n{font-size:var(--fs-sm);color:var(--slate);margin-top:4px;font-weight:400}

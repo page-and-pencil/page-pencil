@@ -444,7 +444,7 @@ async function loadParent(sid){
       :(assigns.length?`<span style="font-size:var(--fs-sm);color:var(--badt);font-weight:700">남은 숙제 ${assigns.length}개</span>`
                       :'<span style="font-size:var(--fs-sm);color:var(--slate);font-weight:700">오늘 숙제 없어요</span>');
     const tdRow=x=>{
-      const sub=_hwSub(_hwLbl(x.a),[x.sc&&x.sc.book,x.sc&&x.sc.unit,!x.sc&&x.a.range]);
+      const sub=_hwSub(_hwLbl(x.a),[x.sc&&x.sc.book,x.sc&&(((typeof ppRnText==='function')&&ppRnText(x.a,x.sc,'unit'))||x.sc.unit),!x.sc&&x.a.range]);
       return `<div style="display:flex;align-items:baseline;gap:7px;padding:5px 0;border-bottom:1px solid var(--border);font-size:var(--fs-base);line-height:1.5">
         <span style="flex-shrink:0;font-size:var(--fs-md);color:${x.done?'var(--okt)':'var(--badt)'};font-weight:700">${x.done?'✓':'·'}</span>
         <span style="min-width:0;color:${x.done?'var(--slate)':'var(--navy)'};${x.done?'text-decoration:line-through':''}">${escAttr(_hwLbl(x.a))}${sub?` <span class="p-dim">${escAttr(sub)}</span>`:''}</span>
