@@ -213,7 +213,7 @@ function _wpBack(sid,c,from,E,T,keep,runSet){
     g.t++;if(it.done)g.d++;else if(ds<ppToday()&&g.miss.indexOf(ds)<0)g.miss.push(ds);   // 오늘 몫은 아직 '못 함' 이 아니다
   }));
   const hwLine=Object.entries(kinds).map(([k,g])=>k+' '+g.d+'/'+g.t+(g.miss.length?' ('+g.miss.map(_wpMD).join(', ')+' 못 함)':'')).join(' · ');
-  const rds=new Set(DB.rds().filter(r=>r.sid===sid&&inR(r.date)).map(r=>r.title||r.bookId||r.id));
+  const rds=new Set(DB.rds().filter(r=>r.sid===sid&&inR(r.date)).map(r=>r.title||r.bookId||r.id));   // 제목 (리딩앤 기록도 함께)
   const tsts=DB.tsts().filter(t=>t.sid===sid&&inR(t.date)&&(+t.vocabTotal>0));
   const vc=tsts.reduce((n,t)=>n+(+t.vocabCorrect||0),0),vt=tsts.reduce((n,t)=>n+(+t.vocabTotal||0),0);
   const learn=les.map(l=>{
@@ -237,7 +237,7 @@ function _wpBack(sid,c,from,E,T,keep,runSet){
     nums:[
       {l:'수업',v:les.length+'회',s:'출석 '+(les.length-absent)+' · 결석 '+absent},
       {l:'숙제',v:hwD+'/'+hwT,s:hwT?'끝낸 수/낸 수':'낸 숙제 없음'},
-      {l:'읽은 원서',v:rds.size+'권',s:''},
+      {l:'읽은 원서',v:rds.size+'권',s:[...rds].slice(0,4).join(' · ')+(rds.size>4?' 외 '+(rds.size-4)+'권':'')},
       {l:'단어 테스트',v:vt?(vc+'/'+vt):'이번 주 없음',s:vt?tsts.length+'번':''},
     ],
     hwD,hwT,learn,hw:{k:'BH',text:T('BH',hwLine)},cmt:{k:'cmt',text:T('cmt',cmt0)},notes};

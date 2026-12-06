@@ -793,7 +793,7 @@ function renderSpRdlog(sid){
   const logs=DB.logs().filter(l=>l.sid===sid).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
   const today=ppToday();
   const inp='width:100%;padding:5px 8px;border:1.5px solid var(--border);border-radius:var(--rs);font-family:var(--fb);font-size:var(--fs-md);outline:none;box-sizing:border-box';
-  el.innerHTML=`
+  el.innerHTML=_spRnHtml(sid)+`
     <div style="margin-bottom:12px">
       <button onclick="toggleSpLogForm()" id="sp-log-add-btn" class="btn bt" style="font-size:var(--fs-md);padding:6px 14px">+ 리딩로그 추가</button>
       <div id="sp-log-form" style="display:none;margin-top:8px;padding:10px;background:var(--cream2);border-radius:var(--r-card);border:1.5px solid var(--border)">
@@ -833,6 +833,35 @@ function renderSpRdlog(sid){
         </div>
       </div>`;}).join('')}
     </div>${logs.length>_spLogShow?`<div class="sp-more-row"><button type="button" class="pl-textbtn" onclick="_spLogShow+=50;renderSpRdlog('${sid}')">더 보기 (${logs.length-_spLogShow}건 남음)</button></div>`:''}`:'<div class="pl-row pl-row-static"><span class="pl-row-main"><span class="pl-row-t pl-muted">리딩로그 없음</span></span></div>'}`;
+}
+// 리딩앤에서 들어온 읽기 기록 (2026-12-06 feat/ext-auto) — 원서 DB 와 이어 표지·단어 수·단계까지
+let _spRnShow=30;
+function _spRnHtml(sid){
+  const rows=ppLive(_cache.readings||[]).filter(r=>r&&r.sid===sid&&r.via==='readingn').sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
+  if(!rows.length)return '';
+  const ym=ppToday().slice(0,7);
+  const mon=rows.filter(r=>String(r.date||'').slice(0,7)===ym);
+  const books=new Set(mon.map(r=>_extLoose(r.title)));
+  const words=mon.reduce((n,r)=>n+(+r.words||0),0);
+  const lv={};mon.forEach(r=>{const k=String(r.rnLevel||'').trim();if(k)lv[k]=(lv[k]||0)+1;});
+  const top=Object.entries(lv).sort((a,b)=>b[1]-a[1])[0];
+  const libOf=id=>id?(_cache.library||[]).find(b=>b&&b.id===id):null;
+  const md=d=>d?Number(String(d).slice(5,7))+'/'+Number(String(d).slice(8,10)):'';
+  const cell=(l,v,u)=>'<div class="sp-rn-n"><span class="sp-rn-nl">'+l+'</span><span class="sp-rn-nv">'+escAttr(String(v))+(u?'<small>'+u+'</small>':'')+'</span></div>';
+  return '<div class="sp-rn"><div class="pl-sec-h"><h3 class="pl-sec-t">리딩앤 기록</h3><span class="pl-sec-aux">'+rows.length+'줄</span></div>'
+    +'<div class="sp-rn-nums">'+cell('이번 달',books.size,'권')+cell('읽은 단어',words.toLocaleString(),'')+cell('가장 많이 읽은 레벨',top?top[0]:'-','')+'</div>'
+    +'<div class="sp-rn-list">'+rows.slice(0,_spRnShow).map(r=>{
+      const L=libOf(r.bookId);const cv=L&&L.coverUrl;
+      const sub=[r.series,r.rnLevel].filter(Boolean).join(' · ');
+      return '<div class="sp-rn-row">'
+        +(cv?'<img class="sp-rn-cv" src="'+escAttr(cv)+'" loading="lazy" alt="" width="36" height="48" onerror="this.style.visibility=\'hidden\'">':'<i class="sp-rn-cv" aria-hidden="true"></i>')
+        +'<span class="sp-rn-m"><span class="sp-rn-t">'+escAttr(r.title||'')+'</span>'+(sub?'<span class="sp-rn-s">'+escAttr(sub)+'</span>':'')+'</span>'
+        +'<span class="sp-rn-w">'+((+r.words)?(+r.words).toLocaleString()+'단어':'')+'</span>'
+        +'<span class="sp-rn-st">'+((r.stagesDone!==undefined&&r.stagesDone!==''&&r.stagesDone!==null)?(+r.stagesDone)+'/5':'')+'</span>'
+        +'<span class="sp-rn-d">'+md(r.date)+'</span></div>';
+    }).join('')+'</div>'
+    +(rows.length>_spRnShow?'<div class="sp-more-row"><button type="button" class="pl-textbtn" onclick="_spRnShow+=50;renderSpRdlog(\''+sid+'\')">더 보기 ('+(rows.length-_spRnShow)+'줄 남음)</button></div>':'')
+    +'</div>';
 }
 function toggleSpLogForm(){
   const f=document.getElementById('sp-log-form');if(!f)return;
@@ -7610,6 +7639,7 @@ function clearColF(key){
 // 새 기능이 어디 있는지 알려 주는 곳이 없었다. 선생님 눈에 보이는 기능을 더하거나 옮기면
 // 여기에 한 줄을 넣는다(공통 규칙). go 는 [함수 이름, 인자…] — 실제로 있는 함수여야 한다.
 const PP_WHATSNEW=[
+ {date:'2026-12-06',title:'리딩로그 — 리딩앤에서 읽은 책이 제목·레벨·단어 수와 함께 들어와요',where:'학생 → 리딩로그',tab:'t-stu',go:['swTab','t-stu']},
  {date:'2026-12-06',title:'숙제 요일 — 방학처럼 기간만 다르게 낼 수 있어요(기간 따로)',where:'숙제 띠 · 숙제 탭 표의 요일 칸 → 요일 창',tab:'t-assign',go:['swTab','t-assign']},
  {date:'2026-12-06',title:'숙제 — 캘린더에서 칩을 끌어 다른 날로 옮겨요',where:'클래스 → 진도 캘린더 → 숙제 칩',tab:'t-class',go:['swTab','t-class']},
  {date:'2026-12-06',title:'숙제 요일 — 월~일 칩을 눌러 바로 바꿔요(숙제 띠 · 숙제 탭 · 숙제 수정)',where:'진도 캘린더 숙제 띠 · 숙제 탭 표의 요일 칸',tab:'t-assign',go:['swTab','t-assign']},
@@ -16917,6 +16947,11 @@ function _pgTrackBoardHtml(classId){
 // 한 학생의 날짜별 숙제 칩을 만든다. 2026-07-15에 숙제를 과제 탭으로 떼어낸 건 진도 칩과 섞여
 // 헷갈렸기 때문인데, 한 화면에서 보려면 '레이어'로 켜고 끌 수 있어야 한다 → 계산을 공용으로 둔다.
 // 반환: {날짜:[{ord,color,label,tip,done,aid,sched,kind}]}  kind: 'recur'|'class5'|'single'
+// 그날 리딩앤에서 읽은 책 제목 (없으면 '')
+function _pgRnTitles(sid,ds){
+  const t=[];ppLive(_cache.readings||[]).forEach(r=>{if(r&&r.sid===sid&&r.date===ds&&r.via==='readingn'&&r.title&&t.indexOf(r.title)<0)t.push(r.title);});
+  return t.join(' · ');
+}
 function _pgHwChips(sid,ym){
   const out={};
   // [A2] 칩은 어디서나 '[짧은 이름] 단원' · 색은 영역 색 (종류는 모양으로 가른다)
@@ -16950,6 +16985,7 @@ function _pgHwChips(sid,ym){
           defer:(typeof ppHwStatusOf==='function')&&ppHwStatusOf(a,sc)==='defer',
           color:(_PG_CAT_COLORS[_area]||(app?_PG_C5_COLOR:(isRecur?'#2F7D63':_PG_C5_COLOR))),
           label:(app?(app.lbl+' '):'')+((typeof ppChipLabel==='function')?ppChipLabel(_tb,sc.unit||sc.book||'',_sh):(sc.unit||sc.book||a.bookTitle||'')),
+          sub:(app&&app.k==='readingn')?_pgRnTitles(sid,ds):'',
           tip:`${asgSrcLabel(a)} — ${[a.bookTitle&&a.bookTitle!==sc.book?a.bookTitle:'',sc.book,sc.unit].filter(Boolean).join(' · ')}`,
           done:!!sc.done,by:sc.doneBy||''});
         return;
@@ -17011,7 +17047,7 @@ function _pgHwRowHtml(x,big){
     +(x.drag?` draggable="true" ondragstart="${x.drag}"`:'')
     +((x.menu||x.click)?` onclick="event.stopPropagation();${x.menu||x.click}"`:'')
     +(x.menu?` oncontextmenu="event.preventDefault();event.stopPropagation();${x.menu}"`:'')+'>'
-    +`<i class="pg-ck" data-ck="${ck}" aria-label="${x.sug?'제안':(x.done?'함':'안 함')}"${(x.menu&&x.click)?` onclick="event.stopPropagation();${x.click}"`:''}></i><span class="pg-hw-t">${escAttr(lbl)}</span>`
+    +`<i class="pg-ck" data-ck="${ck}" aria-label="${x.sug?'제안':(x.done?'함':'안 함')}"${(x.menu&&x.click)?` onclick="event.stopPropagation();${x.click}"`:''}></i><span class="pg-hw-t">${escAttr(lbl)}</span>`+(x.sub?`<span class="pg-hw-sub">${escAttr(x.sub)}</span>`:'')
     +(x.del?`<i class="pg-x" title="이 숙제 지우기" onclick="${x.del}"></i>`:'')
     +'</div>';
 }
@@ -17182,8 +17218,8 @@ function _pgCalHtml(classId){
     (hwChips[ds]||[]).slice().sort((a,b)=>a.ord-b.ord).forEach(x=>{
       const isC5=x.kind==='class5';
       if(isC5?!LY.c5:!LY.hw)return;
-      hwList.push({label:x.label,color:x.color,done:!!x.done,
-        tip:'숙제 · '+x.tip+(x.done?' · '+((typeof ppDoneWord==='function')?ppDoneWord(x.by):'제출완료')+(x.by&&x.by!=='lesson'&&_PG_HW_BY[x.by]?'('+_PG_HW_BY[x.by]+')':''):'')
+      hwList.push({label:x.label,color:x.color,done:!!x.done,sub:x.sub||'',
+        tip:'숙제 · '+x.tip+(x.sub?' · 읽은 책: '+x.sub:'')+(x.done?' · '+((typeof ppDoneWord==='function')?ppDoneWord(x.by):'제출완료')+(x.by&&x.by!=='lesson'&&_PG_HW_BY[x.by]?'('+_PG_HW_BY[x.by]+')':''):'')
           +(x.cat==='class5'?' · 네모=완료 · 누르면 메뉴 (클래스5 일정을 따라요)':' · 네모=완료 · 누르면 메뉴'+((x.sched&&x.cat==='recur'&&!x.done&&ds>=todayStr)?' · 끌어서 다른 날로':'')+' · ✕=이 날 빼기'),
         click:`pgHwToggle('${classId}','${x.aid}','${ds}',${x.sched})`,
         menu:`pgHwRowMenu(event,'${classId}','${x.aid}','${ds}')`,
@@ -29793,6 +29829,22 @@ async function _extSaveRow(table,row){
   if(i>=0)_cache[table][i]=row;else _cache[table].unshift(row);
   await supaUpsert(table,row.id,row,row.sid||null);
 }
+// 앱이 불러온 원서 DB 줄에 없는 책 — 서버 원서 DB 에서 rnId·제목으로 한 번 더 찾는다 (한 요청으로)
+async function _extLibLookup(days){
+  const miss=[];
+  (days||[]).forEach(d=>(d.books||[]).forEach(b=>{if(b&&b.title&&!ppLibMatch(b,_cache.library||[]))miss.push(b);}));
+  if(!miss.length)return [];
+  const q=v=>'"'+String(v).replace(/\\/g,'').replace(/"/g,'')+'"';
+  const ids=[...new Set(miss.map(b=>b.rnId).filter(Boolean))].slice(0,60);
+  const ts=[...new Set(miss.map(b=>b.title))].slice(0,60);
+  const ors=[];
+  if(ids.length)ors.push('data->>rnId.in.('+ids.map(q).join(',')+')');
+  if(ts.length)ors.push('data->>title.in.('+ts.map(q).join(',')+')');
+  try{
+    const rows=await supaFetch('global_textbooks','select=id,data&data->>type=eq.library&or=('+encodeURIComponent(ors.join(','))+')',true);
+    return (rows||[]).map(r=>r.data||r).filter(x=>x&&x.id&&!x._deleted);
+  }catch(e){return [];}
+}
 async function extSyncRun(opts){
   opts=opts||{};
   if(_ext.running||_extOff())return;
@@ -29866,18 +29918,24 @@ async function extSyncRun(opts){
     try{
       const ym=d=>d.slice(0,7);
       const months=[];
-      let cur=opts.full?ppShiftDate(today,-180):ppShiftDate(today,-31);
+      const first=opts.full?((ppLive(_cache.readings).filter(r=>r.sid===rn.id&&r.via==='readingn'&&r.date).map(r=>r.date).sort()[0])||ppShiftDate(today,-180)):ppShiftDate(today,-31);
+      let cur=first.slice(0,8)+'01';
       while(ym(cur)<=ym(today)&&months.length<13){if(!months.includes(ym(cur)))months.push(ym(cur));cur=ppShiftDate(cur.slice(0,8)+'01',32);}
-      if(!months.includes(ym(today)))months.push(ym(today));
+      if(!months.includes(ym(today))&&months.length<13)months.push(ym(today));
       // 선생님 화면은 고른 학생의 카드만 들고 있다 — 이미 있는 단어를 새 단어로 보지 않게 그 학생 카드를 먼저 받는다
       try{if(typeof loadVocabCards==='function')await loadVocabCards(rn.id);}catch(e){}
       const sentSince=opts.full?0:rnSince;
       const d=await _extCall({source:'readingn',months,wordsSince:sentSince});
       if(d.error)throw new Error(d.error);
-      const m=ppExtMergeReadingn({sid:rn.id,readings:_cache.readings,textbooks:_cache.textbooks,library:_cache.library,
+      const libX=await _extLibLookup(d.days||[]);
+      const m=ppExtMergeReadingn({sid:rn.id,readings:_cache.readings,textbooks:_cache.textbooks,library:(_cache.library||[]).concat(libX),
         assigns:_cache.assignments,cards:_cache.vocab_cards},d.days||[],d.words||[],today);
+      for(const L of m.library){await supaUpsert('global_textbooks',L.id,L,null);(_cache.library=_cache.library||[]).push(L);}
+      for(const L of m.libraryUpd){await supaUpsert('global_textbooks',L.id,L,null);const li=(_cache.library||[]).findIndex(x=>x.id===L.id);if(li>=0)_cache.library[li]=L;else _cache.library.push(L);}
       for(const r of m.readings)await _extSaveRow('readings',r);
+      for(const r of (m.readingsUpd||[]))await _extSaveRow('readings',r);
       for(const t of m.textbooks)await _extSaveRow('textbooks',t);
+      for(const t of (m.textbooksUpd||[]))await _extSaveRow('textbooks',t);
       for(const a of m.assigns)await _extSaveRow('assignments',a);
       // wordsSince 가 비어 있으면(첫 실행·전체 다시) 이미 카드가 있는 단어는 건드리지 않는다 — 없는 단어만 새로
       const words=(sentSince>0?m.expose.map(w=>({word:w})):[]).concat(m.add.map(w=>{const lm=ppLocalWordMeaning(w.word);

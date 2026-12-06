@@ -173,6 +173,14 @@ const dataArr = (json) => {
   if (!d) throw new ExtError('changed', 'readingn');
   return d;
 };
+// 끝낸 단계 수 0~5 — stageCompleted 가 {stage1:true…} · [true,…] · 숫자 어느 꼴이어도
+// ⚠️ 짐작: 실제 응답의 꼴을 아직 다 보지 못했다 — 객체면 stage1~5 의 참 값 수, 배열이면 참 값 수, 숫자면 0~5 로 자른다.
+function stagesDone(v) {
+  if (v == null) return 0;
+  if (Array.isArray(v)) return Math.min(5, v.filter(truthy).length);
+  if (typeof v === 'object') return Math.min(5, [1, 2, 3, 4, 5].filter((i) => truthy(v['stage' + i])).length);
+  const n = +v; return isFinite(n) ? Math.max(0, Math.min(5, Math.round(n))) : 0;
+}
 // GET /api/v2/statistics/reading/history/{년}/{월}
 //   data[].date(일) · books[].book.title · category.title · series.title · level.title · study.stageCompleted · study.mdrCompleted
 //   ⚠️ 짐작: completed = mdrCompleted 가 참 (끝까지 읽음). stages = stageCompleted 값 그대로.
@@ -188,8 +196,15 @@ export function parseRnHistory(json, year, month) {
         const t = (x) => String((x && x.title) || '').trim();
         const study = (b && b.study) || {};
         if (!t(bk)) throw new ExtError('changed', 'readingn');
+        const lv = (b && b.level) || bk.level || {};
+        const str = (v) => (v == null ? '' : String(v).trim());
+        const num = (v) => { const n = +v; return isFinite(n) && n > 0 ? n : 0; };
         return { title: t(bk), series: t(b.series || bk.series), level: t(b.level || bk.level), category: t(b.category || bk.category),
-          stages: study.stageCompleted == null ? null : study.stageCompleted, completed: truthy(study.mdrCompleted) };
+          stages: study.stageCompleted == null ? null : study.stageCompleted, completed: truthy(study.mdrCompleted),
+          // 2026-12-06 feat/ext-auto — 지금까지 버리던 값. 칸이 없으면 빈 값 (던지지 않는다)
+          rnId: str(bk.id), author: str(bk.author), words: num(bk.wordCount), cover: str(bk.coverImage),
+          rnLevelNo: str(lv && typeof lv === 'object' ? lv.readingnLevel : ''), cefr: str(lv && typeof lv === 'object' ? lv.cefr : ''),
+          stagesDone: stagesDone(study.stageCompleted), reads: num(study.readingCompleteCount) };
       }),
     };
   }).filter((d) => d.books.length);
