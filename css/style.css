@@ -4902,3 +4902,7 @@ html.pp-wordapp-off [data-wordapp]{display:none!important;}
 .sp-asgn-form[hidden],.sp-hw-fin-b[hidden]{display:none;}
 .sp-asg-done .pl-row-main{min-width:0;flex:1 1 auto;overflow:hidden;}
 .sp-hw-fin-b{min-width:0;}
+
+/* 막히던 곳 · 쉬는 교재 (2026-12-06 feat/no-dead-end) */
+.sp-tb-rest{margin-top:6px;}
+.sp-bk-dup{margin-left:4px;}

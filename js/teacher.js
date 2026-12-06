@@ -2786,7 +2786,7 @@ function ecChainSeries(btn){
   const bkId=sel?.options[sel.selectedIndex]?.dataset?.bkId||'';
   const tb=(_cache.globalTextbooks||[]).find(b=>bkId?b.id===bkId:b.title===title);
   if(!tb){toast('교재를 먼저 선택해 주세요');return;}
-  if(!tb.series){toast(`'${tb.title}'에 시리즈 정보가 없어요 — 자료 DB에서 시리즈를 지정해 주세요`);return;}
+  if(!tb.series){ppGoNote(`'${tb.title}'에 시리즈 정보가 없어요`,[['시리즈 지정',"ppGoSeries('"+escJsA(tb.id)+"')"]]);return;}
   const base=(row.dataset.s||'').replace(/_\d+$/,'');
   const existing=new Set([...document.querySelectorAll('#ec-subj-rows .sr')]
     .filter(r=>(r.dataset.s||'').replace(/_\d+$/,'')===base)
@@ -7847,6 +7847,7 @@ function clearColF(key){
 // 새 기능이 어디 있는지 알려 주는 곳이 없었다. 선생님 눈에 보이는 기능을 더하거나 옮기면
 // 여기에 한 줄을 넣는다(공통 규칙). go 는 [함수 이름, 인자…] — 실제로 있는 함수여야 한다.
 const PP_WHATSNEW=[
+ {date:'2026-12-06',title:'막히던 곳 — 수업 기록 · 교재 등록 · 시리즈 지정으로 바로 가는 단추가 생겼어요',where:'진도 캘린더 · 수업 기록 · 학생 → 책',tab:'t-class',go:['swTab','t-class']},
  {date:'2026-12-06',title:'학습 리포트 — 직결영어 모양으로 새로 짰어요(한 쪽 · 그림 문자 없음 · 읽은 원서 표지)',where:'학생 → ⋯ → 학습 리포트 인쇄',tab:'t-stu',go:['swTab','t-stu']},
  {date:'2026-12-06',title:'학생 → 숙제 — 지금 하는 숙제가 위에, 끝난 숙제는 접어 두었어요',where:'학생 → 숙제',tab:'t-stu',go:['swTab','t-stu']},
  {date:'2026-12-06',title:'원서 — 목록에 없는 책도 그 자리에서 넣어요(표지 · 지은이는 찾아서 채움)',where:'학생 → 책 → + 원서 추가 · 완료 원서 CSV · 리딩로그',tab:'t-stu',go:['swTab','t-stu']},
@@ -14877,36 +14878,58 @@ function renderSpBooks(sid){
       const label=isBook?'원서':(SLBL[baseKey]||'교재');
       // 최신 수업의 진도 우선 — 단, 진도 없는 최신 기록이 진도 있는 기록을 지우지 않음
       const prev=lessonBookMap.get(v.book);
-      const cand={title:v.book,type:label,unit:v.unit||'',date:l.date||''};
+      const cand={title:v.book,type:label,unit:v.unit||'',date:l.date||'',bookId:v.bookId||''};
       const newer=!prev||(cand.date||'')>(prev.date||'');
       if(!prev||(cand.unit&&(newer||!prev.unit))||(!prev.unit&&newer))lessonBookMap.set(v.book,cand);
     });
   });
   const tbTitles=new Set(tbs.map(t=>t.title));
-  const derivedBooks=[...lessonBookMap.values()].filter(b=>!tbTitles.has(b.title)).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+  // 교재 줄과 같은 책(bookId)이면 이름이 달라도 수업에서 뽑은 줄을 따로 두지 않는다 — 겹친 줄을 정리한 뒤 옛 이름이 되살아나던 것 (feat/no-dead-end)
+  const tbBookIds=new Set(ppLive(_cache.textbooks).filter(t=>t.sid===sid&&t.bookId).map(t=>t.bookId));
+  const derivedBooks=[...lessonBookMap.values()].filter(b=>!tbTitles.has(b.title)&&!(b.bookId&&tbBookIds.has(b.bookId))).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
   const manualEntries=tbs.map(t=>{
     const globalTb=t.bookId
       ?(_cache.globalTextbooks||[]).find(g=>g.id===t.bookId)
       :(_cache.globalTextbooks||[]).find(g=>g.title===t.title&&(g.level||'')===(t.level||''))
         ||(_cache.globalTextbooks||[]).find(g=>g.title===t.title);
-    return {id:t.id,title:t.title,type:t.type||'교재',unit:t.currentUnit||'',manual:true,completed:t.completed,completedDate:t.completedDate,bookId:t.bookId||'',level:t.level||globalTb?.level||''};
+    return {id:t.id,title:t.title,type:t.type||'교재',unit:t.currentUnit||'',manual:true,completed:t.completed,completedDate:t.completedDate,bookId:t.bookId||'',level:t.level||globalTb?.level||'',
+      via:t.via||'',addedAt:t.addedAt||'',keepAt:t.keepAt||''};
   });
   const derivedEntries=derivedBooks.map(b=>({id:null,title:b.title,type:b.type,unit:b.unit,manual:false,completed:false,date:b.date||''}));
   const allEntries=[...manualEntries,...derivedEntries];
   const _dsort=(a,b)=>_spDoneSort==='desc'?(b.completedDate||'').localeCompare(a.completedDate||''):(a.completedDate||'').localeCompare(b.completedDate||'');
-  const activeTbs=allEntries.filter(b=>b.type!=='원서'&&!b.completed);
+  // 겹친 줄 — 같은 bookId 의 살아 있는 줄은 한 줄로 보인다(자료는 그대로). 남기는 줄: 최근 수업 → 진도 있음 → 나중에 넣은 줄 (2026-12-06 feat/no-dead-end)
+  const _dupBy={};
+  manualEntries.filter(b=>b.type!=='원서'&&!b.completed&&b.bookId).forEach(b=>{(_dupBy[b.bookId]=_dupBy[b.bookId]||[]).push(b);});
+  const _dupHide=new Set();
+  Object.values(_dupBy).forEach(l=>{if(l.length<2)return;const k=_spTbDupKeep(sid,l);k.dupN=l.length;l.forEach(b=>{if(b!==k)_dupHide.add(b.id);});});
+  const activeTbs=allEntries.filter(b=>b.type!=='원서'&&!b.completed&&!(b.id&&_dupHide.has(b.id)));
   const doneTbs=manualEntries.filter(b=>b.type!=='원서'&&b.completed).sort(_dsort);
   const activeRds=allEntries.filter(b=>b.type==='원서'&&!b.completed);
   const doneRds=manualEntries.filter(b=>b.type==='원서'&&b.completed).sort(_dsort);
   const today=ppToday();
+  // 쉬는 교재 — 마지막 수업이 30일보다 오래됐거나 수업이 없는 교재 줄은 접는다.
+  // 늘 위에 두는 것: 클래스5 줄(via class5) · 끝나지 않은 숙제의 교재(bookId) · 30일 안에 넣은 줄 · [다시 쓰기] 한 줄
+  const _d30=ppShiftDate(today,-30);
+  const _hwBooks=new Set(ppLive(_cache.assignments).filter(a=>a.sid===sid&&a.bookId&&!hwState(a,today).finished).map(a=>a.bookId));
+  const _isRest=b=>{
+    if(!b.manual||b.via==='class5')return false;
+    if(b.bookId&&_hwBooks.has(b.bookId))return false;
+    if((b.addedAt&&b.addedAt>=_d30)||(b.keepAt&&b.keepAt>=_d30))return false;
+    const led=_lastLessonDateForBook(sid,b.title);
+    return !led||led<_d30;
+  };
+  const restTbs=activeTbs.filter(_isRest);
+  const nowTbs=activeTbs.filter(b=>!_isRest(b));
   const ddSt='display:none';
   const formSt='display:none';
   // 한 줄 — 제목 · 레벨 · 진도 · 최근 수업 · ⋯ (전에는 줄마다 단추 둘·셋)
-  const nowRow=t=>{const led=_lastLessonDateForBook(sid,t.title)||t.date||'';
-    return '<tr><td class="pl-td-l sp-bk-t">'+escAttr(t.title)+'</td><td class="pl-td-l pl-muted-s">'+escAttr(t.level||'')+'</td>'
+  const nowRow=(t,mode)=>{const led=_lastLessonDateForBook(sid,t.title)||t.date||'';
+    if(!mode&&t.dupN>1)mode='dup';
+    return '<tr'+(t.id?' data-tb="'+escAttr(t.id)+'"':'')+'><td class="pl-td-l sp-bk-t">'+escAttr(t.title)+(t.dupN>1?' <span class="pl-muted-s sp-bk-dup">겹친 줄 '+t.dupN+'</span>':'')+'</td><td class="pl-td-l pl-muted-s">'+escAttr(t.level||'')+'</td>'
       +'<td class="pl-td-l">'+(t.manual?'<input type="text" class="pl-input sp-bk-unit" value="'+escAttr(t.unit||'')+'" placeholder="현재 진도" aria-label="현재 진도" onchange="updateTextbookUnit(\''+t.id+'\',\''+sid+'\',this.value)">':escAttr(t.unit||''))+'</td>'
       +'<td class="pl-td-l pl-num-s">'+escAttr(led?led.slice(5).replace('-','/'):'—')+'</td>'
-      +'<td class="pl-td-act"><button type="button" class="pl-more" aria-label="더 보기" title="수업 기록 · 완료 · 삭제" onclick="spBookMenu(this,\''+sid+'\',\''+escJsA(t.title)+'\',\''+escJsA(t.type||'교재')+'\',\''+(t.id||'')+'\','+(t.manual?'true':'false')+')">⋯</button></td></tr>';};
+      +'<td class="pl-td-act"><button type="button" class="pl-more" aria-label="더 보기" title="수업 기록 · 완료 · 삭제" onclick="spBookMenu(this,\''+sid+'\',\''+escJsA(t.title)+'\',\''+escJsA(t.type||'교재')+'\',\''+(t.id||'')+'\','+(t.manual?'true':'false')+',\''+(typeof mode==='string'?mode:'')+'\')">⋯</button></td></tr>';};
   const doneRow=t=>'<tr class="done"><td class="pl-td-l sp-bk-t">'+escAttr(t.title)+'</td><td class="pl-td-l pl-muted-s">'+escAttr(t.level||'')+'</td>'
     +'<td class="pl-td-l pl-muted-s">끝냄</td><td class="pl-td-l pl-num-s">'+escAttr(t.completedDate||'—')+'</td>'
     +'<td class="pl-td-act"><button type="button" class="pl-more" aria-label="더 보기" title="완료 날짜 고치기 · 삭제" onclick="spBookDoneMenu(this,\''+sid+'\',\''+t.id+'\')">⋯</button></td></tr>';
@@ -14931,8 +14954,10 @@ function renderSpBooks(sid){
     +'<div class="pl-row pl-row-static"><span class="pl-row-main"><span class="pl-row-t">'+escAttr(_pendingNextBook.title)+(_pendingNextBook.level?' <span class="pl-muted">Lv.'+escAttr(_pendingNextBook.level)+'</span>':'')+'</span></span>'
     +'<button class="btn bt bsm" onclick="addNextBookFromSuggestion(\''+sid+'\')">+ 바로 추가</button><button type="button" class="pl-textbtn" onclick="_pendingNextBook=null;renderSpBooks(\''+sid+'\')">다른 책</button></div></section>':'';
   el.innerHTML=nextBanner
-  +'<section class="pl-sec sp-sec"><div class="pl-sec-h"><h3 class="pl-sec-t">교재</h3><span class="pl-sec-aux">'+activeTbs.length+'권 <button type="button" class="pl-textbtn" onclick="openSpTbAdd(\''+sid+'\')">+ 교재 추가</button></span></div>'
-  +table(activeTbs.map(nowRow),'tb')
+  +'<section class="pl-sec sp-sec"><div class="pl-sec-h"><h3 class="pl-sec-t">교재</h3><span class="pl-sec-aux">'+nowTbs.length+'권 <button type="button" class="pl-textbtn" onclick="openSpTbAdd(\''+sid+'\')">+ 교재 추가</button></span></div>'
+  +table(nowTbs.map(t=>nowRow(t)),'tb')
+  +(restTbs.length?'<div class="sp-tb-rest"><div class="pl-fold-row"><button type="button" class="pl-fold-btn" aria-expanded="'+!!_spTbRestOpen[sid]+'" onclick="_spTbRestOpen[\''+sid+'\']=!_spTbRestOpen[\''+sid+'\'];renderSpBooks(\''+sid+'\')"><span class="pl-sec-t">쉬는 교재</span><span class="pl-sec-aux">'+restTbs.length+'권</span><span class="pl-chev" aria-hidden="true"></span></button></div>'
+    +(_spTbRestOpen[sid]?'<div class="sp-tb-rest-b">'+table(restTbs.map(t=>nowRow(t,'rest')),'tbr')+'</div>':'')+'</div>':'')
   +'<div id="sp-tb-add" class="sp-add-form" style="'+formSt+'"><div class="pl-sec-t">교재 추가 <span class="pl-muted" id="sp-tb-queue-hint">여러 권 고른 뒤 한 번에 저장</span></div>'
     +'<div id="sp-tb-queue-list"></div><div class="f"><label>교재 검색</label><input type="text" id="sp-tb-q" placeholder="교재명·레벨 입력..." oninput="spTbSearch()" autocomplete="off"><div id="sp-tb-dd" class="sp-dd" style="'+ddSt+'"></div></div>'
     +'<div class="pl-form-row"><button class="btn bo bsm" onclick="closeSpTbAdd()">취소</button><button id="sp-tb-save-btn" class="btn bt bsm" onclick="saveTbEntries(\''+sid+'\')">저장</button></div></div>'
@@ -14948,7 +14973,31 @@ function renderSpBooks(sid){
     +'<div class="pl-form-row"><button class="btn bo bsm" onclick="closeSpRdAdd()">취소</button><button id="sp-rd-save-btn" class="btn bt bsm" onclick="saveRdEntries(\''+sid+'\')">저장</button></div></div>'
   +'</section>';
 }
-let _spBooksShow={};
+let _spBooksShow={},_spTbRestOpen={};
+// 겹친 줄에서 남길 줄 — 최근 수업이 있는 줄 → 진도가 적힌 줄 → 나중에 넣은 줄
+function _spTbDupKeep(sid,list){
+  return list.slice().sort((x,y)=>(_lastLessonDateForBook(sid,y.title)||'').localeCompare(_lastLessonDateForBook(sid,x.title)||'')
+    ||((y.unit?1:0)-(x.unit?1:0))||String(y.addedAt||'').localeCompare(String(x.addedAt||'')))[0];
+}
+// ⋯ '겹친 줄 정리' — 남길 줄 하나만 두고 나머지 같은 bookId 줄은 휴지통으로 (30일 안에 되살릴 수 있다)
+async function spTbDupClean(sid,keepId){
+  if(typeof ppSandbox==='function'&&ppSandbox()){toast('체험 모드에서는 저장하지 않아요');return;}
+  const k=(_cache.textbooks||[]).find(t=>t.id===keepId);if(!k||!k.bookId)return;
+  const others=(_cache.textbooks||[]).filter(t=>t&&t.sid===sid&&t.id!==keepId&&t.bookId===k.bookId&&t.active!==false&&!t.completed&&!t._deleted);
+  let n=0;
+  for(const t of others){const ok=await supaTrash('textbooks',_cache.textbooks,t.id).catch(()=>false);if(ok!==false){n++;_cache.textbooks=_cache.textbooks.filter(x=>x.id!==t.id);}}
+  toast(n?('겹친 줄 '+n+'개를 휴지통으로 옮겼어요'):'정리하지 못했어요');
+  renderSpBooks(sid);
+}
+// ⋯ '다시 쓰기' — 쉬는 교재를 위로 (keepAt 오늘, 30일 동안 쉬는 교재로 안 내려감)
+async function spTbRestKeep(id,sid){
+  if(typeof ppSandbox==='function'&&ppSandbox()){toast('체험 모드에서는 저장하지 않아요');return;}
+  const t=(_cache.textbooks||[]).find(x=>x.id===id);if(!t)return;
+  const prev=t.keepAt;t.keepAt=ppToday();
+  try{await supaUpsert('textbooks',t.id,t,sid);}catch(e){t.keepAt=prev;toast('저장 실패');return;}
+  toast('\''+t.title+'\' 을(를) 다시 쓰는 교재로 올렸어요');
+  renderSpBooks(sid);
+}
 function _spMenu(btn,items){
   if(typeof plMenuClose==='function')plMenuClose();
   const m=document.createElement('div');m.id='pl-menu';m.className='pl-menu';m.setAttribute('role','menu');
@@ -14958,11 +15007,14 @@ function _spMenu(btn,items){
   m.style.left=Math.max(8,Math.min(r.right-w,window.innerWidth-w-8))+'px';
   m.style.top=Math.min(r.bottom+4,window.innerHeight-m.offsetHeight-8)+'px';
 }
-function spBookMenu(btn,sid,title,type,id,manual){
+function spBookMenu(btn,sid,title,type,id,manual,mode){
   const ja=v=>String(v).replace(/\\/g,'\\\\').replace(/'/g,"\\'");
-  _spMenu(btn,[['수업 기록 보기',`openBookLessonEdit('${ja(title)}','${ja(type)}','${sid}')`],
-    ['완료',id?`markTextbookDone('${id}','${sid}')`:`markDerivedTbDone('${ja(title)}','${ja(type)}','${sid}')`],
-    ['삭제',manual?`removeTextbook('${id}','${sid}')`:'','bad',!manual]]);
+  const items=[['수업 기록 보기',`openBookLessonEdit('${ja(title)}','${ja(type)}','${sid}')`]];
+  if(mode==='rest'&&id){items.push(['다시 쓰기',`spTbRestKeep('${id}','${sid}')`]);items.push(['끝냄으로',`markTextbookDone('${id}','${sid}')`]);}
+  else items.push(['완료',id?`markTextbookDone('${id}','${sid}')`:`markDerivedTbDone('${ja(title)}','${ja(type)}','${sid}')`]);
+  if(mode==='dup'&&id)items.push(['겹친 줄 정리',`spTbDupClean('${sid}','${id}')`]);
+  items.push(['삭제',manual?`removeTextbook('${id}','${sid}')`:'','bad',!manual]);
+  _spMenu(btn,items);
 }
 function spBookDoneMenu(btn,sid,id){_spMenu(btn,[['완료 날짜 고치기',`editTbDone('${id}','${sid}')`],['삭제',`removeDoneTb('${id}','${sid}')`,'bad']]);}
 function spRdFileMenu(btn,sid){_spMenu(btn,[['완료 원서 템플릿 받기','downloadRdCsvTemplate()'],['완료 원서 CSV 넣기',"document.getElementById('sp-rd-csv-file').click()"]]);}
@@ -15016,7 +15068,7 @@ async function saveTbEntries(sid){
   let count=0;
   for(const b of _spTbQueue){
     const tb=(_cache.globalTextbooks||[]).find(g=>g.id===b.id);if(!tb)continue;
-    const entry={id:uid(),sid,title:tb.title,level:tb.level||'',type:'교재',bookId:tb.id,currentUnit:b.unit||'',active:true};
+    const entry={id:uid(),sid,title:tb.title,level:tb.level||'',type:'교재',bookId:tb.id,currentUnit:b.unit||'',active:true,addedAt:ppToday()};
     await supaUpsert('textbooks',entry.id,entry,sid);
     if(!_cache.textbooks)_cache.textbooks=[];_cache.textbooks.push(entry);count++;
   }
@@ -16573,13 +16625,35 @@ function clActsRender(classId,ds){
 function clActsPickedNow(){
   return [...document.querySelectorAll('#cl-acts input[data-act]')].filter(x=>x.checked).map(x=>x.dataset.act);
 }
+// ── 막히던 곳 → 그 자리에서 이어 가기 (2026-12-06 feat/no-dead-end) ──
+// 토스트 대신 단추가 있는 알림 띠(_hwNote 꼴). 8초 뒤 사라지고 × 로 닫는다. 단추를 누르면 띠는 닫힌다.
+function ppGoNote(text,btns){
+  _hwNote(text,(btns||[]).map(([l,js])=>[l,"document.getElementById('hf-note')?.remove();"+js]));
+  const d=document.getElementById('hf-note');
+  if(d){d.classList.add('go-note');setTimeout(()=>{if(d.isConnected)d.remove();},8000);}
+}
+// 그 반 그 날 수업 기록 창을 열고, 누른 활동에 체크해 둔다 — 저장하면 그 활동이 '했다' 로 적힌다
+let _pgActPending=null;
+function pgActMakeRecord(classId,ds,actId){
+  _pgActPending={classId,ds,actId};
+  openClassLesson(classId,ds);
+  let n=0;const tick=()=>{const x=document.querySelector('#cl-acts input[data-act="'+CSS.escape(actId)+'"]');
+    if(x){x.checked=true;return;}if(++n<20)setTimeout(tick,100);};
+  setTimeout(tick,50);
+}
+// 교재의 편집 창을 열고 시리즈 칸에 커서
+function ppGoSeries(tbId){
+  openEditTbook(tbId);
+  let n=0;const tick=()=>{const s=document.getElementById('tbook-series');if(s&&s.offsetParent){try{s.focus();s.select&&s.select();}catch(e){}return;}if(++n<20)setTimeout(tick,100);};
+  setTimeout(tick,50);
+}
 // 칩을 눌러 '했다/안 했다' — 그 날 수업 기록에 적는다 (숙제와 섞이지 않는다)
 async function pgActToggle(classId,ds,actId){
   if(typeof ppSandbox==='function'&&ppSandbox()){toast('체험 모드에서는 저장하지 않아요');return;}
   const c=DB.classes().find(x=>x.id===classId);if(!c)return;
   const act=pgActsOf(c).find(a=>a.id===actId);if(!act)return;
   let l=(_cache.lessons||[]).find(x=>x&&x.classId===classId&&x.date===ds&&!x._deleted);
-  if(!l){toast('그 날 수업 기록이 아직 없어요 — 수업 기록을 먼저 만들어 주세요');return;}
+  if(!l){ppGoNote('그 날 수업 기록이 아직 없어요',[['그 날 수업 기록 만들기',"pgActMakeRecord('"+escJsA(classId)+"','"+escJsA(ds)+"','"+escJsA(actId)+"')"]]);return;}
   const have=Array.isArray(l.acts)?l.acts.slice():[];
   const i=have.indexOf(actId);
   if(i>=0)have.splice(i,1);else have.push(actId);
@@ -16714,7 +16788,7 @@ function pgPickNext(classId,afterKey){
     const r=_pgLastRec(classId,b.tb),kk=tbUnitKeys(b.tb);
     return !(r&&r.idx>=kk.length-1);              // 완강한 책은 옮길 이유가 없음
   });
-  if(!cand.length&&!movable.length){toast('추가할 수 있는 교재가 없어요 — 자료 DB에 먼저 등록해 주세요');return;}
+  if(!cand.length&&!movable.length){ppGoNote('추가할 수 있는 교재가 없어요',[['교재 등록하기','openTbookAdd()']]);return;}
   const optAdd=cand.map((b,i)=>`<option value="new:${escAttr(b.id)}"${i===0?' selected':''}>${escAttr(b.title)}${b.category?' ('+escAttr(b.category)+')':''}${head.length&&i<head.length?' · 같은 시리즈':''}</option>`).join('');
   const optMove=movable.map(b=>`<option value="move:${escAttr(b.s)}">${escAttr(b.tb.title)}</option>`).join('');
   _pgFixOpen({
