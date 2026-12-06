@@ -10,6 +10,8 @@
 //   C5_BASE        (선택) 클래스5 선생님 사이트 주소. 기본값은 아래 DEFAULT_C5_BASE (www 없는 주소 — 쿠키가 따로다)
 //   EXT_ALLOWED_ORIGINS (선택) 쉼표 구분. 기본 https://page-and-pencil.github.io
 //   SUPABASE_URL / SUPABASE_ANON_KEY — 플랫폼이 넣어 준다 (선생님 토큰 확인에 쓴다)
+//   SUPABASE_SERVICE_ROLE_KEY — 플랫폼이 넣어 준다 (run 모드에서 DB 를 읽고 쓴다 · 2026-12-06)
+//   EXT_CRON_SECRET — 새 시크릿 (하루 두 번 pg_cron 이 헤더 x-cron-secret 으로 보낸다 · 2026-12-06)
 // 쿠키·accessKey 는 함수 안에서만 쓰고 응답·로그에 넣지 않는다.
 //
 // 부를 수 있는 사람: 선생님으로 로그인한 토큰만 (auth.js). anon 키만으로는 401.
@@ -21,9 +23,14 @@
 //   {source:'readingn', months:['YYYY-MM',…], wordsSince}
 //       → {days:[{date,books:[{title,series,level,stages,completed}]}], words:[{word,registeredAt}]}
 //   실패: {error:'login'|'changed'|'blocked'|'timeout'|'bad'|'nosecret', source}
+//   {run:true[, full:true]}  선생님 토큰 · {cron:true[, full:true]} + 헤더 x-cron-secret (2026-12-06 feat/ext-auto)
+//       → 두 사이트를 읽고 merge.js 로 합쳐 DB 에 쓴다 (run.js)
+//       → {ok, by:'cron'|'teacher', res:{c5done,newHw,moved,removed,renamed,rnBooks,newLib,other:[…]}, errors:[{source,code}], words?}
+//       cron 시크릿이 없거나 다르면 401
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { checkTeacher } from "./auth.js";
+import { handleRun, restDb } from "./run.js";
 import {
   ExtError, monthsBetween, c5SessKey, c5LoginOk, c5IsLoginPage, parseC5Calendar, parseC5Detail, planC5,
   rnAccessKey, parseRnHistory, parseRnWords,
@@ -41,7 +48,7 @@ const env = (k: string) => Deno.env.get(k) || "";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const cors = (origin: string) => ({
   "Access-Control-Allow-Origin": origin || "*",
-  "Access-Control-Allow-Headers": "authorization, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-cron-secret",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Vary": "Origin",
 });
@@ -169,12 +176,32 @@ serve(async (req) => {
   const allow = allowed.length ? allowed : DEFAULT_ORIGINS;
   if (!allow.includes("*") && origin && !allow.includes(origin)) return json({ error: "blocked" }, 403, origin);
 
-  const who = await checkTeacher(req.headers.get("authorization"), { url: env("SUPABASE_URL"), anonKey: env("SUPABASE_ANON_KEY") }, fetch);
-  if (!who.ok) return json({ error: "auth" }, who.status, origin);
-
   let body: Record<string, unknown>;
   try { const raw = await req.text(); if (raw.length > 64 * 1024) return json({ error: "bad" }, 413, origin); body = JSON.parse(raw || "{}"); }
   catch { return json({ error: "bad" }, 400, origin); }
+  const teacher = () => checkTeacher(req.headers.get("authorization"), { url: env("SUPABASE_URL"), anonKey: env("SUPABASE_ANON_KEY") }, fetch);
+
+  // run · cron — 서버에서 맞추고 쓴다 (선생님 토큰 또는 cron 시크릿)
+  if (body.run === true || body.cron === true) {
+    const svc = env("SUPABASE_SERVICE_ROLE_KEY");
+    try {
+      const out = await handleRun(body, (k: string) => req.headers.get(k), { EXT_CRON_SECRET: env("EXT_CRON_SECRET") }, {
+        checkTeacher: teacher,
+        db: svc ? restDb(env("SUPABASE_URL"), svc, fetch) : null,
+        site: { class5, readingn },
+        now: Date.now,
+        budgetMs: 85000,
+      });
+      return json(out.body, out.status, origin);
+    } catch (e) {
+      // 로그에는 까닭 이름만
+      console.log("ext-sync run fail", e instanceof ExtError ? e.code : "changed");
+      return json({ ok: false, error: "changed" }, 200, origin);
+    }
+  }
+
+  const who = await teacher();
+  if (!who.ok) return json({ error: "auth" }, who.status, origin);
 
   if (body.probe === true) {
     return json({ ok: true, class5: !!(env("C5_ID") && env("C5_PW")), readingn: !!(env("RN_ID") && env("RN_PW")) }, 200, origin);

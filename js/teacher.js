@@ -7639,6 +7639,7 @@ function clearColF(key){
 // 새 기능이 어디 있는지 알려 주는 곳이 없었다. 선생님 눈에 보이는 기능을 더하거나 옮기면
 // 여기에 한 줄을 넣는다(공통 규칙). go 는 [함수 이름, 인자…] — 실제로 있는 함수여야 한다.
 const PP_WHATSNEW=[
+ {date:'2026-12-06',title:'클래스5·리딩앤 — 매일 밤과 아침에 저절로 맞춰져요(앱을 열지 않아도)',where:'숙제 탭 머리의 마지막 맞춤',tab:'t-assign',go:['swTab','t-assign']},
  {date:'2026-12-06',title:'리딩로그 — 리딩앤에서 읽은 책이 제목·레벨·단어 수와 함께 들어와요',where:'학생 → 리딩로그',tab:'t-stu',go:['swTab','t-stu']},
  {date:'2026-12-06',title:'숙제 요일 — 방학처럼 기간만 다르게 낼 수 있어요(기간 따로)',where:'숙제 띠 · 숙제 탭 표의 요일 칸 → 요일 창',tab:'t-assign',go:['swTab','t-assign']},
  {date:'2026-12-06',title:'숙제 — 캘린더에서 칩을 끌어 다른 날로 옮겨요',where:'클래스 → 진도 캘린더 → 숙제 칩',tab:'t-class',go:['swTab','t-class']},
@@ -11998,6 +11999,12 @@ function renderDashToday(dateLabel,todayClasses,todayStr,allStus){
         +'</div>';
     }).join('');
   }
+  // 클래스5·리딩앤 자동 맞춤이 두 번 넘게 안 됐다 (settings.extSyncAt.failStreak)
+  try{const xc=(typeof _ext!=='undefined'&&_ext.cfg)||null;
+    if(xc&&+xc.failStreak>=2&&!(typeof ppSandbox==='function'&&ppSandbox()))
+      body+='<div class="pl-row pl-ext-fail" onclick="extSyncRun({})"><span class="pl-row-main"><span class="pl-row-t">클래스5·리딩앤 자동 맞춤이 안 되고 있어요 — '+escAttr(EXT_WHY[xc.why]||xc.why||'까닭 모름')+'</span>'
+        +'<span class="pl-row-sub">'+(+xc.failStreak)+'번 이어서 · 마지막 시도 '+escAttr(_extFmt(xc.tried||''))+'</span></span><span class="pl-link">다시 해 보기</span></div>';
+  }catch(e){}
   // 그 주의 마지막 수업 날 — '주간 플래너 뽑는 날' (그 주 것을 이미 뽑았으면 안 보인다)
   try{(typeof wpDueToday==='function'?wpDueToday(todayStr):[]).forEach(c=>{
     body+='<div class="pl-row pl-wp-due" onclick="wpOpen(\''+c.id+'\')"><span class="pl-row-main"><span class="pl-row-t">주간 플래너 뽑는 날 · '+escAttr(c.name||'반')+'</span>'
@@ -29783,7 +29790,7 @@ function extPaint(){
   }else{
     const small=_ext.running?escAttr(_ext.msg||'맞추는 중…')
       :_ext.fail?'<button type="button" class="pl-textbtn ext-retry" title="'+escAttr(EXT_WHY[_ext.fail]||_ext.fail)+'" onclick="extSyncRun({})">맞추지 못함 · 다시</button>'
-      :(_ext.last?'마지막 맞춤 '+escAttr(_extFmt(_ext.last)):'아직 맞춘 적 없음');
+      :(_ext.last?'<button type="button" class="pl-textbtn ext-log-btn" title="최근 맞춤 기록 보기" onclick="extLogOpen(this)">마지막 맞춤 '+escAttr(_extFmt(_ext.last))+(_ext.by?' · '+(_ext.by==='cron'?'자동':'선생님'):'')+'</button>':'아직 맞춘 적 없음');
     el.innerHTML='<span class="ext-small" id="ext-small">'+small+'</span>'
       +'<button type="button" class="btn bo bsm ext-btn" id="ext-btn"'+(_ext.running?' disabled':'')+' onclick="extSyncRun({})">클래스5·리딩앤 맞추기</button>'
       +'<button type="button" class="pl-more ext-more" aria-label="맞추기 더 보기" title="전체 다시 맞추기"'+(_ext.running?' disabled':'')+' onclick="extMoreMenu(this)">⋯</button>';
@@ -29797,6 +29804,29 @@ function extPaint(){
     +(r.errors.length?'<span class="ext-err"> · '+escAttr(r.errors.join(' · '))+'</span>':'')+'</div>'
     +(_ext.otherOpen&&r.other.length?'<div class="ext-other">'+r.other.map(o=>'<div class="pl-row pl-row-static"><span class="pl-row-time">'+escAttr(String(o.date||'').slice(5).replace('-','/'))+'</span>'
       +'<span class="pl-row-main"><span class="pl-row-t">'+escAttr([o.name,o.book,o.unit].filter(Boolean).join(' · '))+'</span><span class="pl-row-sub">'+escAttr(o.why||'')+'</span></span></div>').join('')+'</div>':'');
+}
+// 최근 맞춤 기록 10번 — 언제 · 누가 · 결과 한 줄 · 실패 까닭 (logs type 'extsync')
+async function extLogOpen(btn){
+  document.getElementById('ext-log')?.remove();
+  let rows=[];
+  try{rows=(await supaFetch('logs','select=id,data&data->>type=eq.extsync&limit=40',true)||[]).map(r=>r.data||r);}catch(e){rows=[];}
+  if(!rows.length)rows=ppLive(_cache.logs||[]).filter(l=>l&&l.type==='extsync');
+  rows=rows.filter(x=>x&&!x._deleted).sort((a,b)=>String(b.at||'').localeCompare(String(a.at||''))).slice(0,10);
+  const p=document.createElement('div');p.id='ext-log';p.className='hx-pop ext-log';p.setAttribute('role','dialog');p.setAttribute('aria-label','최근 맞춤 기록');
+  const line=x=>{const r=x.res||{};const bits=[];
+    if(r.c5done)bits.push('클래스5 완료 '+r.c5done);if(r.newHw)bits.push('새 과제 '+r.newHw);if(r.renamed)bits.push('이름 바뀜 '+r.renamed);
+    if(r.rnBooks)bits.push('리딩앤 '+r.rnBooks+'권');if(r.newLib)bits.push('새 원서 '+r.newLib);
+    const errs=(x.errors||[]).filter(e=>e&&e.code!=='later').map(e=>(e.source==='readingn'?'리딩앤 ':'클래스5 ')+(EXT_WHY[e.code]||e.code));
+    return '<div class="ext-log-r"><span class="ext-log-t">'+escAttr(_extFmt(x.at))+' · '+(x.by==='cron'?'자동':'선생님')+'</span>'
+      +'<span class="ext-log-s">'+escAttr(bits.join(' · ')||'바뀐 것 없음')+'</span>'+(errs.length?'<span class="ext-log-e">'+escAttr(errs.join(' · '))+'</span>':'')+'</div>';};
+  p.innerHTML='<div class="hx-pop-h"><span>최근 맞춤 기록</span><button type="button" class="wb-after-x" aria-label="닫기" onclick="document.getElementById(\'ext-log\').remove()">×</button></div>'
+    +(rows.length?rows.map(line).join(''):'<div class="ext-log-r"><span class="ext-log-s">아직 기록이 없어요</span></div>');
+  document.body.appendChild(p);
+  const r=btn&&btn.getBoundingClientRect?btn.getBoundingClientRect():{left:40,bottom:120,top:100};
+  const w=Math.min(420,window.innerWidth-16);p.style.width=w+'px';
+  let left=r.left;if(left+w>window.innerWidth-8)left=window.innerWidth-w-8;p.style.left=Math.max(8,left)+'px';
+  let top=r.bottom+6;const h=p.offsetHeight;if(top+h>window.innerHeight-8)top=Math.max(8,r.top-h-6);p.style.top=top+'px';
+  setTimeout(()=>document.addEventListener('mousedown',function _o(e){const q=document.getElementById('ext-log');if(!q||!q.contains(e.target)){q&&q.remove();document.removeEventListener('mousedown',_o,true);}},true),0);
 }
 function extMoreMenu(btn){
   _spMenu(btn,[['전체 다시 맞추기','extSyncRun({full:true})']]);
@@ -29829,6 +29859,73 @@ async function _extSaveRow(table,row){
   if(i>=0)_cache[table][i]=row;else _cache[table].unshift(row);
   await supaUpsert(table,row.id,row,row.sid||null);
 }
+// ── 서버에서 맞춘 뒤 (2026-12-06 feat/ext-auto) ──
+// 함수가 두 사이트를 읽어 합쳐 써 두었다. 앱은 그 학생들의 숙제·읽기·교재와 바뀐 원서 DB 줄만 다시 받고,
+// 단어 쌓기만 한다 (리딩앤 새 단어 · 클래스5 로 새로 끝난 단원). 앱이 숙제를 합쳐 저장하던 길은 이제 쓰지 않는다.
+async function _extAfterServer(d,opts){
+  const today=ppToday();
+  const res={c5done:0,newHw:0,rnBooks:0,newWords:0,other:[],errors:[],codes:[]};
+  if(d.error){res.codes.push(d.error);res.errors.push(EXT_WHY[d.error]||d.error);}
+  else{
+    const r=d.res||{};
+    res.c5done=+r.c5done||0;res.newHw=+r.newHw||0;res.rnBooks=+r.rnBooks||0;
+    (Array.isArray(r.other)?r.other:[]).forEach(o=>res.other.push(o));
+    (d.errors||[]).filter(e=>e&&e.code!=='later').forEach(e=>{res.codes.push(e.code);res.errors.push((e.source==='readingn'?'리딩앤 ':'클래스5 ')+(EXT_WHY[e.code]||e.code));});
+  }
+  if(!d.error){
+    _ext.msg='새 자료 받는 중…';extPaint();
+    const stus=DB.stus().filter(s=>!s.inactive&&s.ext);
+    for(const s of stus){
+      for(const t of ['assignments','readings','textbooks']){
+        try{const rows=await supaFetchBySid(t,s.id);_cache[t]=(_cache[t]||[]).filter(x=>x&&x.sid!==s.id).concat(rows);}catch(e){}
+      }
+    }
+    try{if(typeof _tbSyncIfChanged==='function')await _tbSyncIfChanged();}catch(e){}   // 새로 생긴 원서 DB 줄 (바뀐 줄만)
+    // 리딩앤 새 단어 — 함수가 응답에 실어 보낸 것만 (단어는 서버에서 쌓지 않는다)
+    const rn=stus.find(s=>s.ext.readingn===true);
+    if(rn&&Array.isArray(d.words)&&d.words.length){
+      try{
+        let cfg={};try{cfg=(await supaGetSetting('extSyncAt'))||{};}catch(e){cfg={};}
+        let rnSince=+cfg.rnWordsSince||0;
+        try{if(typeof loadVocabCards==='function')await loadVocabCards(rn.id);}catch(e){}
+        const byDay={};ppLive(_cache.readings).filter(x=>x.sid===rn.id&&x.via==='readingn').forEach(x=>{(byDay[x.date]=byDay[x.date]||[]).push({title:x.title});});
+        const m=ppExtMergeReadingn({sid:rn.id,readings:_cache.readings,textbooks:_cache.textbooks,library:_cache.library,assigns:[],cards:_cache.vocab_cards},
+          Object.entries(byDay).map(([date,books])=>({date,books})),d.words,today);
+        const words=(rnSince>0?m.expose.map(w=>({word:w})):[]).concat(m.add.map(w=>{const lm=ppLocalWordMeaning(w.word);
+          return {word:w.word,ko:(lm&&lm.ko)||'',pos:(lm&&lm.pos)||'',srcType:'readingn',srcUnit:w.srcUnit,date:w.date};}));
+        if(words.length)await syncVocabCards(rn.id,words,[],today,'리딩앤','expose',{noExternal:true,via:'readingn',skipTrashed:true});
+        d.words.forEach(w=>{if(+w.registeredAt>rnSince)rnSince=+w.registeredAt;});
+        res.newWords+=m.stats.newWords;
+        try{const c2=(await supaGetSetting('extSyncAt'))||{};await supaSetSetting('extSyncAt',{...c2,rnWordsSince:rnSince});}catch(e){}
+      }catch(e){res.codes.push('words');res.errors.push('리딩앤 단어 '+(EXT_WHY[e.message]||e.message));}
+    }
+    try{await extVocabPending();}catch(e){console.warn('extVocabPending:',e);}
+  }
+  const at=new Date().toISOString();
+  _ext.running=false;_ext.res=res;_ext.otherOpen=false;
+  if(res.errors.length)_ext.fail=res.codes[0]||'blocked';else{_ext.last=at;_ext.by='teacher';}
+  try{_ext.cfg=(await supaGetSetting('extSyncAt'))||_ext.cfg;if(_ext.cfg&&_ext.cfg.by)_ext.by=_ext.cfg.by;}catch(e){}
+  extPaint();
+  if(!opts.auto){
+    try{renderAssignTab();}catch(e){}
+    if(!res.errors.length)toast('클래스5·리딩앤을 맞췄어요');
+  }
+}
+// 클래스5 로 새로 끝난 단원(vocabNew — 서버가 표시만 해 둔 줄)의 단어를 그 몫만 한 번 쌓는다. vocabAt 을 적어 두 번 넣지 않는다.
+async function extVocabPending(){
+  if(_extOff())return 0;
+  const today=ppToday();let n=0;
+  for(const a of ppLive(_cache.assignments||[]).filter(x=>x.type==='class5'||x.category==='class5')){
+    const fresh=(a.schedule||[]).filter(x=>x&&x.vocabNew&&!x.vocabAt);
+    if(!fresh.length)continue;
+    const words=[];
+    fresh.forEach(x=>{const dd=_extDoneDay(x);_unitWordsOf(a.sid,{book:x.book,unit:x.unit},x.date).forEach(w=>words.push({...w,source:x.book,date:dd}));});
+    if(words.length)await syncVocabCards(a.sid,words,[],today,'클래스5','expose',{noExternal:true,via:'class5',skipTrashed:true});
+    fresh.forEach(x=>{x.vocabAt=today;delete x.vocabNew;});
+    try{await supaUpsert('assignments',a.id,a,a.sid);n++;}catch(e){console.warn('extVocabPending save:',e);}
+  }
+  return n;
+}
 // 앱이 불러온 원서 DB 줄에 없는 책 — 서버 원서 DB 에서 rnId·제목으로 한 번 더 찾는다 (한 요청으로)
 async function _extLibLookup(days){
   const miss=[];
@@ -29850,6 +29947,11 @@ async function extSyncRun(opts){
   if(_ext.running||_extOff())return;
   if((await extProbe())!=='ready')return;
   _ext.running=true;_ext.fail='';_ext.msg='맞추는 중…';extPaint();
+  if(!opts.legacy){
+    const d=await _extCall({run:true,...(opts.full?{full:true}:{})});
+    if(d&&d.error!=='bad'){await _extAfterServer(d,opts);return;}
+    // 함수가 run 을 모른다 — Aside 가 새 함수를 올리기 전에도 깨지지 않게 지금의 길로 한 번
+  }
   const today=ppToday();
   const res={c5done:0,newHw:0,rnBooks:0,newWords:0,other:[],errors:[],codes:[]};
   let cfg={};
@@ -30006,8 +30108,12 @@ async function extAutoMaybe(){
   if(_extOff()||!_extLinked())return;
   let cfg=null;
   try{cfg=await supaGetSetting('extSyncAt');}catch(e){return;}
+  _ext.cfg=cfg||null;_ext.by=(cfg&&cfg.by)||'';
   const last=cfg&&cfg.at?Date.parse(cfg.at):0;
   if(cfg&&cfg.at){_ext.last=cfg.at;extPaint();}
+  if(cfg&&+cfg.failStreak>=2){try{renderDashToday&&document.getElementById('dash-today')&&renderDash();}catch(e){}}
+  // 서버(하루 두 번)가 새로 끝낸 클래스5 단원 — 그 몫의 단어만 앱에서 한 번 쌓는다
+  try{await extVocabPending();}catch(e){console.warn('extVocabPending:',e);}
   if(!(typeof ppAccessToken==='function'&&ppAccessToken()))return;   // 토큰이 없으면 조용히 건너뛴다 (함수 요청 0)
   if((await extProbe())!=='ready')return;
   if(last&&Date.now()-last<EXT_EVERY_MS){extPaint();return;}
