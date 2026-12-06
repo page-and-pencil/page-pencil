@@ -173,6 +173,18 @@ function parentNeltBlock(s){
   </div>`;
 }
 // 인쇄 리포트용 한 줄 요약 — 기록이 있을 때만. 숫자는 여기서 계산한다.
+// 학습 리포트의 '학교 시험' 줄 [[이름, 글]] — '·' 대신 쉼표 (2026-12-06 feat/report-brand)
+function _pOtherScoreRows(sid,s,inScope){
+  const ok=d=>(typeof inScope==='function')?inScope(d):true;
+  const sch=_pSchoolTests(sid).filter(t=>ok(t.date));
+  const mock=_pMockTests(sid).filter(t=>ok(t.date));
+  const nelt=_pNeltRows(s).filter(n=>ok(n.date));
+  const rows=[];
+  if(sch.length)rows.push(['학교 내신',sch.map(t=>{const p=_pTestPct(t);return [(_pSemLabel(t.date)||t.date),t.schoolAchv?'성취도 '+t.schoolAchv:'',p!=null?p+'%':''].filter(Boolean).join(' ');}).join(', ')]);
+  if(mock.length)rows.push(['모의고사',mock.map(t=>(t.date||'').slice(0,7)+' '+Number(t.mockGrade)+'등급').join(', ')+' (1등급이 가장 높아요)']);
+  if(nelt.length)rows.push(['NELT',nelt.map(n=>[((n.date||'').slice(0,4)+' '+(n.term||'')).trim(),n.score!=null?Number(n.score)+'점':'',n.level||''].filter(Boolean).join(' ')).join(', ')]);
+  return rows;
+}
 function _pPrintOtherScores(sid,s,inScope){
   const ok=d=>(typeof inScope==='function')?inScope(d):true;
   const sch=_pSchoolTests(sid).filter(t=>ok(t.date));
@@ -1069,7 +1081,69 @@ function loadParentWithNotice(sid){
 }
 
 // ── PRINT ──
-async function printReport(sidArg,month){
+// 학습 리포트 — 직결영어 모양 (2026-12-06 feat/report-brand · 시안 학습리포트_시안_20261206.html)
+// 숫자는 코드가 센다: 수업·출석률·숙제 = ppMonthMetrics, 읽은 원서·읽은 단어 = ppOrigReads. 인쇄할 때 글을 새로 짓지 않는다(AI 0).
+// opts.preview — 새 탭에 보여 주기만 하고 인쇄 창은 부르지 않는다
+const PR_ESC=v=>String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+// 받침이 있으면 '을', 없으면 '를'
+function _prJosa(w){const c=String(w||'').trim().slice(-1).charCodeAt(0);if(c>=0xAC00&&c<=0xD7A3)return (c-0xAC00)%28?'을':'를';return '를';}
+// 단원 목록 → '처음 부터 끝 까지' (교재 단원 순서로 이어진 셋 이상) · 떨어진 단원은 쉼표
+function _prUnitRange(units,tb){
+  const list=(units||[]).filter(Boolean);
+  if(!list.length)return '';
+  const num=u=>{const m=/(\d+)/.exec(String(u));return m?+m[1]:null;};
+  const pre=u=>String(u).replace(/\d[\s\S]*$/,'').trim().toLowerCase();
+  let idx=list.map(u=>{const i=(tb&&typeof ppUnitIdx==='function')?ppUnitIdx(tb,u):-1;return i;});
+  if(idx.some(i=>i<0)){
+    // 교재 단원 순서를 모르면 이름의 번호로 (머리말이 같을 때만)
+    const p0=pre(list[0]);
+    idx=list.map(u=>(pre(u)===p0&&num(u)!=null)?num(u):null);
+    if(idx.some(i=>i==null))return list.join(', ');
+  }
+  const pairs=list.map((u,i)=>({u,i:idx[i]})).sort((a,b)=>a.i-b.i);
+  const runs=[];
+  pairs.forEach(p=>{const r=runs[runs.length-1];if(r&&p.i===r[r.length-1].i+1)r.push(p);else if(!(r&&p.i===r[r.length-1].i))runs.push([p]);});
+  return runs.map(r=>r.length>=3?(r[0].u+' 부터 '+r[r.length-1].u+' 까지'):r.map(p=>p.u).join(', ')).join(', ');
+}
+// 이번 달에 새로 받은 배지 — 날짜를 아는 배지(원서·수업·테스트·만점·숙제)만. 날짜를 모르면 빈 목록
+function _prNewBadges(sid,month){
+  if(!month||month==='all'||typeof getBadges!=='function')return [];
+  const from=month+'-01',to=month+'-31';
+  const all=getBadges(sid);
+  const on=new Set(all.filter(b=>b.unlocked).map(b=>b.id));
+  const firstBy=new Map();
+  (typeof ppOrigReads==='function'?ppOrigReads(sid):[]).forEach(r=>{if(!r.date)return;const d=firstBy.get(r.key);if(!d||r.date<d)firstBy.set(r.key,r.date);});
+  const rdDates=[...firstBy.values()];
+  const les=DB.less().filter(l=>l.sid===sid&&l.att!=='absent').map(l=>l.date||'');
+  const tsts=DB.tsts().filter(t=>t.sid===sid);
+  const tst=tsts.map(t=>t.date||'');
+  const pf=tsts.filter(t=>pct(t.vocabCorrect,t.vocabTotal)===100).map(t=>t.date||'');
+  const hw=ppLive(_cache.assignments).filter(a=>a.sid===sid&&a.completedAt).map(a=>String(a.completedAt).slice(0,10));
+  const ser={rd:rdDates,les,tst,pf,hw};
+  const out=[];
+  all.forEach(b=>{
+    const m=/^([a-z]+)(\d+)$/.exec(b.id);if(!m||!ser[m[1]]||!on.has(b.id))return;
+    const t=+m[2],d=ser[m[1]];
+    const before=d.filter(x=>x&&x<from).length,after=d.filter(x=>x&&x<=to).length;
+    if(before<t&&after>=t)out.push(b.name);
+  });
+  return out;
+}
+// 전체 기간 — 달마다의 ppMonthMetrics 를 더한다 (같은 셈)
+function _prMetricsAll(s){
+  const months=new Set();
+  DB.less().filter(l=>l.sid===s.id&&l.date).forEach(l=>months.add(l.date.slice(0,7)));
+  ppLive(_cache.assignments).filter(a=>a.sid===s.id).forEach(a=>(a.schedule||[]).forEach(r=>r&&r.date&&months.add(r.date.slice(0,7))));
+  const t=ppToday().slice(0,7);
+  let aD=0,aT=0,hD=0,hT=0;
+  [...months].filter(m=>m<=t).forEach(m=>{const x=ppMonthMetrics(s,m);if(!x)return;if(x.att){aD+=x.att.done;aT+=x.att.total;}if(x.hw){hD+=x.hw.done;hT+=x.hw.total;}});
+  const tsts=DB.tsts().filter(x=>x.sid===s.id);
+  const vAvg=(typeof ppAvgPct==='function')?ppAvgPct(tsts,'vocab'):null;
+  return {att:aT?{pct:Math.round(aD/aT*100),done:aD,total:aT}:null,hw:hT?{pct:Math.round(hD/hT*100),done:hD,total:hT}:null,
+    vocab:vAvg==null?null:{pct:vAvg,total:(typeof ppScored==='function')?ppScored(tsts,'vocab').length:0}};
+}
+async function printReport(sidArg,month,opts){
+  const o=opts||{};
   const sid=sidArg||currentParentSid||currentSpStuId;
   if(!sid){toast('학생을 선택해 주세요');return;}
   const s=DB.stus().find(x=>x.id===sid);if(!s)return;
@@ -1078,143 +1152,142 @@ async function printReport(sidArg,month){
   const scoped=month!=='all';
   const inScope=d=>!scoped||(d||'').startsWith(month);
   const periodLabel=scoped?`${month.slice(0,4)}년 ${parseInt(month.slice(5))}월`:'전체 기간';
-  toast('리포트 생성 중...');
+  const E=PR_ESC;
   const byDateDesc=(a,b)=>(b.date||'').localeCompare(a.date||'');
-  const lesAll=DB.less().filter(l=>l.sid===sid).sort(byDateDesc);
-  const les=lesAll.filter(l=>inScope(l.date));
-  // 인쇄도 점수 칸은 자체 시험만 — 내신·모의고사·NELT 는 아래 별도 줄로 (2026-11-08)
-  const tstsAll=DB.tsts().filter(t=>t.sid===sid&&inScope(t.date)).sort(byDateDesc);
-  const tsts=tstsAll.filter(t=>(typeof ppTestKindOf!=='function')||ppTestKindOf(t)==='inhouse');
-  // 같은 원서를 여러 수업에 걸쳐 읽으면 기록이 중복됨 — 제목별 최신 기록 1건으로 정리 (권수·진도 정확화)
+  const les=DB.less().filter(l=>l.sid===sid&&inScope(l.date)).sort(byDateDesc);
+  const tstsAll=DB.tsts().filter(t=>t.sid===sid&&inScope(t.date));
   // 읽은 원서 — ppOrigReads 한 곳 (2026-12-06 feat/orig-one): 그 달에 다시 읽은 책도 그 달 권 수에 든다
   const _orR=scoped?ppOrigReads(sid,{from:month+'-01',to:month+'-31'}):ppOrigReads(sid);
   const _orC=ppOrigCount(_orR);
-  const rds=ppOrigBooks(_orR).map(r=>({...r,arLevel:r.arLevel||'',progress:r.progress||''}));
+  const rds=ppOrigBooks(_orR);
   if(scoped&&!les.length&&!rds.length&&!tstsAll.length){toast(`${periodLabel}에는 기록이 없습니다`);return;}
-  const badges=getBadges(sid).filter(b=>b.unlocked);
-  const today=new Date();
-  const avgV=ppAvgPct(tsts,'vocab');                  // 미응시 제외, 없으면 null
-  const _scoredPR=(typeof ppScored==='function')?ppScored(tsts,'vocab'):tsts.filter(t=>t&&!t.absent&&(t.vocabTotal||0)>0);
-  const latTst=_scoredPR[0];                          // 점수 칸은 응시한 시험만
-  // 수업별 선생님 코멘트 — 최근 3건만 (전체 나열은 리포트가 길어져 생략)
-  let cmtLes=les.filter(l=>(l.polishedCmt||l.cmt||'').trim()).slice(0,3);
-  cmtLes=cmtLes.slice().sort((a,b)=>(a.date||'').localeCompare(b.date||''));
-  // 교재 진도 집계 (기간 내) — 원서(_book)는 제외, '읽은 원서' 섹션에서 별도 표시
+  toast(o.preview?'리포트 미리 보기...':'리포트 생성 중...');
+  // 선생님 글 — 저장된 월간 리포트 본문을 그대로 싣는다 (인쇄할 때 짓지 않는다 · teacherNote 는 읽지 않는다)
+  const _rpt=scoped?((typeof DB.reports==='function')?DB.reports():[]).find(r=>r.sid===sid&&r.month===month):null;
+  const _rptBody=_rpt?String(_rpt.final||_rpt.draft||''):'';
+  const teacherComment=((typeof _stripNote==='function')?_stripNote(_rptBody):_rptBody).trim();
+  if(scoped&&!teacherComment)toast(`${periodLabel} 월간 리포트가 없어 선생님 글은 빼고 싣습니다`);
+  // 숫자 띠 — ppMonthMetrics · ppOrigReads
+  const mx=scoped?ppMonthMetrics(s,month):_prMetricsAll(s);
+  const cell=(v,unit,lbl,em)=>`<div><b>${v==null?'—':E(v)+(unit?`<small>${unit}</small>`:'')}</b><span>${lbl}</span><em>${v==null?'기록 없음':E(em)}</em></div>`;
+  const nums=[
+    cell(mx&&mx.att?mx.att.total:null,'회','수업',mx&&mx.att?'출석 '+mx.att.done+'회':''),
+    cell(mx&&mx.att?mx.att.pct:null,'%','출석률',mx&&mx.att?mx.att.total+'회 가운데 '+mx.att.done+'회':''),
+    cell(mx&&mx.hw?mx.hw.pct:null,'%','숙제',mx&&mx.hw?mx.hw.total+'개 가운데 '+mx.hw.done+'개':''),
+    cell(_orC.books||null,'권','읽은 원서','처음 '+_orC.first+'권, 다시 '+_orC.again+'권'),
+    (mx&&mx.vocab)?cell(mx.vocab.pct,'%','단어 테스트','시험 '+mx.vocab.total+'회')
+      :cell(_orC.words?_orC.words.toLocaleString('en-US'):null,'','읽은 단어','원서 본문 기준'),
+  ].join('');
+  // 교재 진도 — 원서(_book)는 빼고 '읽은 원서' 에서. 단원은 교재 단원 순서로 이어지면 '부터 … 까지'
   const matMap={};
-  les.forEach(l=>{Object.entries(l.materials||{}).forEach(([k,v])=>{
-    if(!v.book)return;
+  les.slice().reverse().forEach(l=>{Object.entries(l.materials||{}).forEach(([k,v])=>{
+    if(!v||!v.book)return;
     if(k==='_book'||k.startsWith('_book_'))return;
     const baseK=k.replace(/_\d+$/,'');
     const label=typeof SLBL!=='undefined'?SLBL[baseK]||'':'';
-    if(!matMap[v.book])matMap[v.book]={label,book:v.book,units:[]};
+    if(!matMap[v.book])matMap[v.book]={label,book:v.book,bookId:v.bookId||'',units:[]};
+    if(v.bookId&&!matMap[v.book].bookId)matMap[v.book].bookId=v.bookId;
     if(v.unit&&!matMap[v.book].units.includes(v.unit))matMap[v.book].units.push(v.unit);
   });});
-  // 진도는 기록된 문자열 그대로 사용 — ', ' 분해는 "Long Vowel o, u" 같은 유닛명을 파편내므로 금지
-  // 선생님 종합 코멘트 — 저장된 월간 리포트 본문을 그대로 싣는다.
-  // 전에는 인쇄할 때마다 AI 를 새로 불러 글을 지었다. 선생님이 읽어 보지 않은 글이 학부모에게
-  // 나가고, 숫자("총 35개 단어, 정답률 88%")와 교재 단어(bounce, clap)까지 섞여 들어갔다.
-  // 인쇄는 이제 짓지 않는다 — 리포트 편집기에서 선생님이 확정한 본문만 쓴다.
-  const _rpt=scoped?((typeof DB.reports==='function')?DB.reports():[]).find(r=>r.sid===sid&&r.month===month):null;
-  const _rptBody=_rpt?String(_rpt.final||_rpt.draft||''):'';   // teacherNote 는 읽지 않는다
-  const teacherComment=(typeof _stripNote==='function')?_stripNote(_rptBody):_rptBody.trim();
-  // 출석률·숙제 완료율·단어 평균 — 편집기·학부모 화면과 같은 계산(ppMonthMetrics)
-  const _mx=(scoped&&typeof ppMonthMetrics==='function')?ppMonthMetrics(s,month):null;
-  if(scoped&&!teacherComment)toast(`${periodLabel} 월간 리포트가 없어 종합 코멘트는 비워 둡니다`);
+  const tbOf=m=>{const L=(_cache.globalTextbooks||[]);return L.find(b=>m.bookId&&b.id===m.bookId)||L.find(b=>b.title===m.book)||null;};
+  const matRows=Object.values(matMap).map(m=>`<tr><td class="k">${E(m.label)}</td><td class="b">${E(m.book)}</td><td class="u">${m.units.length?E(_prUnitRange(m.units,tbOf(m))):'—'}</td><td class="n">${m.units.length||''}</td></tr>`).join('');
+  // 읽은 원서 — 최근에 읽은 순서 12권 · 나머지는 한 문장
+  // 단계 이름 — 숫자뿐인 레벨은 시리즈를 앞에 (영어 여러 낱말 시리즈는 머리글자: Oxford Reading Tree → ORT)
+  const serShort=v=>{const w=String(v||'').trim().split(/\s+/);return (w.length>1&&w.every(x=>/^[A-Za-z]/.test(x)))?w.map(x=>x[0]).join('').toUpperCase():String(v||'').trim();};
+  const lvOf=r=>{const lv=String(r.level||r.arLevel||'').trim();if(!lv)return '';return /^[\d.+]+$/.test(lv)&&r.series?serShort(r.series)+' '+lv:lv;};
+  const firstKeys=new Set(_orR.filter(r=>r.first).map(r=>r.key));
+  const bkCell=r=>`<div>${r.cover?`<img class="cv" src="${E(r.cover)}" alt="">`:'<i class="cv"></i>'}<span>${E(r.title)}<i>${E([lvOf(r),firstKeys.has(r.key)?'처음 읽음':'다시 읽음'].filter(Boolean).join(' '))}</i></span></div>`;
+  let moreLine='';
+  if(rds.length>12){
+    const cnt={};rds.forEach(r=>{const k=lvOf(r);if(k)cnt[k]=(cnt[k]||0)+1;});
+    const top=Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0];
+    moreLine=`<p class="more">이 밖에 ${rds.length-12}권을 더 읽었습니다.${top?` 가장 많이 읽은 단계는 ${E(top[0])} 입니다.`:''}</p>`;
+  }
+  // 수업에서 본 모습 — 최근 세 번
+  const cmtLes=les.filter(l=>(l.polishedCmt||l.cmt||'').trim()).slice(0,3);
+  const dotDate=d=>{const p=String(d||'').split('-');return p.length===3?`${+p[1]}. ${+p[2]}.`:E(d);};
+  // 학교 시험·모의고사·NELT — 기록이 있을 때만 (시안에는 없는 구역, 중고등 학생용)
+  const other=(typeof _pOtherScoreRows==='function')?_pOtherScoreRows(sid,s,inScope):[];
+  // 이번 달에 새로 이룬 것 — 그 달에 새로 받은 배지만 (날짜를 모르는 배지는 세지 않는다)
+  const badgeN=(typeof getBadges==='function')?getBadges(sid).filter(b=>b.unlocked).length:0;
+  const newB=scoped?_prNewBadges(sid,month):[];
+  const newLine=newB.length?newB.map(n=>`<b>${E(n)}</b>`).join(', ')+_prJosa(newB[newB.length-1])+' 이번 달에 넘었습니다. ':'';
+  const cls=(DB.classes?DB.classes():[]).find(c=>c.active!==false&&(c.studentIds||[]).includes(sid));
+  const t=ppToday().split('-');
+  const pubDate=`${t[0]}. ${+t[1]}. ${+t[2]}.`;
+  const whoR=[[s.grade||s.lv||'',s.school||''].filter(Boolean).join(' '),cls?[cls.name||'',(cls.days||[]).join(' ')].filter(Boolean).join(' '):'','펴낸 날 '+pubDate].filter(Boolean).map(E).join('<br>');
   const html=`<!DOCTYPE html><html lang="ko"><head>
-  <meta charset="UTF-8">
-  <title>${s.name} 학습 리포트</title>
-  <style>
-    /* 인쇄 창은 앱 문서가 아니라 새 문서다 — css/tokens.css 를 못 읽는다.
-       전에는 var(--accent) 등이 전부 빈 값이 되어 제목선·점수막대 색이 빠진 채로 인쇄됐다.
-       tokens.css 와 같은 값을 여기에 둔다 (tokens.css 를 바꾸면 이 블록도 함께 고칠 것) */
-    :root{--accent:#1B5E4A;--text:#1B2430;--border:#E6E8EC;
-      --ok:#2F9E68;--okt:#1E7A4D;--tealt:#164C3C;--warn:#C77700;--warnt:#8A5200;}
-    *{margin:0;padding:0;box-sizing:border-box;}
-    body{font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-serif;color:#1a1a2e;padding:32px;max-width:680px;margin:0 auto;font-size:14px;line-height:1.6;}
-    .header{text-align:center;margin-bottom:28px;padding-bottom:20px;border-bottom:2px solid var(--accent);}
-    .logo{font-size:12px;color:#888;letter-spacing:.1em;text-transform:uppercase;margin-bottom:6px;}
-    .name{font-size:26px;font-weight:800;color:var(--text);margin-bottom:4px;}
-    .meta{font-size:13px;color:#888;}
-    .section{margin-bottom:20px;}
-    .section-title{font-size:14px;font-weight:700;color:var(--text);padding:6px 0;border-bottom:1px solid #eee;margin-bottom:12px;display:flex;align-items:center;gap:6px;}
-    .stat-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:4px;}
-    .stat{text-align:center;padding:10px;background:#f8fffe;border-radius:8px;border:1px solid #e0f7f8;}
-    .stat-n{font-size:22px;font-weight:700;color:var(--accent);}
-    .stat-l{font-size:12px;color:#888;margin-top:2px;}
-    .score-bar{height:8px;border-radius:4px;background:#eee;margin-top:4px;}
-    .score-fill{height:100%;border-radius:4px;background:var(--accent);}
-    .comment-box{background:#f0fffe;border:1px solid #cfe9e4;padding:10px 14px;border-radius:8px;margin-bottom:8px;}
-    .comment-date{font-size:12px;color:#888;margin-bottom:4px;}
-    .badge-list{display:flex;flex-wrap:wrap;gap:6px;}
-    .badge{padding:3px 10px;background:#f0fffe;border:1px solid var(--accent);border-radius:20px;font-size:12px;}
-    .book-list{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;}
-    .book-item{padding:6px 10px;background:#f8f8f8;border-radius:6px;font-size:13px;}
-    .footer{text-align:center;margin-top:32px;padding-top:16px;border-top:1px solid #eee;font-size:12px;color:#aaa;}
-    @media print{body{padding:20px;}@page{margin:15mm;}}
-  </style></head><body>
-  <div class="header">
-    <div class="logo">직결영어 · ${periodLabel} 학습 리포트</div>
-    <div class="name">${s.name}</div>
-    <div class="meta">${s.grade||s.lv||''} ${s.school?'· '+s.school:''} · 출력일 ${today.toLocaleDateString('ko-KR')}</div>
-  </div>
-  <div class="section">
-    <div class="section-title">${luIcon('bar-chart-3',15)||''} ${periodLabel} 현황</div>
-    <div class="stat-grid">
-      <div class="stat"><div class="stat-n">${les.filter(l=>l.att!=='absent').length}</div><div class="stat-l">${scoped?'이 달 수업':'수업 횟수'}</div></div>
-      <div class="stat"><div class="stat-n">${lesAll.filter(l=>l.att!=='absent').length}</div><div class="stat-l">누적 출석</div></div>
-      <div class="stat"><div class="stat-n">${rds.length}</div><div class="stat-l">${scoped?'이 달 원서':'읽은 원서'}</div>${scoped&&rds.length?`<div class="stat-s" style="font-size:11px;color:#888">처음 ${_orC.first}권 · 다시 ${_orC.again}권</div>`:''}</div>
-      <div class="stat"><div class="stat-n" style="color:${avgV>=80?'var(--okt)':avgV>=60?'var(--tealt)':'var(--warnt)'}">${avgV!=null?avgV+'%':'—'}</div><div class="stat-l">단어 평균</div></div>
-    </div>
-  </div>
-  ${_mx?`<div class="section">
-    <div class="section-title">${luIcon('target',15)||''} ${periodLabel} 지표</div>
-    <div class="stat-grid" style="grid-template-columns:repeat(3,1fr)">
-      ${[['att','출석률'],['hw','숙제 완료율'],['vocab','단어 평균']].map(([k,lb])=>{
-        const v=_mx[k];
-        const sub=v?(k==='vocab'?'시험 '+v.total+'회':v.done+'/'+v.total):'기록 없음';
-        return `<div class="stat"><div class="stat-n">${v?v.pct+'%':'—'}</div><div class="stat-l">${lb}</div><div style="font-size:11px;color:#aaa;margin-top:1px">${sub}</div></div>`;
-      }).join('')}
-    </div>
-  </div>`:''}
-  ${latTst?`<div class="section">
-    <div class="section-title">📝 최근 테스트 (${latTst.date})</div>
-    <div style="display:flex;gap:16px;margin-bottom:8px">
-      ${(((typeof ppAreasOf==='function')?ppAreasOf(latTst):[['vocab','단어'],['grammar','어법']])).map(([f,l])=>{
-        const p=pct(latTst[f+'Correct'],latTst[f+'Total']);
-        return `<div style="flex:1"><div style="display:flex;justify-content:space-between;margin-bottom:4px"><span>${l}</span><span style="font-weight:700">${p}%</span></div><div class="score-bar"><div class="score-fill" style="width:${p}%;background:${p>=80?'var(--ok)':'var(--warn)'}"></div></div></div>`;}).join('')}
-    </div>
-    ${(latTst.wrongWords||[]).length?`<div style="font-size:13px">다시 볼 단어: <strong>${latTst.wrongWords.slice(0,10).join(', ')}</strong></div>`:''}
-  </div>`:''}
-  ${(typeof _pPrintOtherScores==='function')?_pPrintOtherScores(sid,s,inScope):''}
-  ${teacherComment?`<div class="section">
-    <div class="section-title">💬 선생님 종합 코멘트</div>
-    <div class="comment-box" style="font-size:14px;line-height:1.8">${teacherComment.replace(/\n/g,'<br>')}</div>
-  </div>`:''}
-  ${cmtLes.length?`<div class="section">
-    <div class="section-title">🗒 수업별 선생님 코멘트</div>
-    ${cmtLes.map(l=>`<div class="comment-box"><div class="comment-date">${l.date}</div><div style="font-size:13px;line-height:1.75">${(l.polishedCmt||l.cmt).replace(/\n/g,'<br>')}</div></div>`).join('')}
-  </div>`:''}
-  ${Object.keys(matMap).length?`<div class="section">
-    <div class="section-title">📚 ${scoped?periodLabel+' ':''}교재 진도</div>
-    <table style="width:100%;border-collapse:collapse;font-size:13px">
-      <thead><tr style="background:#f0fffe"><th style="text-align:left;padding:5px 8px;border-bottom:1px solid var(--border)">구분</th><th style="text-align:left;padding:5px 8px;border-bottom:1px solid var(--border)">교재명</th><th style="text-align:left;padding:5px 8px;border-bottom:1px solid var(--border)">진도 기록</th></tr></thead>
-      <tbody>${Object.values(matMap).map(m=>`<tr style="border-bottom:1px solid #eee"><td style="padding:5px 8px;color:#888;vertical-align:top;white-space:nowrap">${m.label}</td><td style="padding:5px 8px;font-weight:600;vertical-align:top">${m.book}</td><td style="padding:6px 8px;color:#475569">${m.units.length?m.units.map(u=>`<span style="display:inline-block;background:#f4fafb;border:1px solid #dcedf1;border-radius:10px;padding:1px 8px;margin:2px 4px 2px 0;font-size:12px;line-height:1.6">${u}</span>`).join(''):'—'}</td></tr>`).join('')}</tbody>
-    </table>
-  </div>`:''}
-  ${rds.length?`<div class="section">
-    <div class="section-title">📗 ${scoped?periodLabel+' ':''}읽은 원서 (${rds.length}권)</div>
-    <div class="book-list">${rds.slice(0,12).map(r=>`<div class="book-item">${luIcon('book-open',15)||''} ${r.title}${(r.arLevel||r.ar)?` <span style="color:var(--accent);font-size:12px">AR ${r.arLevel||r.ar}</span>`:''}${r.progress?`<div style="font-size:12px;color:#888">${r.progress}</div>`:''}</div>`).join('')}${rds.length>12?`<div class="book-item" style="color:#888">외 ${rds.length-12}권</div>`:''}</div>
-  </div>`:''}
-  ${badges.length?`<div class="section">
-    <div class="section-title">🏅 달성 뱃지</div>
-    <div class="badge-list">${badges.map(b=>`<div class="badge">${b.icon} ${b.name}</div>`).join('')}</div>
-  </div>`:''}
-  <div class="footer">직결영어 · 배운 것이 바로 쓰이는 영어</div>
-  </body></html>`;
-  const w=window.open('','_blank','width=720,height=900');
+<meta charset="UTF-8"><title>${E(s.name)} 학습 리포트</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Text:ital,wght@0,400;0,700;1,400&family=Noto+Serif+KR:wght@400;600&display=swap" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" rel="stylesheet">
+<style>
+:root{--c:#00704F;--cd:#0C241B;--ink:#151B23;--sub:#4A4F57;--mute:#8A8D92;--paper:#F1EFEA;--tile:#F6F6F3;--line:#E2E0DB}
+*{margin:0;padding:0;box-sizing:border-box}
+@page{size:A4 portrait;margin:14mm 15mm}
+body{font-family:'Pretendard Variable','Pretendard','Malgun Gothic',sans-serif;color:var(--ink);font-size:10.5pt;line-height:1.65;-webkit-print-color-adjust:exact;print-color-adjust:exact;background:#fff}
+.sheet{width:180mm;margin:0 auto}
+@media screen{body{background:var(--paper);padding:20px}.sheet{background:#fff;padding:14mm 15mm;width:210mm;max-width:100%;border:1px solid var(--line)}}
+.serif{font-family:'Libre Caslon Text','Noto Serif KR','Nanum Myeongjo','Batang',serif}
+.top{display:flex;justify-content:space-between;align-items:baseline;padding-bottom:9pt;border-bottom:1px solid var(--ink)}
+.brand{font-family:'Noto Serif KR','Nanum Myeongjo','Batang',serif;font-weight:600;font-size:12pt;letter-spacing:.02em;color:var(--cd)}
+.brand small{font-family:'Pretendard Variable','Pretendard','Malgun Gothic',sans-serif;font-weight:400;font-size:8.5pt;color:var(--sub);margin-left:8pt;letter-spacing:0}
+.doc{font-size:8.5pt;color:var(--sub)}
+.who{display:flex;justify-content:space-between;align-items:flex-end;margin:20pt 0 16pt}
+.who h1{font-family:'Noto Serif KR','Nanum Myeongjo','Batang',serif;font-weight:600;font-size:25pt;line-height:1.15;letter-spacing:-.01em}
+.who h1 span{display:block;font-family:'Pretendard Variable','Pretendard','Malgun Gothic',sans-serif;font-weight:400;font-size:9.5pt;color:var(--sub);letter-spacing:0;margin-bottom:5pt}
+.who p{font-size:8.5pt;color:var(--sub);text-align:right;line-height:1.5}
+.nums{display:grid;grid-template-columns:repeat(5,1fr);border-top:1px solid var(--line);border-bottom:1px solid var(--line);break-inside:avoid}
+.nums div{padding:10pt 0 9pt 10pt;border-left:1px solid var(--line)}
+.nums div:first-child{border-left:0;padding-left:0}
+.nums b{display:block;font-family:'Libre Caslon Text','Noto Serif KR','Nanum Myeongjo','Batang',serif;font-weight:400;font-size:19pt;line-height:1.1;color:var(--cd)}
+.nums b small{font-family:'Pretendard Variable','Pretendard','Malgun Gothic',sans-serif;font-size:9pt;color:var(--sub);margin-left:2pt}
+.nums span{display:block;font-size:8.5pt;color:var(--sub);margin-top:3pt}
+.nums em{display:block;font-style:normal;font-size:7.5pt;color:var(--mute)}
+h2{font-family:'Noto Serif KR','Nanum Myeongjo','Batang',serif;font-weight:600;font-size:11.5pt;margin:20pt 0 7pt;display:flex;justify-content:space-between;align-items:baseline}
+h2 small{font-family:'Pretendard Variable','Pretendard','Malgun Gothic',sans-serif;font-weight:400;font-size:8.5pt;color:var(--sub)}
+.note{font-family:'Noto Serif KR','Nanum Myeongjo','Batang',serif;font-size:10.5pt;line-height:1.85;color:var(--ink);border-top:1px solid var(--line);padding-top:9pt}
+.note p+p{margin-top:7pt}
+.sign{margin-top:8pt;font-size:8.5pt;color:var(--sub);text-align:right}
+table{width:100%;border-collapse:collapse;font-size:9.5pt}
+th{font-weight:400;font-size:8pt;color:var(--sub);text-align:left;padding:5pt 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+td{padding:6pt 0;border-bottom:1px solid var(--line);vertical-align:top}
+td.k{width:15%;color:var(--sub)}td.b{width:37%;font-weight:600}td.u{color:var(--ink)}td.n{width:11%;text-align:right;color:var(--sub);font-variant-numeric:tabular-nums}
+.bk{display:grid;grid-template-columns:repeat(4,1fr);gap:7pt 12pt;border-top:1px solid var(--line);padding-top:9pt}
+.bk div{display:flex;gap:6pt;align-items:center;min-width:0}
+.cv{flex:0 0 18pt;width:18pt;height:24pt;border:1px solid var(--line);object-fit:cover;display:block}
+.bk span{min-width:0;font-size:9pt;line-height:1.3;overflow:hidden}
+.bk span i{display:block;font-style:normal;font-size:7.5pt;color:var(--mute)}
+.more{font-size:8.5pt;color:var(--sub);margin-top:7pt}
+.cm{border-top:1px solid var(--line)}
+.cm div{display:grid;grid-template-columns:15% 1fr;padding:7pt 0;border-bottom:1px solid var(--line);font-size:9.5pt;line-height:1.7}
+.cm time{color:var(--sub);font-variant-numeric:tabular-nums}
+.new{font-size:9.5pt;border-top:1px solid var(--line);padding-top:8pt}
+.new b{font-weight:600;color:var(--c)}
+.foot{margin-top:22pt;padding-top:8pt;border-top:1px solid var(--ink);display:flex;justify-content:space-between;font-size:8pt;color:var(--sub);break-inside:avoid}
+.foot .serif{color:var(--cd)}
+section{break-inside:avoid}
+</style></head><body><div class="sheet">
+<div class="top"><div class="brand">직결영어<small>배운 것이 바로 쓰이는 영어</small></div><div class="doc">학습 리포트</div></div>
+<div class="who"><h1><span>${E(periodLabel)}</span>${E(s.name)}</h1><p>${whoR}</p></div>
+<div class="nums">${nums}</div>
+${teacherComment?`<section class="pr-note"><h2>선생님 글</h2><div class="note">${teacherComment.split(/\n{2,}/).map(p=>`<p>${E(p).replace(/\n/g,'<br>')}</p>`).join('')}</div><div class="sign">직결영어 선생님</div></section>`:''}
+${matRows?`<section class="pr-mat"><h2>교재 진도<small>${scoped?'이번 달':'지금까지'} 수업에서 나간 범위</small></h2><table><thead><tr><th>영역</th><th>교재</th><th>범위</th><th style="text-align:right">단원 수</th></tr></thead><tbody>${matRows}</tbody></table></section>`:''}
+${rds.length?`<section class="pr-books"><h2>읽은 원서<small>${rds.length}권, 최근에 읽은 순서</small></h2><div class="bk">${rds.slice(0,12).map(bkCell).join('')}</div>${moreLine}</section>`:''}
+${cmtLes.length?`<section class="pr-cm"><h2>수업에서 본 모습<small>최근 ${['','한','두','세'][cmtLes.length]} 번</small></h2><div class="cm">${cmtLes.map(l=>`<div><time>${dotDate(l.date)}</time><p>${E(l.polishedCmt||l.cmt).replace(/\n/g,'<br>')}</p></div>`).join('')}</div></section>`:''}
+${other.length?`<section class="pr-school"><h2>학교 시험</h2><table><tbody>${other.map(([k,v])=>`<tr><td class="k">${E(k)}</td><td class="u">${E(v)}</td></tr>`).join('')}</tbody></table></section>`:''}
+${badgeN?`<section class="pr-new"><h2>${scoped?'이번 달에 새로 이룬 것':'지금까지 이룬 것'}</h2><div class="new">${newLine}지금까지 받은 배지는 모두 ${badgeN}개입니다.</div></section>`:''}
+<div class="foot"><span>직결영어 ${E(periodLabel)} 학습 리포트</span><span class="serif">배운 것이 바로 쓰이는 영어</span></div>
+</div></body></html>`;
+  const w=o.preview?window.open('','_blank'):window.open('','_blank','width=820,height=960');
+  if(!w){toast('새 창이 막혔어요 — 팝업을 허용해 주세요');return;}
   w.document.write(html);
   w.document.close();
-  setTimeout(()=>w.print(),600);
+  if(o.preview)return;
+  // 글꼴이 다 온 뒤에 인쇄 (최대 3초)
+  try{const f=w.document&&w.document.fonts;if(f&&f.ready)await Promise.race([f.ready,new Promise(r=>setTimeout(r,3000))]);}catch(e){}
+  try{w.focus&&w.focus();}catch(e){}
+  w.print();
 }
 
 // ── PARENT ACK (수업 확인) ──
