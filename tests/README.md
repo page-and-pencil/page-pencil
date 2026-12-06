@@ -91,6 +91,7 @@ core 29/29 통과 · 실제 서버 쓰기 0건 · 줄 수 전후 같음(item_ban
 | `verify_flow` | core | Page & Pencil — ’같은 사실은 한 곳에서’ 점검 (node verify_flow.js) |  |
 | `verify_gifts` | core | 선물(상품) 알림이 선생님·학생 화면에 새지 않는지 · 390px 넘침 |  |
 | `verify_goal` | core | 학습 목표 제거 · 학습 방향 유지 확인. 실DB 쓰기 차단. |  |
+| `verify_google_login` | core | 선생님 구글 로그인 — 단추 · authorize(provider=google) · 돌아오면 선생님(role teacher)일 때만 선생님 화면, 주소 토큰 지움 · 아닌 계정·취소 안내 — 가짜 응답만 |  |
 | `verify_guided` | core | 만들기(마법사) 점검 — 가짜 문항만 쓴다. 실제 학생 데이터·기출 원문은 쓰지 않는다. |  |
 | `verify_hw3` | core | ① 마감일 없는 반복 숙제 ② 캘린더에서 리딩앤·원서읽기 한 칩 ③ 클래스5 색 복구. 실DB 쓰기 차단. |  |
 | `verify_hwedit` | core | 숙제 자유 수정 검증 — 날짜별 일정 줄 수정·삭제·추가, 완료 표시 보존, 구분 직접 입력. |  |
