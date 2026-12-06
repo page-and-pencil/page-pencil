@@ -1903,7 +1903,7 @@ function ppHwMatchesRule(a){
   const sch=(_hwSchedOf(a)||[]).filter(s=>s&&s.date).slice().sort((x,y)=>String(x.date).localeCompare(String(y.date)));
   if(sch.length<2)return false;
   const cls=(typeof DB!=='undefined'?DB.classes():[]).find(c=>c.active!==false&&(c.studentIds||[]).includes(a.sid));
-  const ok=(d,ds)=>ppRuleHit(rule,d,ds,cls,a);
+  const ok=(d,ds)=>ppHwDayHit(a,ds,cls)>0;   // 기간 따로(recurSpans)도 규칙으로 본다
   const have=new Set(sch.map(s=>s.date));
   const first=sch[0].date,last=sch[sch.length-1].date;
   const d=new Date(first+'T12:00:00');
@@ -4605,15 +4605,80 @@ function ppRuleDows(rule,days,cls){
   if(rule==='class')return all.filter(d=>cd.indexOf(d)>=0);
   return all;
 }
-// 요일 부품이 처음 보일 값 — 규칙 그대로인 숙제는 규칙, 손으로 고친 숙제는 **실제 앞날 요일**(custom)
+// ── 기간 따로 (2026-12-06 fix/hw-days-2) ── a.recurSpans:[{from,to,days:[…],wdayN:{…}}]
+// 그 날짜에 걸리는 기간이 있으면 그 요일·몫을, 없으면 기본 규칙을 쓴다. 겹치면 뒤에 있는 것이 이긴다.
+function ppHwSpanAt(a,ds){
+  const sp=(a&&a.recurSpans)||[];
+  for(let i=sp.length-1;i>=0;i--){const x=sp[i];if(x&&x.from&&x.to&&ds>=x.from&&ds<=x.to)return x;}
+  return null;
+}
+// 그 날 낼 몫 (0 = 안 냄) — 다시 깔기(ppHwRelay·ppHwDaysPlan)와 규칙 대조가 모두 이 함수 하나로
+function ppHwDayHit(a,ds,cls){
+  const d=new Date(ds+'T12:00:00');
+  const sp=ppHwSpanAt(a,ds);
+  if(sp){
+    const dow=PP_DOWS[d.getDay()];
+    if((sp.days||[]).indexOf(dow)<0)return 0;
+    const v=+((sp.wdayN||{})[dow]||1);return (v>=1&&v<=3)?v:1;
+  }
+  return ppRuleHit((a&&a.recurRule)||'noclass',d,ds,cls,a)?ppHwWdayN(a,ds):0;
+}
+// 손으로 고친 일정의 요일 — 오늘부터 28일 안의 안 한 줄에서 두 번 이상 나온 요일 (기간 따로인 날은 빼고 센다)
+function ppHwNearDows(a,today,spans){
+  const sch=(_hwSchedOf(a)||[]).filter(s=>s&&s.date&&!s.done&&!ppIsFlexDefer(s));
+  const inSp=ds=>(spans||[]).some(x=>ds>=x.from&&ds<=x.to);
+  const pick=win=>{
+    const end=_ppAddDay(today,win-1),cnt={};
+    sch.forEach(s=>{if(s.date>=today&&s.date<=end&&!inSp(s.date)){const k=PP_DOWS[new Date(s.date+'T12:00:00').getDay()];cnt[k]=(cnt[k]||0)+1;}});
+    return PP_DOW_ORDER.filter(d=>(cnt[d]||0)>=2);
+  };
+  let d=pick(28);
+  if(!d.length)d=pick(84);
+  if(!d.length){const lbl=ppHwDows(a);d=!lbl?[]:(lbl==='매일'?PP_DOW_ORDER.slice():lbl.split('·'));}
+  return d;
+}
+// 앞날 줄에서 기본 요일과 다른 기간 — 기본 요일이 아닌 요일의 줄이 7일 안 간격으로 이어져 14일 이상이면 한 기간.
+// 매일인 기간은 같은 달 안에서 앞뒤로 줄이 이어진 날까지 넓힌다(1/1 금 같은 첫날이 기본 요일이어도 그 기간에 든다).
+function ppHwDetectSpans(a,base,today){
+  const B=new Set(base||[]);
+  const sch=(_hwSchedOf(a)||[]).filter(s=>s&&s.date&&s.date>today&&!ppIsFlexDefer(s));
+  const dw=ds=>PP_DOWS[new Date(ds+'T12:00:00').getDay()];
+  const have={};sch.forEach(s=>{have[s.date]=(have[s.date]||0)+1;});
+  const E=[...new Set(sch.filter(s=>!B.has(dw(s.date))).map(s=>s.date))].sort();
+  const gap=(x,y)=>Math.round((new Date(y+'T12:00:00')-new Date(x+'T12:00:00'))/864e5);
+  const cl=[];
+  E.forEach(ds=>{const c=cl[cl.length-1];if(c&&gap(c.to,ds)<=7)c.to=ds;else cl.push({from:ds,to:ds});});
+  const out=[];
+  cl.forEach(c=>{
+    if(gap(c.from,c.to)+1<14)return;
+    let from=c.from,to=c.to;
+    const dset=()=>{const s=new Set();Object.keys(have).forEach(d=>{if(d>=from&&d<=to)s.add(dw(d));});return s;};
+    if(dset().size===7){
+      for(let p=_ppAddDay(from,-1);have[p]&&p.slice(0,7)===from.slice(0,7)&&p>today;p=_ppAddDay(p,-1))from=p;
+      for(let n=_ppAddDay(to);have[n]&&n.slice(0,7)===to.slice(0,7);n=_ppAddDay(n))to=n;
+    }
+    const days=PP_DOW_ORDER.filter(d=>dset().has(d));
+    const wn={};Object.keys(have).forEach(d=>{if(d>=from&&d<=to&&have[d]>1){const k=dw(d);wn[k]=Math.max(wn[k]||1,Math.min(3,have[d]));}});
+    out.push({from,to,days,wdayN:wn,auto:true});
+  });
+  return out;
+}
+// 요일 부품이 처음 보일 값 — 규칙(+기간 따로) 그대로인 숙제는 그 값, 손으로 고친 숙제는
+// 오늘부터 28일 안의 안 한 줄에서 읽은 요일(custom)과 요일이 다른 기간(spans, 처음엔 '그대로 두기')
 function ppHwDaysSpec(a,cls){
-  if(!a)return {rule:'daily',days:PP_DOW_ORDER.slice(),wdayN:{},skipOk:false};
+  if(!a)return {rule:'daily',days:PP_DOW_ORDER.slice(),wdayN:{},skipOk:false,spans:[]};
   const wn=Object.assign({},a.wdayN||{});
-  if(a.recurRule==='custom')return {rule:'custom',days:ppRuleDows('custom',a.recurDays),wdayN:wn,skipOk:!!a.recurSkipOk};
-  if(a.recurRule&&PP_RULE_NAME[a.recurRule]&&(a.category!=='recur'||ppHwMatchesRule(a)))return {rule:a.recurRule,days:ppRuleDows(a.recurRule,null,cls),wdayN:wn,skipOk:false};
-  const lbl=ppHwDows(a);
-  const days=!lbl?(a.recurRule?ppRuleDows(a.recurRule,null,cls):PP_DOW_ORDER.slice()):(lbl==='매일'?PP_DOW_ORDER.slice():lbl.split('·'));
-  return {rule:'custom',days,wdayN:wn,skipOk:!!a.recurSkipOk,guessed:true};
+  const sp=(a.recurSpans||[]).map(x=>({from:x.from,to:x.to,days:(x.days||[]).slice(),wdayN:Object.assign({},x.wdayN||{})}));
+  if(a.recurRule==='custom')return {rule:'custom',days:ppRuleDows('custom',a.recurDays),wdayN:wn,skipOk:!!a.recurSkipOk,spans:sp};
+  if(a.recurRule&&PP_RULE_NAME[a.recurRule]&&(a.category!=='recur'||ppHwMatchesRule(a)))return {rule:a.recurRule,days:ppRuleDows(a.recurRule,null,cls),wdayN:wn,skipOk:false,spans:sp};
+  const today=(typeof ppToday==='function')?ppToday():'';
+  let base=ppHwNearDows(a,today,[]);
+  let spans=ppHwDetectSpans(a,base,today);
+  if(spans.length){
+    const b2=ppHwNearDows(a,today,spans);
+    if(b2.join()!==base.join()){base=b2;spans=ppHwDetectSpans(a,base,today);}
+  }
+  return {rule:'custom',days:base,wdayN:wn,skipOk:!!a.recurSkipOk,guessed:true,spans};
 }
 // 손 조정(dayN) 중 요일을 바꿔도 남길 것 — 한 단원 더(2~3)와 따로 떨어진 '쉬기'(0).
 // 같은 요일에 되풀이되는 0·1 은 손으로 고친 옛 일정을 옮겨 적은 것(ppHwFlexDayN)이라 요일을 바꾸면 버린다.
@@ -4628,35 +4693,49 @@ function ppHandDayN(dayN,today){
   });
   return out;
 }
-// 요일을 바꾼 결과 — 순수 함수. 오늘 이후의 줄만 다시 깐다(지난 줄은 한 글자도 안 바뀐다).
-//  spec {rule, days, wdayN, skipOk}. 교재형은 ppHwRelay(단원 순서·dayN·pins·완료·연기 그대로),
-//  그 밖의 반복 숙제는 안 한 앞날 줄을 차례대로 새 요일에 옮긴다. 돌려주는 값은 고친 사본.
+// 요일을 바꾼 결과 — 순수 함수. 돌려주는 값은 고친 사본.
+//  spec {rule, days, wdayN, skipOk, spans:[{from,to,days,wdayN}], same}
+//  · same(아무것도 안 바꿈)이면 일정을 한 줄도 바꾸지 않는다.
+//  · 지난 줄과 **오늘 줄**은 그대로 — 새 줄은 내일부터 깐다(새로 켠 요일이 오늘이어도).
+//  · 교재형은 ppHwRelay(단원 순서·dayN·pins·완료·연기 그대로), 그 밖의 반복 숙제는 안 한 앞날 줄을 차례대로 새 요일에.
 function ppHwDaysPlan(a,spec,cls,today){
   today=today||((typeof ppToday==='function')?ppToday():'');
   const t=JSON.parse(JSON.stringify(a||{}));
+  if(!spec||spec.same)return t;
+  const tm=_ppAddDay(today);
   t.recurRule=spec.rule||'daily';
   if(t.recurRule==='custom'){t.recurDays=PP_DOW_ORDER.filter(d=>(spec.days||[]).indexOf(d)>=0);if(spec.skipOk)t.recurSkipOk=true;else delete t.recurSkipOk;}
   else{delete t.recurDays;delete t.recurSkipOk;}
+  const book=hwIsBookFlow(t);
   const wn={};Object.entries(spec.wdayN||{}).forEach(([k,v])=>{v=+v;if(v>=2&&v<=3)wn[k]=v;});
-  if(hwIsBookFlow(t)&&Object.keys(wn).length)t.wdayN=wn;else delete t.wdayN;
+  if(book&&Object.keys(wn).length)t.wdayN=wn;else delete t.wdayN;
+  const spans=(spec.spans||[]).filter(x=>x&&x.from&&x.to&&x.from<=x.to&&x.to>=tm).map(x=>{
+    const o={from:x.from,to:x.to,days:PP_DOW_ORDER.filter(d=>(x.days||[]).indexOf(d)>=0)};
+    const w={};if(book)Object.entries(x.wdayN||{}).forEach(([k,v])=>{v=+v;if(v>=2&&v<=3&&o.days.indexOf(k)>=0)w[k]=v;});
+    if(Object.keys(w).length)o.wdayN=w;
+    return o;
+  });
+  if(spans.length)t.recurSpans=spans;else delete t.recurSpans;
   const sch=(a.schedule||[]).map(s=>({...s}));
-  const past=sch.filter(s=>!s.date||s.date<today);
+  const keepNow=sch.filter(s=>!s.date||s.date<tm);
   const rc={days:(cls&&cls.days)||[],skipSet:new Set((cls&&cls.skipDates)||[]),extraSet:new Set((cls&&cls.extraDates)||[])};
-  if(hwIsBookFlow(t)){
+  if(book){
     t.auto=true;t.flex=true;
-    t.dayN=ppHandDayN(a.dayN,today);if(!Object.keys(t.dayN).length)delete t.dayN;
-    const r=ppHwRelay(t,{cutoff:today,defer:false,cls});
-    if(r)t.schedule=past.concat(r.schedule.filter(s=>s.date&&s.date>=today));
+    t.dayN=ppHandDayN(a.dayN,tm);
+    // 오늘 줄 수를 손 조정으로 고정 — 화면이 오늘 기준으로 다시 깔아 읽을 때도 오늘 줄이 새로 생기지 않게
+    t.dayN[today]=sch.filter(s=>s.date===today&&!ppIsFlexDefer(s)).length;
+    const r=ppHwRelay(t,{cutoff:tm,defer:false,cls});
+    if(r)t.schedule=keepNow.concat(r.schedule.filter(s=>s.date&&s.date>=tm));
   }else{
-    const fut=sch.filter(s=>s.date&&s.date>=today);
+    const fut=sch.filter(s=>s.date&&s.date>=tm);
     const keep=fut.filter(s=>s.done||s.hwStatus);
     const move=fut.filter(s=>!s.done&&!s.hwStatus);
     const laid=[];let i=0;
-    for(let ds=today,g=0;i<move.length&&g<1500;ds=_ppAddDay(ds),g++){
-      if(!ppRuleHit(t.recurRule,new Date(ds+'T12:00:00'),ds,rc,t))continue;
+    for(let ds=tm,g=0;i<move.length&&g<1500;ds=_ppAddDay(ds),g++){
+      if(!ppHwDayHit(t,ds,rc))continue;
       laid.push({...move[i++],date:ds});
     }
-    t.schedule=past.concat(keep,laid).sort((x,y)=>String(x.date).localeCompare(String(y.date)));
+    t.schedule=keepNow.concat(keep,laid).sort((x,y)=>String(x.date).localeCompare(String(y.date)));
   }
   if(t.schedule.length)t.due=t.schedule[t.schedule.length-1].date;
   return t;
@@ -4699,7 +4778,7 @@ function ppHwFlexDayN(a,cls,cutoff){
   const cnt={};fut.forEach(s=>{cnt[s.date]=(cnt[s.date]||0)+1;});
   const rc={days:(cls&&cls.days)||[],skipSet:new Set((cls&&cls.skipDates)||[]),extraSet:new Set((cls&&cls.extraDates)||[])};
   for(let ds=cutoff,g=0;ds<=last&&g<900;ds=_ppAddDay(ds),g++){
-    const hit=ppRuleHit(a.recurRule||'noclass',new Date(ds+'T12:00:00'),ds,rc,a)?ppHwWdayN(a,ds):0;
+    const hit=ppHwDayHit(a,ds,rc);
     const n=cnt[ds]||0;
     if(n!==hit)out[ds]=n;
   }
@@ -4762,7 +4841,7 @@ function ppHwRelay(a,o){
   let fi=0,g=0;
   const lastPin=Object.keys(pinOf).sort().pop()||'';
   for(let ds=cutoff;(fi<flow.length||ds<=lastPin)&&g<1200;ds=_ppAddDay(ds),g++){
-    const hit=ppRuleHit(a.recurRule||'noclass',new Date(ds+'T12:00:00'),ds,rc,a)?ppHwWdayN(a,ds):0;
+    const hit=ppHwDayHit(a,ds,rc);
     let n=(dayN[ds]!=null)?Math.max(0,Math.min(3,+dayN[ds]||0)):hit;
     const real0=futReal.filter(s=>s.date===ds);
     const units=[];
