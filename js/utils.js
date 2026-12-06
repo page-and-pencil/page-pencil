@@ -978,7 +978,9 @@ function ppNextWordTest(sid,date){
   const prev=((typeof DB!=='undefined'&&typeof DB.less==='function')?DB.less():[])
     .find(l=>l&&l.sid===sid&&l.date&&l.date<d&&l.att!=='absent');
   if(!prev)return null;
-  const r=ppWordTestOf(ppWordTestParts(prev));
+  // 앞 수업에서 단어장을 숙제로 냈으면 그 단원들이 범위 (2026-12-06)
+  const wbA=((typeof _cache!=='undefined'?(_cache.assignments||[]):[])).find(a=>a&&!a._deleted&&a.sid===sid&&a.wb&&a.wb.lessonDate===prev.date&&Array.isArray(a.wb.items)&&a.wb.items.length);
+  const r=wbA?ppWordTestOf(wbA.wb.items.map(it=>({bookId:it.bookId||'',book:it.book||'',units:(it.units||[]).slice()}))):ppWordTestOf(ppWordTestParts(prev));
   if(!r)return null;
   r.lessonId=prev.id;r.lessonDate=prev.date;
   return r;
@@ -4502,4 +4504,68 @@ function ppExtMergeReadingn(state,days,words,today){
     out.stats.newWords++;
   });
   return out;
+}
+
+// ── 그날 단어장 (2026-12-06) ─────────────────────────────────────────────
+// 수업이 끝나면 그날 나간 단원의 단어를 뽑아 다음 수업까지 외워 오게 한다. 미리 뽑지 않는다 — 기록(또는 예정)에서 바로.
+// 순수 함수: 수업 기록 한 줄(lesson.materials)과 교재 목록으로 교재·단원마다 단어를 모은다.
+//   돌려주는 값 [{key, area, book, bookId, units:[{unit, title, words:[…]}], count}]
+//   단원이 쉼표로 여럿('Day 11, Day 12')이면 모두. 단어가 없는 단원(Review)·교재는 count 0 으로 남긴다.
+//   단어를 지어내지 않는다 — 교재 DB 에 있는 칸만 (word·pos·ko·en_def·example·v2·v3).
+const PP_WB_SKIP_AREA=['_book','pencil_down','sing_together'];
+function ppDayWords(lesson,books){
+  const out=[];
+  const tbs=Array.isArray(books)?books:[];
+  Object.entries((lesson&&lesson.materials)||{}).forEach(([k,v])=>{
+    const area=String(k).replace(/_\d+$/,'');
+    if(PP_WB_SKIP_AREA.indexOf(area)>=0||!v||!String(v.book||'').trim())return;
+    const tb=v.bookId?tbs.find(b=>b&&b.id===v.bookId):tbs.find(b=>b&&String(b.title||'').trim()===String(v.book).trim());
+    const labels=String(v.unit||'').split(',').map(x=>x.trim()).filter(Boolean);
+    const units=[],seen=new Set();
+    labels.forEach(lb=>{
+      let keys=[];
+      if(tb&&typeof ppMatchUnitCtx==='function')keys=ppMatchUnitCtx(tb,lb,{sid:lesson.sid,date:lesson.date});
+      if(!keys.length)keys=[lb];
+      keys.forEach(key=>{
+        if(seen.has(key))return;seen.add(key);
+        const raw=(tb&&tb.units&&tb.units[key])||[];
+        const words=(Array.isArray(raw)?raw:[]).map(w=>typeof w==='string'?{word:w}:w).filter(w=>w&&String(w.word||'').trim())
+          .map(w=>({word:String(w.word).trim(),pos:w.pos||'',ko:w.ko||'',en_def:w.en_def||'',example:w.example||'',v2:w.v2||'',v3:w.v3||''}));
+        units.push({unit:key,title:(tb&&tb.unitTitles&&tb.unitTitles[key])||'',words});
+      });
+    });
+    out.push({key:k,area,book:tb?tb.title:String(v.book).trim(),bookId:tb?tb.id:(v.bookId||''),units,count:units.reduce((n,u)=>n+u.words.length,0)});
+  });
+  return out;
+}
+// 단원 이름 줄여 쓰기 — 'Day 11, Day 12, Day 13' → 'Day 11~13' (앞말이 같고 번호가 이어질 때만)
+function ppWbUnitsLbl(units){
+  const us=(units||[]).filter(Boolean);
+  if(us.length<2)return us.join(', ');
+  const m=us.map(u=>/^(.*?)(\d+)$/.exec(String(u)));
+  if(m.every(x=>x&&x[1]===m[0][1])){
+    const ns=m.map(x=>+x[2]);
+    if(ns.every((n,i)=>!i||n===ns[i-1]+1))return m[0][1]+ns[0]+'~'+ns[ns.length-1];
+  }
+  return us.join(', ');
+}
+// 품사 — 한국어 한 글자
+const PP_POS_KO1={noun:'명',verb:'동',adj:'형',adv:'부',prep:'전',pron:'대',det:'한',conj:'접',phrase:'구'};
+function ppPosKo1(p){return PP_POS_KO1[String(p||'').trim().toLowerCase()]||'';}
+// 예문 안의 그 단어(변화형 포함)를 <b> 로 — 글은 먼저 HTML 이스케이프한다
+function ppWbBoldEx(ex,w){
+  const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  const t=esc(ex);
+  const base=String((w&&w.word)||'').trim().toLowerCase();
+  if(!base||!/^[a-z][a-z' -]*$/.test(base))return t;
+  const forms=new Set([base]);
+  [w.v2,w.v3].forEach(x=>String(x||'').split(/[\/,]/).forEach(y=>{y=y.trim().toLowerCase();if(y)forms.add(y);}));
+  if(base.indexOf(' ')<0){
+    ['s','es','ed','d','ing','er','est'].forEach(s=>forms.add(base+s));
+    if(/e$/.test(base)){forms.add(base.slice(0,-1)+'ing');}
+    if(/[^aeiou]y$/.test(base)){forms.add(base.slice(0,-1)+'ies');forms.add(base.slice(0,-1)+'ied');forms.add(base.slice(0,-1)+'ier');forms.add(base.slice(0,-1)+'iest');}
+    if(/[^aeiou][aeiou][bdgklmnprt]$/.test(base)){const c=base.slice(-1);['ed','ing','er','est'].forEach(s=>forms.add(base+c+s));}
+  }
+  const alt=[...forms].sort((a,b)=>b.length-a.length).map(f=>f.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/'/g,"(?:'|&#39;|’)")).join('|');
+  return t.replace(new RegExp('(^|[^A-Za-z])('+alt+')(?![A-Za-z])','gi'),(m0,a,b)=>a+'<b>'+b+'</b>');
 }

@@ -4629,3 +4629,43 @@ html.pp-wordapp-off [data-wordapp]{display:none!important;}
 .land-google:hover{background:var(--bg);}
 .land-google:focus-visible{outline:2px solid var(--teal);outline-offset:2px;}
 .land-g{flex:none;}
+
+/* ── 그날 단어장 (2026-12-06) ── */
+.wb-mdl{max-width:720px;width:100%;}
+.wb-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;}
+.wb-date{font-size:var(--fs-lg);font-weight:600;color:var(--text);}
+.wb-cls{font-size:var(--fs-md);color:var(--text-muted);}
+.wb-stu{min-height:36px;margin-left:auto;max-width:180px;}
+.wb-note{font-size:var(--fs-sm);color:var(--text-muted);margin:0 0 8px;line-height:1.5;}
+.wb-note b{font-weight:600;color:var(--text);}
+.wb-list{border-top:1px solid var(--divider);}
+.wb-row{display:flex;align-items:center;gap:8px;min-height:44px;border-bottom:1px solid var(--divider);font-size:var(--fs-md);}
+.wb-c{margin:0 -4px 0 -8px;}
+.wb-book{flex:0 1 auto;max-width:55%;}
+.wb-units{flex:1 1 0;}
+.wb-row.off .wb-book,.wb-row.off .wb-units{color:var(--text-muted);}
+.wb-area{flex:none;font-size:12px;color:var(--text-muted);min-width:36px;}
+.wb-book{font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;}
+.wb-units{color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;}
+.wb-n{flex:none;font-size:var(--fs-md);font-variant-numeric:tabular-nums;color:var(--text);}
+.wb-fold{flex:none;min-height:32px;}
+.wb-units-box{padding:2px 0 6px 26px;border-bottom:1px solid var(--divider);}
+.wb-u{display:flex;align-items:center;gap:8px;min-height:36px;}
+.wb-ut{flex:1;min-width:0;font-size:var(--fs-md);color:var(--text);}
+.wb-none{padding:14px 0;color:var(--text-muted);font-size:var(--fs-md);}
+.wb-sum{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between;padding:10px 0 4px;font-size:var(--fs-md);}
+.wb-sum b{font-weight:600;}
+.wb-miss{min-height:32px;font-size:var(--fs-sm);}
+.wb-miss-box{font-size:var(--fs-sm);color:var(--text);line-height:1.6;padding:6px 0;border-top:1px solid var(--divider);}
+.wb-miss-l{color:var(--text-muted);margin-right:4px;}
+.wb-miss-n{color:var(--text-muted);margin-top:2px;}
+.wb-hw{display:flex;align-items:center;gap:8px;min-height:36px;margin:6px 0 2px;font-size:var(--fs-md);cursor:pointer;}
+.wb-hw input{width:18px;height:18px;flex:none;}
+.wb-acts{display:flex;gap:8px;justify-content:flex-end;padding-top:10px;border-top:1px solid var(--divider);margin-top:6px;}
+.wb-acts .btn{min-height:40px;min-width:96px;}
+.wb-zero{font-size:12px;color:var(--text-muted);align-self:center;}
+.wt-wb{min-height:32px;}
+.wb-after{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:900;display:flex;align-items:center;gap:10px;flex-wrap:wrap;max-width:calc(100vw - 32px);padding:10px 12px 10px 16px;background:var(--surface,#fff);border:1px solid var(--border);border-radius:var(--r-card,12px);font-size:var(--fs-md);color:var(--text);}
+.wb-after .btn{min-height:36px;}
+.wb-after-x{width:32px;height:32px;border:0;background:transparent;font-size:18px;color:var(--text-muted);cursor:pointer;}
+#m-wb .wb-mdl{box-shadow:none;}

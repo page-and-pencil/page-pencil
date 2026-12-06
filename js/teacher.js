@@ -3571,6 +3571,7 @@ function wtLineHtml(sid,date){
     +'<span class="wt-score"><input type="number" class="pl-input wt-c" min="0" inputmode="numeric" placeholder="맞은 수" aria-label="맞은 수" value="'+(has?ex.vocabCorrect:'')+'">'
     +'<span class="wt-sl">/</span><input type="number" class="pl-input wt-t" min="1" inputmode="numeric" placeholder="전체" aria-label="전체" value="'+(has?ex.vocabTotal:(n||''))+'"'+(has?' data-touched="1"':'')+' oninput="this.dataset.touched=1"></span>'
     +'<button type="button" class="pl-textbtn wt-paper" onclick="wtPaper(this)">시험지</button>'
+    +wbBtnHtml('',date,sid,'단어장','pl-textbtn wt-wb')
     +'<button type="button" class="pl-textbtn wt-fold" aria-expanded="false" onclick="wtWrongToggle(this)">틀린 단어'+(wrong.length?' '+wrong.length:'')+'</button>'
     +'</div><div class="wt-edit" hidden></div><div class="wt-chips" hidden></div></div>';
 }
@@ -3673,6 +3674,7 @@ async function wtSave(d,lessonId){
     _cache.tests.unshift(row);
   }
   await supaUpsert('tests',row.id,row,row.sid);
+  try{await wbDoneByTest(row.sid,row.date);}catch(e){}   // 앞 수업의 단어장 숙제 → done (doneBy 'test')
   return row;
 }
 // 화면 다시 그리기 — 테스트 탭 기록 표 · 재테스트 대기 · 학생 목록의 '단어 테스트' 칸
@@ -7607,6 +7609,7 @@ function clearColF(key){
 // 새 기능이 어디 있는지 알려 주는 곳이 없었다. 선생님 눈에 보이는 기능을 더하거나 옮기면
 // 여기에 한 줄을 넣는다(공통 규칙). go 는 [함수 이름, 인자…] — 실제로 있는 함수여야 한다.
 const PP_WHATSNEW=[
+ {date:'2026-12-06',title:'단어장 — 수업을 기록하면 그날 나간 단어를 바로 뽑아요(진도 캘린더의 그날 창 · 수업 기록)',where:'클래스 → 진도 캘린더 → 그날 창 [단어장] · 수업 기록 저장 뒤',tab:'t-class',go:['swTab','t-class']},
  {date:'2026-12-06',title:'선생님 로그인 — Google 계정으로도 들어올 수 있어요',where:'첫 화면 → 선생님',tab:'t-dash',go:['swTab','t-dash']},
  {date:'2026-12-03',title:'로그인이 서버 방식만 남았어요 — 옛 QR 링크는 쓸 수 없어요',where:'설정 → QR 코드 생성 (새 링크로 보내 주세요)',tab:'t-cfg',go:['swTab','t-cfg']},
  {date:'2026-12-03',title:'진도 캘린더 — 한 과 더·덜, 이 날 리딩 수업 없음, 목록 보기',where:'클래스 → 진도 캘린더 (칩 우클릭 · 위쪽 [목록])',tab:'t-class',go:['swTab','t-class']},
@@ -11952,7 +11955,7 @@ function renderDashToday(dateLabel,todayClasses,todayStr,allStus){
         +'<span class="pl-row-time">'+(tt.start?tt.start:'—')+'</span>'
         +'<span class="pl-row-main"><span class="pl-row-t">'+escAttr(c.name||'반')+(isNow?'<span class="pl-pill">지금</span>':'')+'</span>'
         +'<span class="pl-row-sub">'+escAttr(plan)+'</span></span>'
-        +(done?'<span class="pl-done">기록함</span>':'<button type="button" class="btn bt bsm pl-row-btn" onclick="event.stopPropagation();dashOpenLesson(\''+c.id+'\',\''+todayStr+'\')">기록</button>')
+        +(done?'<span class="pl-done">기록함</span>'+wbBtnHtml(c.id,todayStr,'','단어장','btn bo bsm pl-row-btn'):'<button type="button" class="btn bt bsm pl-row-btn" onclick="event.stopPropagation();dashOpenLesson(\''+c.id+'\',\''+todayStr+'\')">기록</button>')
         +'</div>';
     }).join('');
   }
@@ -17033,6 +17036,7 @@ function pgDaySheet(ds){
       :'<i class="pg-sheet-no">숙제가 없어요</i>'}</div>
     <div class="pg-sheet-f">
       <button class="btn bt" onclick="pgDaySheetClose();${d.hasLesson?`openClassLessonEdit('${d.classId}','${ds}')`:`openClassLesson('${d.classId}','${ds}')`}">수업 기록</button>
+      ${(()=>{const n=wbCount(d.classId,ds,'');return wbBtnHtml(d.classId,ds,'','단어장','btn bo')+(n?'':'<span class="wb-zero">이 날 나간 단원에 단어가 없어요</span>');})()}
       <button class="btn bo" onclick="pgDaySheetClose();pgCellActions(null,'${d.classId}','${ds}')">이 날 메뉴</button>
       <button class="btn bo" onclick="pgDaySheetClose()">닫기</button>
     </div>
@@ -19948,6 +19952,7 @@ async function saveClassLesson(){
     renderLes();renderRd();renderDash();renderClassTab();
     renderClsLessons(classId); // 열려 있는 상세의 기록 목록·진도 캘린더 즉시 갱신
     toast(stuData.length+'명 수업 기록 완료');
+    try{wbAfterSaveBar(classId,date);}catch(e){console.warn('wbAfterSaveBar:',e);}   // [단어장 뽑기 · n개]
     // 저장 직후 학부모 알림 (결석 제외)
     openNotifyParents(stuData.filter(d=>d.att!=='absent').map(d=>d.sid));
   }catch(e){
@@ -30104,4 +30109,271 @@ function _pgListCardHtml(classId){
     +`<button type="button" class="btn bo bxxs" title="만료된 핀·지난 조정을 한 번에 정리합니다 (수업 기록은 건드리지 않아요)" onclick="pgTidyProgress('${classId}')">진도 정돈</button></div>`
     +`<div class="pg-list-n">숙제를 한 과 더 해 왔으면 <b>+</b>, 덜 해 왔으면 <b>−</b>. 리딩을 안 하는 날은 <b>리딩 수업 없음</b>. 뒤 진도는 저절로 맞춰져요.</div>`
     +_pgAgendaHtml(classId)+`</div>`;
+}
+
+// ── 그날 단어장 — 뽑기 · 인쇄 · 숙제로 남기기 (2026-12-06) ──────────────────────────
+// 그날 수업 기록(없으면 진도 캘린더의 예정)에서 ppDayWords 로 교재·단원마다 단어를 모은다.
+// 바깥 요청 0건 — AI·사전·번역을 부르지 않는다. 자료에 있는 칸만 찍고, 빈 칸은 비워 둔다.
+const WB_HW_KEY='pp_wb_hw';
+let _wb=null;   // {classId, date, sids:[…], pick:'all'|sid, planned, groups:[…], off:Set('bookId|unit')}
+function _wbClassOf(classId,sid){
+  if(classId)return DB.classes().find(c=>c.id===classId)||null;
+  return DB.classes().find(c=>c.active!==false&&(c.studentIds||[]).includes(sid))||null;
+}
+// 그 날 그 학생의 단어 묶음 — 기록이 있으면 기록에서, 없으면 그 반의 예정에서
+function _wbGroupsFor(c,sid,date){
+  const l=(_cache.lessons||[]).find(x=>x&&!x._deleted&&x.sid===sid&&x.date===date&&(!c||!x.classId||x.classId===c.id));
+  if(l)return {groups:ppDayWords(l,_cache.globalTextbooks||[]),planned:false};
+  if(!c)return {groups:[],planned:false};
+  // 예정 — 진도 캘린더가 그 날 보여 주는 단원 (숙제 확인 칩은 빼고)
+  const plan=_pgComposePlan(c.id,c,date);
+  const mats={};
+  (plan.ghostBy[date]||[]).forEach(g=>{
+    if(g.check)return;
+    const k=g.s||('x_'+g.tbId);
+    if(!mats[k])mats[k]={book:g.title,bookId:g.tbId,unit:''};
+    mats[k].unit=[mats[k].unit,g.unit].filter(Boolean).join(', ');
+  });
+  return {groups:ppDayWords({sid,date,materials:mats},_cache.globalTextbooks||[]),planned:true};
+}
+// 그 날 단어 수 (단추 흐리게 하기에 쓴다)
+function wbCount(classId,date,sid){
+  const c=_wbClassOf(classId,sid);
+  const sids=sid?[sid]:((c&&c.studentIds)||[]);
+  for(const s of sids){
+    const g=_wbGroupsFor(c,s,date).groups;
+    const n=g.reduce((t,x)=>t+x.count,0);
+    if(n)return n;
+  }
+  return 0;
+}
+function wbBtnHtml(classId,date,sid,label,cls){
+  const n=wbCount(classId,date,sid);
+  return '<button type="button" class="'+(cls||'btn bo')+' wb-open"'+(n?'':' disabled aria-disabled="true"')
+    +' title="'+(n?escAttr('그날 나간 단원의 단어 '+n+'개를 뽑아요'):'이 날 나간 단원에 단어가 없어요')+'"'
+    +' onclick="event.stopPropagation();wbOpen(\''+escAttr(classId||'')+'\',\''+date+'\',\''+escAttr(sid||'')+'\')">'
+    +escAttr(label||'단어장')+(n&&/뽑기/.test(label||'')?' · '+n+'개':'')+'</button>';
+}
+function _wbStus(c,sid){
+  if(sid)return DB.stus().filter(s=>s.id===sid);
+  return DB.stus().filter(s=>!s.inactive&&c&&(c.studentIds||[]).includes(s.id));
+}
+// 다음 수업 날 (진도 캘린더와 같은 수업일 판정). 없으면 ''
+function _wbNextDay(c,date){
+  if(!c||typeof _nextClassDay!=='function')return '';
+  try{return _nextClassDay(date,(c.days||[]),new Set(c.skipDates||[]),new Set(c.extraDates||[]))||'';}catch(e){return '';}
+}
+function _wbMD(ds){
+  if(!ds)return '';
+  const d=new Date(ds+'T12:00:00');
+  return (d.getMonth()+1)+'/'+d.getDate()+'('+['일','월','화','수','목','금','토'][d.getDay()]+')';
+}
+// 이 날의 단어장 숙제 (그 학생)
+function _wbHwOf(sid,date){
+  return ppLive(_cache.assignments).find(a=>a&&a.sid===sid&&a.wb&&a.wb.lessonDate===date)||null;
+}
+function wbOpen(classId,date,sid){
+  try{if(typeof pgDaySheetClose==='function')pgDaySheetClose();}catch(e){}
+  try{document.getElementById('wb-after')?.remove();}catch(e){}
+  const c=_wbClassOf(classId,sid);
+  const stus=_wbStus(c,sid);
+  if(!stus.length){toast('학생이 없어요');return;}
+  const first=stus.find(s=>_wbGroupsFor(c,s.id,date).groups.some(g=>g.count))||stus[0];
+  const got=_wbGroupsFor(c,first.id,date);
+  // 지난번에 고른 것 — 그 날 단어장 숙제의 wb.items 에서 (없으면 모두)
+  const off=new Set();
+  const hw=_wbHwOf(first.id,date);
+  if(hw&&Array.isArray(hw.wb.items)){
+    const on=new Set();
+    hw.wb.items.forEach(it=>(it.units||[]).forEach(u=>on.add((it.bookId||it.book)+'|'+u)));
+    got.groups.forEach(g=>g.units.forEach(u=>{const k=(g.bookId||g.book)+'|'+u.unit;if(!on.has(k))off.add(k);}));
+  }
+  _wb={classId:c?c.id:'',date,sids:stus.map(s=>s.id),pick:sid||'all',planned:got.planned,groups:got.groups,off,open:new Set(),showMiss:false};
+  let m=document.getElementById('m-wb');
+  if(!m){
+    m=document.createElement('div');m.id='m-wb';m.className='mo';
+    m.innerHTML='<div class="mdl wb-mdl" role="dialog" aria-modal="true" aria-labelledby="wb-title"><div class="mh"><div class="mt" id="wb-title">단어장</div>'
+      +'<button class="bx" onclick="closeM(\'m-wb\')" aria-label="닫기" title="닫기">×</button></div><div id="wb-body"></div></div>';
+    m.addEventListener('keydown',e=>{if(e.key==='Enter'&&!/^(BUTTON|SELECT|TEXTAREA)$/.test((e.target||{}).tagName||'')){e.preventDefault();wbPrint(false);}});
+    document.body.appendChild(m);
+  }
+  wbPaint();
+  openM('m-wb');
+}
+function _wbKey(g,u){return (g.bookId||g.book)+'|'+u.unit;}
+function _wbPicked(){
+  if(!_wb)return [];
+  return _wb.groups.map(g=>({...g,units:g.units.filter(u=>!_wb.off.has(_wbKey(g,u)))})).filter(g=>g.units.length);
+}
+function _wbCountOf(groups){return groups.reduce((t,g)=>t+g.units.reduce((n,u)=>n+u.words.length,0),0);}
+function _wbPages(n){return n?Math.max(1,Math.ceil(n/(n>100?26:22))):0;}
+function wbPaint(){
+  const el=document.getElementById('wb-body');if(!el||!_wb)return;
+  const c=DB.classes().find(x=>x.id===_wb.classId);
+  const stus=_wb.sids.map(id=>DB.stus().find(s=>s.id===id)).filter(Boolean);
+  const picked=_wbPicked();
+  const n=_wbCountOf(picked);
+  const words=picked.flatMap(g=>g.units.flatMap(u=>u.words.map(w=>({...w,book:g.book,unit:u.unit}))));
+  const noDef=words.filter(w=>!String(w.en_def||'').trim()),noEx=words.filter(w=>!String(w.example||'').trim());
+  let hwOn=true;try{hwOn=localStorage.getItem(WB_HW_KEY)!=='0';}catch(e){}
+  const nextD=_wbNextDay(c||_wbClassOf('',_wb.sids[0]),_wb.date);
+  el.innerHTML='<div class="wb-head"><span class="wb-date">'+_wbMD(_wb.date)+'</span>'
+      +(c?'<span class="wb-cls">'+escAttr(c.name||'반')+'</span>':'')
+      +(stus.length>1?'<select class="pl-input wb-stu" aria-label="학생" onchange="_wb.pick=this.value;wbPaint()">'
+        +'<option value="all"'+(_wb.pick==='all'?' selected':'')+'>전원 ('+stus.length+'부)</option>'
+        +stus.map(s=>'<option value="'+escAttr(s.id)+'"'+(_wb.pick===s.id?' selected':'')+'>'+escAttr(s.name||'')+'</option>').join('')+'</select>'
+        :'<span class="wb-cls">'+escAttr((stus[0]||{}).name||'')+'</span>')
+      +'</div>'
+    +(_wb.planned?'<div class="wb-note">아직 수업 기록이 없어 진도 캘린더의 <b>예정</b> 단원으로 모았어요.</div>':'')
+    +'<div class="wb-list">'+(_wb.groups.length?_wb.groups.map((g,gi)=>{
+        const on=g.units.filter(u=>!_wb.off.has(_wbKey(g,u)));
+        const gn=on.reduce((t,u)=>t+u.words.length,0);
+        const all=on.length===g.units.length,none=!on.length;
+        const multi=g.units.length>1;
+        const open=_wb.open.has(gi);
+        // 줄 맨 앞 .pl-cb (32px 누름 자리 · 16px 네모) — 누르면 그 교재 전체를 켜고 끈다
+        return '<div class="wb-row'+(none?' off':'')+'"><button type="button" class="pl-cb wb-c'+(all?' on':'')+'" role="checkbox" aria-checked="'+(all?'true':(none?'false':'mixed'))+'" aria-label="'+escAttr(g.book)+' 고르기" onclick="wbToggleBook('+gi+','+(!all)+')"><span></span></button>'
+          +'<span class="wb-area">'+escAttr(SLBL[g.area]||g.area)+'</span>'
+          +'<span class="wb-book">'+escAttr(g.book)+'</span>'
+          +'<span class="wb-units">'+escAttr(ppWbUnitsLbl(g.units.map(u=>u.unit)))+'</span>'
+          +'<span class="wb-n">'+gn+'개</span>'
+          +(multi?'<button type="button" class="pl-textbtn wb-fold" aria-expanded="'+open+'" onclick="wbFold('+gi+')">단원별</button>':'')
+          +'</div>'
+          +(multi&&open?'<div class="wb-units-box">'+g.units.map((u,ui)=>{const uon=!_wb.off.has(_wbKey(g,u));
+            return '<div class="wb-u"><button type="button" class="pl-cb wb-c'+(uon?' on':'')+'" role="checkbox" aria-checked="'+uon+'" aria-label="'+escAttr(u.unit)+' 고르기" onclick="wbToggleUnit('+gi+','+ui+','+(!uon)+')"><span></span></button>'
+            +'<span class="wb-ut">'+escAttr(u.unit)+(u.title?' · '+escAttr(u.title):'')+'</span><span class="wb-n">'+u.words.length+'개</span></div>';}).join('')+'</div>':'');
+      }).join(''):'<div class="wb-none">이 날 나간 교재가 없어요</div>')+'</div>'
+    +'<div class="wb-sum"><span><b>모두 '+n+'개</b>'+(n?' · A4 약 '+_wbPages(n)+'장':'')+(stus.length>1&&_wb.pick==='all'?' · 학생마다 한 부':'')+'</span>'
+      +((noDef.length||noEx.length)?'<button type="button" class="pl-textbtn wb-miss" aria-expanded="'+_wb.showMiss+'" onclick="_wb.showMiss=!_wb.showMiss;wbPaint()">'
+        +[noDef.length?'영어 뜻 없음 '+noDef.length+'개':'',noEx.length?'예문 없음 '+noEx.length+'개':''].filter(Boolean).join(' · ')+'</button>':'')+'</div>'
+    +(_wb.showMiss&&(noDef.length||noEx.length)?'<div class="wb-miss-box">'
+      +(noDef.length?'<div><span class="wb-miss-l">영어 뜻 없음</span> '+escAttr(noDef.map(w=>w.word).join(', '))+'</div>':'')
+      +(noEx.length?'<div><span class="wb-miss-l">예문 없음</span> '+escAttr(noEx.map(w=>w.word).join(', '))+'</div>':'')
+      +'<div class="wb-miss-n">빈 칸은 비워 두고 찍어요. 교재 탭에서 채우면 다음에 뽑을 때 들어갑니다.</div></div>':'')
+    +'<label class="wb-hw"><input type="checkbox" id="wb-hw"'+(hwOn?' checked':'')+' onchange="try{localStorage.setItem(\''+WB_HW_KEY+'\',this.checked?\'1\':\'0\')}catch(e){}">'
+      +'<span>숙제로 남기기'+(nextD?' — '+_wbMD(nextD)+'까지 외워 오기':'')+'</span></label>'
+    +'<div class="wb-acts"><button type="button" class="btn bo" onclick="wbPrint(true)"'+(n?'':' disabled')+'>미리 보기</button>'
+      +'<button type="button" class="btn bt" id="wb-print" onclick="wbPrint(false)"'+(n?'':' disabled')+'>인쇄</button></div>';
+}
+function wbToggleBook(gi,on){
+  const g=_wb&&_wb.groups[gi];if(!g)return;
+  g.units.forEach(u=>{const k=_wbKey(g,u);if(on)_wb.off.delete(k);else _wb.off.add(k);});
+  wbPaint();
+}
+function wbToggleUnit(gi,ui,on){
+  const g=_wb&&_wb.groups[gi];if(!g||!g.units[ui])return;
+  const k=_wbKey(g,g.units[ui]);if(on)_wb.off.delete(k);else _wb.off.add(k);
+  wbPaint();
+}
+function wbFold(gi){if(!_wb)return;if(_wb.open.has(gi))_wb.open.delete(gi);else _wb.open.add(gi);wbPaint();}
+// 인쇄 HTML — A4 세로 · 여백 12mm · 흑백 · 1px 선만
+function _wbPrintHtml(sheets){
+  const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  const body=sheets.map((sh,si)=>{
+    const total=_wbCountOf(sh.groups);
+    const fs=total>100?'9.5pt':'10.5pt';
+    let no=0;
+    return '<section class="sheet" style="font-size:'+fs+(si?';break-before:page;page-break-before:always':'')+'">'
+      +'<header class="hd"><span>직결영어 단어장 · '+esc(_wbMD(sh.date))+(sh.name?' · '+esc(sh.name):'')+'</span>'
+      +(sh.due?'<span>'+esc(_wbMD(sh.due))+'까지 외워 오기</span>':'')+'</header>'
+      +sh.groups.map(g=>g.units.filter(u=>u.words.length).map(u=>
+        '<h2>'+esc(g.book)+' · '+esc(u.unit)+(u.title?' '+esc(u.title):'')+'</h2>'
+        +'<table><colgroup><col style="width:4%"><col style="width:4%"><col style="width:16%"><col style="width:6%"><col style="width:19%"><col style="width:23%"><col style="width:28%"></colgroup>'
+        +'<thead><tr><th aria-label="외웠으면 체크"></th><th>번호</th><th>영단어</th><th>품사</th><th>한국어 뜻</th><th>영어 뜻</th><th>예문</th></tr></thead><tbody>'
+        +u.words.map(w=>{no++;
+          const irr=[w.v2,w.v3].map(x=>String(x||'').trim()).filter(Boolean);
+          return '<tr><td class="ck"><span class="box"></span></td><td class="no">'+no+'</td>'
+            +'<td class="w"><span class="ww">'+esc(w.word)+'</span>'+(irr.length?'<span class="irr">'+esc(irr.join(' · '))+'</span>':'')+'</td>'
+            +'<td class="ps">'+esc(ppPosKo1(w.pos))+'</td><td>'+esc(w.ko||'')+'</td><td>'+esc(w.en_def||'')+'</td>'
+            +'<td>'+(w.example?ppWbBoldEx(w.example,w):'')+'</td></tr>';
+        }).join('')+'</tbody></table>').join('')).join('')
+      +'</section>';
+  }).join('');
+  return '<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>단어장</title><style>'
+    +'@page{size:A4 portrait;margin:12mm}'
+    +'*{box-sizing:border-box}body{margin:0;color:#000;background:#fff;font-family:"Pretendard","Noto Sans KR","Malgun Gothic",sans-serif;font-weight:400;-webkit-print-color-adjust:exact}'
+    +'.hd{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid #000;padding:0 0 4px;margin:0 0 8px;font-size:1em}'
+    +'h2{font-size:1em;font-weight:600;margin:10px 0 4px;break-after:avoid;page-break-after:avoid}'
+    +'table{width:100%;border-collapse:collapse;table-layout:fixed;margin:0 0 6px}'
+    +'thead{display:table-header-group}'
+    +'tr{break-inside:avoid;page-break-inside:avoid}'
+    +'th,td{border:1px solid #000;padding:3px 4px;text-align:left;vertical-align:top;line-height:1.35;word-break:keep-all;overflow-wrap:anywhere;font-weight:400}'
+    +'th{font-weight:600}'
+    +'td.ck,td.no,td.ps{text-align:center}'
+    +'.box{display:inline-block;width:9px;height:9px;border:1px solid #000;margin-top:2px}'
+    +'.ww{font-weight:600;display:block}.irr{display:block;font-size:.85em}'
+    +'td b{font-weight:600}'
+    +'@media screen{body{padding:12mm;max-width:210mm;margin:0 auto}}'
+    +'</style></head><body>'+body+'</body></html>';
+}
+// 미리 보기 · 인쇄 — 인쇄할 때 '숙제로 남기기' 가 켜져 있으면 학생마다 숙제 한 줄 (같은 날 것은 고친다)
+async function wbPrint(preview){
+  if(!_wb)return;
+  const c=DB.classes().find(x=>x.id===_wb.classId)||_wbClassOf('',_wb.sids[0]);
+  const sids=_wb.pick==='all'?_wb.sids:[_wb.pick];
+  const pickKeys=new Set();
+  _wbPicked().forEach(g=>g.units.forEach(u=>pickKeys.add(_wbKey(g,u))));
+  const due=_wbNextDay(c,_wb.date);
+  const sheets=sids.map(sid=>{
+    const s=DB.stus().find(x=>x.id===sid)||{};
+    const g=_wbGroupsFor(c,sid,_wb.date).groups.map(x=>({...x,units:x.units.filter(u=>pickKeys.has(_wbKey(x,u)))})).filter(x=>x.units.length);
+    return {sid,name:s.name||'',date:_wb.date,due,groups:g};
+  }).filter(sh=>_wbCountOf(sh.groups));
+  if(!sheets.length){toast('뽑을 단어가 없어요');return;}
+  const w=window.open('','_blank');
+  if(!w){toast('팝업이 막혔어요 — 이 사이트의 팝업을 허용해 주세요');return;}
+  w.document.open();w.document.write(_wbPrintHtml(sheets));w.document.close();
+  if(preview)return;
+  try{w.focus();setTimeout(()=>{try{w.print();}catch(e){}},300);}catch(e){}
+  const hwOn=!!(document.getElementById('wb-hw')||{}).checked;
+  if(hwOn)await _wbSaveHw(sheets,c);
+}
+async function _wbSaveHw(sheets,c){
+  if(typeof ppSandbox==='function'&&ppSandbox()){toast('체험 모드에서는 숙제를 남기지 않아요');return;}
+  let n=0;
+  for(const sh of sheets){
+    // 단어가 있는 단원만 — Review 처럼 0개인 단원이 남으면 다음 테스트 범위가 앞 단원 단어로 바뀐다
+    sh.groups=sh.groups.map(g=>({...g,units:g.units.filter(u=>u.words.length)})).filter(g=>g.units.length);
+    const items=sh.groups.map(g=>({bookId:g.bookId||'',book:g.book,units:g.units.map(u=>u.unit)}));
+    const count=_wbCountOf(sh.groups);
+    const g0=sh.groups[0];
+    const short=g0?((typeof pgShortTitle==='function'&&c?pgShortTitle(c.id,g0.book,g0.bookId):'')||g0.book):'';
+    const lbl=(g0?short+' '+ppWbUnitsLbl(g0.units.map(u=>u.unit)):'')+(sh.groups.length>1?' 외 '+(sh.groups.length-1):'')+' · '+count+'개';
+    const due=sh.due||(()=>{const d=new Date(sh.date+'T12:00:00');d.setDate(d.getDate()+1);return _pgYmd(d);})();
+    const old=_wbHwOf(sh.sid,sh.date);
+    const keepDone=old&&(old.schedule||[])[0]&&old.schedule[0].done?{done:true,doneBy:old.schedule[0].doneBy,doneAt:old.schedule[0].doneAt}:{};
+    const a={...(old||{}),id:old?old.id:uid(),sid:sh.sid,date:sh.date,due,classId:c?c.id:(old&&old.classId)||'',
+      type:'textbook',category:'vocab',bookTitle:'단어장 외우기',range:lbl,text:'단어장 외우기',
+      schedule:[{date:due,book:'단어장 외우기',unit:lbl,...keepDone}],
+      wb:{lessonDate:sh.date,items,count},common:true};
+    try{await supaUpsert('assignments',a.id,a,a.sid);}
+    catch(e){console.error('_wbSaveHw:',e);toast('숙제 저장 실패 — 네트워크를 확인해 주세요');return;}
+    if(!_cache.assignments)_cache.assignments=[];
+    const i=_cache.assignments.findIndex(x=>x.id===a.id);
+    if(i>=0)_cache.assignments[i]=a;else _cache.assignments.unshift(a);
+    n++;
+  }
+  try{if(typeof renderAssignTab==='function'&&document.getElementById('t-assign')?.classList.contains('active'))renderAssignTab();}catch(e){}
+  toast('단어장을 숙제로 남겼어요 — '+n+'명');
+}
+// 다음 수업 단어 테스트를 저장하면 그 앞 단어장 숙제가 끝난다 (doneBy 'test')
+async function wbDoneByTest(sid,date){
+  const a=ppLive(_cache.assignments).filter(x=>x&&x.sid===sid&&x.wb&&x.wb.lessonDate&&x.wb.lessonDate<date)
+    .sort((x,y)=>String(y.wb.lessonDate).localeCompare(String(x.wb.lessonDate)))[0];
+  if(!a)return;
+  const sc=(a.schedule||[])[0];if(!sc||sc.done)return;
+  sc.done=true;sc.doneBy='test';sc.doneAt=new Date().toISOString();
+  try{await supaUpsert('assignments',a.id,a,a.sid);}catch(e){console.warn('wbDoneByTest:',e);}
+}
+// 수업 기록을 저장한 직후 — 화면 아래 한 줄 (닫을 때까지 남는다)
+function wbAfterSaveBar(classId,date){
+  document.getElementById('wb-after')?.remove();
+  const n=wbCount(classId,date,'');
+  const d=document.createElement('div');
+  d.id='wb-after';d.className='wb-after';d.setAttribute('role','status');
+  d.innerHTML='<span class="wb-after-t">'+_wbMD(date)+' 수업 기록을 저장했어요</span>'
+    +wbBtnHtml(classId,date,'','단어장 뽑기','btn bt bsm')
+    +(n?'':'<span class="wb-zero">이 날 나간 단원에 단어가 없어요</span>')
+    +'<button type="button" class="wb-after-x" aria-label="닫기" onclick="document.getElementById(\'wb-after\').remove()">×</button>';
+  document.body.appendChild(d);
 }

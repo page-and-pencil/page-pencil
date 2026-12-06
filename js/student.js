@@ -3746,6 +3746,7 @@ async function uncompleteAssignment(sid,asgnId){
 async function completeSchedDay(sid,asgnId,ds){
   if(typeof ppBlockWrite==='function'&&ppBlockWrite())return;
   const a=(_cache.assignments||[]).find(x=>x.id===asgnId);if(!a)return;
+  if(a.wb){toast('단어장은 다음 수업 단어 테스트를 보면 체크돼요');return;}   // 학생은 체크하지 못한다
   // 자동 진행 재배치 + 교재형 단원 맞춤을 반영한 뒤 체크 (선생님 앱과 같은 규칙)
   if(typeof ppApplyUnitSync==='function')ppApplyUnitSync(a);   // 교재형: 직전 일정 한 벌을 남기고 단원만 맞춤
   const reb=(typeof recurRebase==='function')?recurRebase(a):null;
@@ -4253,15 +4254,16 @@ function renderStudentHome(sid){
     const isRecur=a.category==='recur'||a.type==='recur';
     const done=!!sc.done;
     const isVocabAuto=!!a.vocabAuto;
-    const title=isRecur?(a.bookTitle||sc.book||'반복 숙제'):'클래스5';
-    const detail=isRecur?(sc.unit||(sc.book&&sc.book!==title?sc.book:'')):[sc.book,sc.unit].filter(Boolean).join(' · ');
+    const isWb=!!a.wb;   // 단어장 외우기 — 다음 수업 단어 테스트로 체크된다
+    const title=isWb?'단어장 외우기':isRecur?(a.bookTitle||sc.book||'반복 숙제'):'클래스5';
+    const detail=isWb?((a.wb.count||0)+'개'):isRecur?(sc.unit||(sc.book&&sc.book!==title?sc.book:'')):[sc.book,sc.unit].filter(Boolean).join(' · ');
     // 앱에서 하는 숙제(클래스5·오토보카·리딩앤)는 반복으로 넣었어도 그 앱 숙제처럼 보이게 한다
-    const extApp=isVocabAuto?null:extAppForHw(title+' '+detail);
-    const icon=isVocabAuto?'📚':extApp?'🎮':isRecur?'🔁':'🎮';
+    const extApp=(isVocabAuto||isWb)?null:extAppForHw(title+' '+detail);
+    const icon=isWb?'📒':isVocabAuto?'📚':extApp?'🎮':isRecur?'🔁':'🎮';
     // 앱 단어 학습 연동 숙제: 손으로 체크 못 함 — 단어 20개를 실제로 끝내면 자동 체크
-    const cbClick=isVocabAuto?'':(done?`uncompleteSchedDay('${sid}','${a.id}','${sc.date}')`:`completeSchedDay('${sid}','${a.id}','${sc.date}')`);
-    const cbTitle=isVocabAuto?'단어 학습 20개를 끝내면 자동으로 체크돼요':(done?'클릭: 완료 취소':'완료하면 눌러요');
-    const kind=isVocabAuto?'vocab':extApp?'app':isRecur?({grammar:'grammar',reading:'reading',listening:'listening',
+    const cbClick=(isVocabAuto||isWb)?'':(done?`uncompleteSchedDay('${sid}','${a.id}','${sc.date}')`:`completeSchedDay('${sid}','${a.id}','${sc.date}')`);
+    const cbTitle=isWb?'다음 수업 단어 테스트를 보면 체크돼요':isVocabAuto?'단어 학습 20개를 끝내면 자동으로 체크돼요':(done?'클릭: 완료 취소':'완료하면 눌러요');
+    const kind=isWb?'vocab':isVocabAuto?'vocab':extApp?'app':isRecur?({grammar:'grammar',reading:'reading',listening:'listening',
       vocab:'vocab'}[a.category]||'recur'):'app';
     return `<div class="hw-check-card hw-k-${kind}${done?' done':''}" id="sch-card-${a.id}-${sc.date}">
       <div style="display:flex;gap:12px;align-items:flex-start">
