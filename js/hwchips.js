@@ -223,37 +223,87 @@ function hwDropOn(ev,classId,ds){
   const d=_pgHwDrag;if(!d)return false;
   _pgHwDrag=null;
   if(ev){ev.preventDefault();ev.stopPropagation();}
-  if(ds<ppToday()){toast('오늘 이후 날짜에만 놓을 수 있어요');return true;}
-  if(d.strip)hwOneMore(d.aid,ds);
-  else if(ds!==d.ds)hwMoveLine(d.aid,d.ds,ds);
+  if(d.strip){
+    if(ds<ppToday()){toast('한 번 더는 오늘 이후 날짜에만 낼 수 있어요');return true;}
+    hwOneMore(d.aid,ds);
+  }
+  else if(ds!==d.ds)hwMoveLine(d.aid,d.ds,ds);     // 지난 날로도 옮긴다 (2026-12-06 fix/hw-move-past)
   return true;
 }
-// 한 줄을 다른 날로 — 교재형은 손 조정(dayN · pins)으로, 그 밖의 반복 숙제는 그 줄의 날짜만
+// 옮길 수 있는 줄 — 반복 숙제의 안 한 줄 (지난 줄도). 완료한 줄 · 연기 흔적 줄은 옮기지 않는다
+function hwMovable(s){return !!s&&!s.done&&!ppIsFlexDefer(s)&&!ppIsWeekDefer(s);}
+// 한 줄을 다른 날로 — 어느 날이나 (지난 날 · 오늘 · 앞날)
+//  교재형:  앞날→앞날  그 날 몫 −1 · 놓은 날 pins (지금 그대로)
+//           앞날→지난 날  그 날 몫 −1 · 지난 날에 줄을 넣는다 (그 단원은 앞날에 다시 깔리지 않는다)
+//           지난 날→앞날  지난 줄을 빼고 · 놓은 날 pins · 그 날 몫 +1 (연기 흔적 없음)
+//           지난 날→지난 날  그 줄의 날짜만
+//  그 밖의 반복 숙제: 그 줄의 날짜만 (같은 날에 이미 줄이 있으면 옮기지 않는다)
 async function hwMoveLine(aid,from,to){
   const a=(_cache.assignments||[]).find(x=>x.id===aid);if(!a||!to||to===from)return;
   if(a.category==='class5'){toast('클래스5 숙제는 클래스5 일정을 따라요');return;}
+  if(a.category!=='recur'||!(a.schedule||[]).length){toast('날짜는 숙제 고치기에서 바꿔요');return;}
   if(typeof ppSandbox==='function'&&ppSandbox()){toast('체험 모드에서는 저장하지 않아요');return;}
-  if(to<ppToday()){toast('오늘 이후 날짜로만 옮길 수 있어요');return;}
+  const T=ppToday();
   if(hwIsBookFlow(a)){
-    const sc=(_hwSchedOf(a)||[]).find(s=>s&&s.date===from&&!s.done&&!ppIsFlexDefer(s));if(!sc)return;
-    await hfEdit(aid,(x,c)=>{x.dayN[from]=Math.max(0,_hfNOf(x,c,from)-1);delete x.pins[from];x.pins[to]=sc.unit;},'',{notice:()=>_hwMoveNote(a,from,to)});
+    const cur=_hwSchedOf(a)||[];
+    const sc=cur.find(s=>s&&s.date===from&&hwMovable(s));if(!sc){toast('옮길 수 있는 줄이 아니에요');return;}
+    if(cur.filter(s=>s&&s.date===to&&!ppIsFlexDefer(s)).length>=3){toast('하루 세 단원까지 낼 수 있어요');return;}
+    const unit=sc.unit,book=sc.book||a.bookTitle||'';
+    await hfEdit(aid,(x,c)=>{
+      if(from>=T){x.dayN[from]=Math.max(0,_hfNOf(x,c,from)-1);delete x.pins[from];}
+      if(from<T){   // 지난 줄을 꺼낸다 (같은 날·같은 단원의 안 한 줄 하나)
+        const i=(x.schedule||[]).findIndex(s=>s&&s.date===from&&String(s.unit||'')===String(unit||'')&&hwMovable(s));
+        if(i>=0)x.schedule.splice(i,1);
+      }
+      if(to<T){x.schedule.push({date:to,book,unit});x.schedule.sort((p,q)=>String(p.date).localeCompare(String(q.date)));}
+      else{
+        // 놓은 날은 한 단원 더 — 지난 줄에서 왔으면 그 날 원래 단원을 남기고 더한다
+        if(from<T)x.dayN[to]=Math.min(3,_hfNOf(x,c,to)+1);
+        x.pins[to]=unit;
+      }
+    },'',{notice:()=>_hwMoveNote(a,from,to,unit)});
     return;
   }
   const c=_hdpCls(a.sid);
-  const line=(a.schedule||[]).find(s=>s&&s.date===from&&!s.done);if(!line)return;
-  const prev={schedule:JSON.parse(JSON.stringify(a.schedule||[])),dayN:a.dayN?{...a.dayN}:null,pins:a.pins?{...a.pins}:null,flex:!!a.flex,due:a.due||''};
+  const line=(a.schedule||[]).find(s=>s&&s.date===from&&hwMovable(s));if(!line){toast('옮길 수 있는 줄이 아니에요');return;}
+  if((a.schedule||[]).some(s=>s&&s!==line&&s.date===to)){toast('그 날에 이 숙제가 이미 있어요');return;}
+  const prev={schedule:JSON.parse(JSON.stringify(a.schedule||[])),dayN:a.dayN?{...a.dayN}:null,pins:a.pins?{...a.pins}:null,flex:!!a.flex,due:a.due||'',
+    rule:{auto:a.auto===undefined?undefined:a.auto}};
   line.date=to;
   a.schedule.sort((x,y)=>String(x.date).localeCompare(String(y.date)));
   a.due=a.schedule[a.schedule.length-1].date;
+  // 자동 진행(auto)인 반복 숙제는 읽을 때 시작일부터 규칙대로 다시 깔아(recurRebase) 옮긴 날짜가 되돌아간다 — 손으로 옮기면 자동 진행을 끈다
+  if(a.auto&&!a.flex)a.auto=false;
   try{await supaUpsert('assignments',a.id,a,a.sid);}
   catch(e){console.error('hwMoveLine:',e);toast('저장 실패 — 네트워크를 확인해 주세요');return;}
   _hfLast={items:[{classId:c&&c.id,a,prev,r:null,lesson:null}],at:Date.now()};
   _hfAfter(c&&c.id);
-  _hwMoveNote(a,from,to);
+  _hwMoveNote(a,from,to,line.unit);
 }
-function _hwMoveNote(a,from,to){
-  _hwNote(_hdpName(a)+' '+_hdpMD(from)+' → '+_hdpMD(to),
-    [['되돌리기','hfUndo()'],['앞으로 매주 이렇게','hwWeekly(\''+a.id+'\',\''+from+'\',\''+to+'\')']]);
+function _hwMoveNote(a,from,to,unit){
+  const T=ppToday();
+  const head=_hdpName(a)+' '+_hdpMD(from)+' → '+_hdpMD(to);
+  if(to<T){   // 지난 날 — 안 한 줄인 채로 간다. 했으면 [완료로 표시]
+    _hwNote(head+' · 지난 날이라 안 한 숙제로 보여요',
+      [['되돌리기','hfUndo()'],['완료로 표시','hwMarkDoneLine(\''+a.id+'\',\''+to+'\',\''+escJsA(String(unit||''))+'\')']]);
+    return;
+  }
+  if(from<T){_hwNote(head,[['되돌리기','hfUndo()']]);return;}
+  _hwNote(head,[['되돌리기','hfUndo()'],['앞으로 매주 이렇게','hwWeekly(\''+a.id+'\',\''+from+'\',\''+to+'\')']]);
+}
+// 지난 날로 옮긴 줄을 완료로 — 선생님이 네모를 누를 때와 같다 (done · doneBy 'teacher' · doneAt 지금)
+async function hwMarkDoneLine(aid,ds,unit){
+  const a=(_cache.assignments||[]).find(x=>x.id===aid);if(!a)return;
+  if(typeof ppSandbox==='function'&&ppSandbox()){toast('체험 모드에서는 저장하지 않아요');return;}
+  const s=(a.schedule||[]).find(x=>x&&x.date===ds&&String(x.unit||'')===String(unit||'')&&!x.done)||(a.schedule||[]).find(x=>x&&x.date===ds&&!x.done);
+  if(!s)return;
+  s.done=true;s.doneBy='teacher';s.doneAt=new Date().toISOString();
+  try{await supaUpsert('assignments',a.id,a,a.sid);}
+  catch(e){console.error('hwMarkDoneLine:',e);toast('저장 실패 — 네트워크를 확인해 주세요');return;}
+  _hfLast=null;
+  document.getElementById('hf-note')?.remove();
+  const c=_hdpCls(a.sid);_hfAfter(c&&c.id);
+  toast('완료로 표시했어요');
 }
 // [앞으로 매주 이렇게] — 방금 옮긴 것을 되돌리고, 그 요일을 규칙에서 바꾼다(수 → 목)
 async function hwWeekly(aid,from,to){

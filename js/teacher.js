@@ -7639,6 +7639,7 @@ function clearColF(key){
 // 새 기능이 어디 있는지 알려 주는 곳이 없었다. 선생님 눈에 보이는 기능을 더하거나 옮기면
 // 여기에 한 줄을 넣는다(공통 규칙). go 는 [함수 이름, 인자…] — 실제로 있는 함수여야 한다.
 const PP_WHATSNEW=[
+ {date:'2026-12-06',title:'숙제 줄 — 지난 날로도 옮길 수 있어요(끌어 놓기 · 줄 메뉴의 다른 날로 옮기기)',where:'진도 캘린더 → 숙제 칩',tab:'t-class',go:['swTab','t-class']},
  {date:'2026-12-06',title:'클래스5·리딩앤 — 매일 밤과 아침에 저절로 맞춰져요(앱을 열지 않아도)',where:'숙제 탭 머리의 마지막 맞춤',tab:'t-assign',go:['swTab','t-assign']},
  {date:'2026-12-06',title:'리딩로그 — 리딩앤에서 읽은 책이 제목·레벨·단어 수와 함께 들어와요',where:'학생 → 리딩로그',tab:'t-stu',go:['swTab','t-stu']},
  {date:'2026-12-06',title:'숙제 요일 — 방학처럼 기간만 다르게 낼 수 있어요(기간 따로)',where:'숙제 띠 · 숙제 탭 표의 요일 칸 → 요일 창',tab:'t-assign',go:['swTab','t-assign']},
@@ -17227,11 +17228,11 @@ function _pgCalHtml(classId){
       if(isC5?!LY.c5:!LY.hw)return;
       hwList.push({label:x.label,color:x.color,done:!!x.done,sub:x.sub||'',
         tip:'숙제 · '+x.tip+(x.sub?' · 읽은 책: '+x.sub:'')+(x.done?' · '+((typeof ppDoneWord==='function')?ppDoneWord(x.by):'제출완료')+(x.by&&x.by!=='lesson'&&_PG_HW_BY[x.by]?'('+_PG_HW_BY[x.by]+')':''):'')
-          +(x.cat==='class5'?' · 네모=완료 · 누르면 메뉴 (클래스5 일정을 따라요)':' · 네모=완료 · 누르면 메뉴'+((x.sched&&x.cat==='recur'&&!x.done&&ds>=todayStr)?' · 끌어서 다른 날로':'')+' · ✕=이 날 빼기'),
+          +(x.cat==='class5'?' · 네모=완료 · 누르면 메뉴 (클래스5 일정을 따라요)':' · 네모=완료 · 누르면 메뉴'+((x.sched&&x.cat==='recur'&&!x.done&&!x.defer)?' · 끌어서 다른 날로':'')+' · ✕=이 날 빼기'),
         click:`pgHwToggle('${classId}','${x.aid}','${ds}',${x.sched})`,
         menu:`pgHwRowMenu(event,'${classId}','${x.aid}','${ds}')`,
         late:!x.done&&ds<todayStr,defer:!!x.defer,
-        drag:(x.sched&&x.cat==='recur'&&!x.done&&ds>=todayStr)?`hwChipDragStart(event,'${classId}','${x.aid}','${ds}')`:'',
+        drag:(x.sched&&x.cat==='recur'&&!x.done&&!x.defer)?`hwChipDragStart(event,'${classId}','${x.aid}','${ds}')`:'',   // 지난 날 안 한 줄도 (fix/hw-move-past)
         del:x.cat==='class5'?'':`pgHwDel(event,'${classId}','${x.aid}','${ds}',${x.sched})`});
     });
     // 아직 내기 전 수업 연계 숙제 제안 (점선 줄)
@@ -31013,10 +31014,10 @@ function pgHwRowMenu(ev,classId,aid,ds){
     items.push({ico:'',label:'이 날 한 단원 더',sub:'뒤 일정이 한 칸씩 당겨져요',run:()=>hfEdit(aid,(x,c)=>{x.dayN[ds]=Math.min(3,_hfNOf(x,c,ds)+1);})});
     items.push({ico:'',label:'이 날 쉬기',sub:'뒤로 한 칸씩 밀려요',run:()=>hfEdit(aid,x=>{x.dayN[ds]=0;delete x.pins[ds];})});
     items.push({ico:'',label:'이 날 단원 바꾸기',sub:'그날은 고른 단원',run:()=>hfPinMenu(ev,classId,aid,ds)});
-    items.push({ico:'',label:'다른 날로 옮기기',sub:'날짜 고르기 (끌어 놓아도 돼요)',run:()=>hfMovePop(ev,classId,aid,ds)});
-  }else if(ds>=ppToday()&&!done&&a.category==='recur'){
-    items.push({ico:'',label:'다른 날로 옮기기',sub:'날짜 고르기 (끌어 놓아도 돼요)',run:()=>hfMovePop(ev,classId,aid,ds)});
   }
+  // 다른 날로 옮기기 — 지난 날의 안 한 줄도 (2026-12-06 fix/hw-move-past)
+  if(a.category==='recur'&&sc&&(typeof hwMovable!=='function'||hwMovable(sc)))
+    items.push({ico:'',label:'다른 날로 옮기기',sub:'날짜 고르기 (끌어 놓아도 돼요)',run:()=>hfMovePop(ev,classId,aid,ds)});
   if(a.category==='recur')items.push({ico:'',label:'요일 바꾸기',sub:'월~일 칩으로 — 오늘 이후 줄만',run:()=>{if(typeof hdpPop==='function')hdpPop(null,aid,rect);}});
   pgCellMenu(ev,classId,ds,items);
 }
@@ -31044,11 +31045,12 @@ function hfPinMenu(ev,classId,aid,ds){
 }
 function hfMovePop(ev,classId,aid,ds){
   const a=(_cache.assignments||[]).find(x=>x.id===aid);if(!a)return;
-  const sc=(_hwSchedOf(a)||[]).find(s=>s&&s.date===ds&&!ppIsFlexDefer(s)&&!s.done);if(!sc)return;
+  const sc=(_hwSchedOf(a)||[]).find(s=>s&&s.date===ds&&!ppIsFlexDefer(s)&&!s.done&&!ppIsWeekDefer(s));if(!sc)return;
   _hsClosePop();
   const p=document.createElement('div');p.id='hx-pop';p.className='hx-pop';
+  const _d0=ds>=ppToday()?_ppAddDay(ds):ppToday();   // 앞날 줄은 다음 날 · 지난 줄은 오늘 (min 없음 — 지난 날로도)
   p.innerHTML='<div class="hx-pop-h"><span>'+escAttr(sc.unit||'')+' — 다른 날로</span><button type="button" class="wb-after-x" aria-label="닫기" onclick="_hsClosePop()">×</button></div>'
-    +'<div class="hx-pop-f"><input type="date" class="pl-input" id="hf-move-d" min="'+ppToday()+'" value="'+_ppAddDay(ds)+'" aria-label="옮길 날짜">'
+    +'<div class="hx-pop-f"><input type="date" class="pl-input" id="hf-move-d" value="'+_d0+'" aria-label="옮길 날짜">'
     +'<button type="button" class="btn bt" id="hf-move-go" onclick="hfMoveGo(\''+aid+'\',\''+ds+'\')">옮기기</button></div>';
   document.body.appendChild(p);
   p.style.left='16px';p.style.top='120px';p.style.width=Math.min(360,window.innerWidth-32)+'px';
