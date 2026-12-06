@@ -847,7 +847,7 @@ function _spRnHtml(sid){
   const ym=ppToday().slice(0,7);
   const mon=rows.filter(r=>String(r.date||'').slice(0,7)===ym);
   const mc=ppOrigCount(mon);
-  const lv={};mon.forEach(r=>{const k=String(r.level||'').trim();if(k)lv[k]=(lv[k]||0)+1;});
+  const lv={};mon.forEach(r=>{const k=String(r.stage||'').trim();if(k)lv[k]=(lv[k]||0)+1;});
   const top=Object.entries(lv).sort((a,b)=>b[1]-a[1])[0];
   const md=d=>d?Number(String(d).slice(5,7))+'/'+Number(String(d).slice(8,10)):'';
   const lo=(typeof _extLoose==='function')?_extLoose:(x=>String(x||'').toLowerCase());
@@ -857,7 +857,7 @@ function _spRnHtml(sid){
   return '<div class="sp-rn"><div class="pl-sec-h"><h3 class="pl-sec-t">읽은 원서</h3><span class="pl-sec-aux">'+ppOrigCount(rows).books+'권 · '+rows.length+'회</span></div>'
     +'<div class="sp-rn-nums">'+cell('이번 달',mc.books,'권')+cell('읽은 단어',mc.words.toLocaleString(),'')+cell('가장 많이 읽은 레벨',top?top[0]:'-','')+'</div>'
     +'<div class="sp-rn-list">'+rows.slice(0,_spRnShow).map(r=>{
-      const sub=[r.series,r.level].filter(Boolean).join(' · ');
+      const sub=[r.series,r.stage].filter(Boolean).join(' · ');
       const ph=photoOf(r);
       return '<div class="sp-rn-row">'+_origCoverHtml(r,'sp-rn-cv')
         +'<span class="sp-rn-m"><span class="sp-rn-t">'+escAttr(r.title||'')+'</span>'+(sub?'<span class="sp-rn-s">'+escAttr(sub)+'</span>':'')+'</span>'
@@ -872,7 +872,7 @@ function _spRnHtml(sid){
 // 요약 · 책 탭의 원서 목록 한 줄 — 표지 · 제목 · '시리즈 · 레벨' · 읽은 날(여러 번이면 n회)
 function _origBookRowHtml(r){
   const md=d=>d?Number(String(d).slice(5,7))+'/'+Number(String(d).slice(8,10)):'';
-  const sub=[r.series,r.level].filter(Boolean).join(' · ');
+  const sub=[r.series,r.stage].filter(Boolean).join(' · ');
   return '<div class="pl-row pl-row-static sp-orig-row">'+_origCoverHtml(r,'sp-rn-cv')
     +'<span class="pl-row-main"><span class="pl-row-t">'+escAttr(r.title||'')+'</span>'+(sub?'<span class="pl-row-sub">'+escAttr(sub)+'</span>':'')+'</span>'
     +'<span class="sp-orig-d">'+md(r.date)+(r.times>1?' · '+r.times+'회':'')+'</span></div>';
@@ -3106,7 +3106,8 @@ async function ppLibLegacyFind(title,limit){
   if(!words.length)return [];
   const pat='*'+words.join('*')+'*';
   let rows=[];
-  try{rows=await supaFetch('library','select=id,data&data->>title=ilike.'+encodeURIComponent(pat)+'&limit='+(limit||20),true);}catch(e){return [];}
+  const ep=encodeURIComponent(pat);   // 제목 또는 시리즈 (요청 하나 · fix/polish-1206)
+  try{rows=await supaFetch('library','select=id,data&or=(data->>title.ilike.'+ep+',data->>series.ilike.'+ep+')&limit='+(limit||20),true);}catch(e){return [];}
   return (rows||[]).map(r=>{const d=r.data||r;return d&&d.title?{...d,id:r.id||d.id}:null;}).filter(x=>x&&!x._deleted);
 }
 async function ppLibEnsure(title,hint){
@@ -3197,10 +3198,39 @@ function _spRdLegacyLater(q){
   _spRdLegacyT=setTimeout(async()=>{
     const cur=(document.getElementById('sp-rd-q')?.value||'').trim();if(!cur||cur.toLowerCase()!==q)return;
     const have=new Set((_cache.library||[]).map(b=>_libLo(b.title)));
-    const rows=(await ppLibLegacyFind(cur,10)).filter(x=>!have.has(_libLo(x.title))).slice(0,5);
+    const all=(await ppLibLegacyFind(cur,200)).filter(x=>!have.has(_libLo(x.title)));
+    const ql=_libLo(cur);
+    // 시리즈가 맞은 책 — 시리즈마다 순서대로 다섯 권 · '(시리즈) n권 모두 보기'
+    const ser=new Map();
+    all.filter(x=>x.series&&_libLo(x.series).includes(ql)).forEach(x=>{const k=String(x.series).trim();if(!ser.has(k))ser.set(k,[]);ser.get(k).push(x);});
+    const sk=x=>{const v=x.ortSeq!=null?+x.ortSeq:(x.seq!=null?+x.seq:NaN);return isNaN(v)?1e9:v;};
+    _spRdSer=[...ser.entries()].map(([name,list])=>({name,list:list.sort((p,q)=>sk(p)-sk(q)||String(p.title).localeCompare(String(q.title),undefined,{numeric:true}))}));
+    const inSer=new Set(_spRdSer.flatMap(g=>g.list));
+    const rows=all.filter(x=>!inSer.has(x)).slice(0,5);
     const el=document.getElementById('sp-rd-legacy');if(!el)return;
-    el.innerHTML=rows.length?'<div class="sp-dd-h">자료에서 가져오기</div>'+rows.map(b=>'<div class="sp-dd-i" onclick="spRdAddToQueue(\'\',\''+escJsA(b.title)+'\',\''+escJsA(String(b.arLevel||b.ar||''))+'\')">'+escAttr(b.title)+(b.series?' <span class="pl-muted-s">· '+escAttr(b.series)+'</span>':'')+((b.arLevel||b.ar)?' <span class="pl-muted-s">AR '+escAttr(String(b.arLevel||b.ar))+'</span>':'')+'</div>').join(''):'';
+    const item=b=>'<div class="sp-dd-i" onclick="spRdAddToQueue(\'\',\''+escJsA(b.title)+'\',\''+escJsA(String(b.arLevel||b.ar||''))+'\')">'+escAttr(b.title)+(b.series?' <span class="pl-muted-s">· '+escAttr(b.series)+'</span>':'')+((b.arLevel||b.ar)?' <span class="pl-muted-s">AR '+escAttr(String(b.arLevel||b.ar))+'</span>':'')+'</div>';
+    el.innerHTML=(_spRdSer.length?_spRdSer.map((g,gi)=>'<div class="sp-dd-h">'+escAttr(g.name)+' — 자료에서 가져오기</div>'+g.list.slice(0,5).map(item).join('')
+        +(g.list.length>5?'<button type="button" class="pl-textbtn sp-rd-ser-all" onclick="spRdSerAll('+gi+')">'+escAttr(g.name)+' '+g.list.length+'권 모두 보기</button>':'')
+        +'<div class="sp-rd-ser-box" id="sp-rd-ser-'+gi+'"></div>').join(''):'')
+      +(rows.length?'<div class="sp-dd-h">자료에서 가져오기</div>'+rows.map(item).join(''):'');
   },300);
+}
+// 시리즈 모두 보기 — 여러 권을 골라 대기 목록에 한 번에
+let _spRdSer=[];
+function spRdSerAll(gi){
+  const g=_spRdSer[gi];const box=document.getElementById('sp-rd-ser-'+gi);if(!g||!box)return;
+  if(box.innerHTML){box.innerHTML='';return;}
+  box.innerHTML='<div class="sp-rd-ser-list">'+g.list.map((b,i)=>'<label class="sp-rd-ser-i"><input type="checkbox" data-i="'+i+'"><span>'+escAttr(b.title)+((b.arLevel||b.ar)?' <span class="pl-muted-s">AR '+escAttr(String(b.arLevel||b.ar))+'</span>':'')+'</span></label>').join('')+'</div>'
+    +'<button type="button" class="btn bt bsm sp-rd-ser-add" onclick="spRdSerAdd('+gi+')">고른 책 대기 목록에 넣기</button>';
+}
+function spRdSerAdd(gi){
+  const g=_spRdSer[gi];const box=document.getElementById('sp-rd-ser-'+gi);if(!g||!box)return;
+  const pick=[...box.querySelectorAll('input[type=checkbox]:checked')].map(x=>g.list[+x.dataset.i]).filter(Boolean);
+  if(!pick.length){toast('넣을 책을 골라 주세요');return;}
+  pick.forEach(b=>{if(!_spRdQueue.some(q=>_libLo(q.title)===_libLo(b.title)))_spRdQueue.push({id:'',title:b.title,ar:String(b.arLevel||b.ar||''),done:false,doneDate:ppToday()});});
+  const q=document.getElementById('sp-rd-q');if(q)q.value='';
+  const dd=document.getElementById('sp-rd-dd');if(dd)dd.style.display='none';
+  spRdRenderQueue();
 }
 // 원서 제목이 원서 DB에 없으면 추가 제안 (입력 확정 시)
 const _libOfferDeclined=new Set(); // 세션 내 '취소'한 제목은 다시 묻지 않음
@@ -11927,14 +11957,17 @@ function renderSpSummary(sid,period,from,to){
     const label=isBook?'원서':(SLBL[baseK]||'');
     if(!label||!v.book)return;
     const map=isBook?rdMap:tbMap;
-    if(!map[v.book])map[v.book]={label,book:v.book,units:[]};
+    if(!map[v.book])map[v.book]={label,book:v.book,bookId:v.bookId||'',units:[]};
+    if(v.bookId&&!map[v.book].bookId)map[v.book].bookId=v.bookId;
     if(v.unit&&!map[v.book].units.includes(v.unit))map[v.book].units.push(v.unit);
   });});
 
   const PERIODS=[{v:'week',l:'주간'},{v:'month',l:'월별'},{v:'semester',l:'학기별'},{v:'year',l:'연별'},{v:'all',l:'전체'},{v:'custom',l:'직접 설정'}];
   // 교재·원서 진도 — 영역 이름(muted) · 교재 · 단원은 쉼표로 이은 글 (카드·알약 없음, 2026-11-15)
   const progRows=(map,isBook)=>Object.values(map).map(m=>{
-    const flatU=[...new Set(m.units.flatMap(u=>(u||'').split(', ').filter(Boolean)))];
+    // 교재는 단원 글을 ppUnitsOf 로 갈라 '처음 부터 끝 까지' (리포트와 같은 함수 · fix/polish-1206)
+    const rg=isBook?null:ppUnitRangeOf((typeof _pgTbOf==='function')?_pgTbOf({book:m.book,bookId:m.bookId||''}):null,m.units);
+    const flatU=rg?(rg.count?[rg.text]:[]):[...new Set(m.units.flatMap(u=>(u||'').split(', ').filter(Boolean)))];
     return '<div class="pl-row pl-row-static sp-prog-row"><span class="pl-bar-k">'+escAttr(isBook?'원서':m.label)+'</span>'
       +'<span class="pl-row-main"><span class="pl-row-t">'+escAttr(m.book)+'</span>'
       +'<span class="pl-row-sub" title="'+escAttr(flatU.join(', '))+'">'+escAttr(flatU.join(', ')||'진도 기록 없음')+'</span></span></div>';
@@ -14969,7 +15002,7 @@ function renderSpBooks(sid){
   const origTable=rows=>{const n=_spBooksShow.orig||50;
     return rows.length?('<div class="pl-table-wrap"><table class="pl-table sp-bk-tbl sp-orig-tbl"><thead><tr><th></th><th class="pl-th-l">제목</th><th class="pl-th-l">레벨</th><th class="pl-th-l">읽은 횟수</th><th class="pl-th-l">마지막으로 읽은 날</th><th></th></tr></thead><tbody>'
       +rows.slice(0,n).map(r=>{const t=_doneTbOf(r);
-        return '<tr><td class="sp-orig-cvtd">'+_origCoverHtml(r,'sp-rn-cv')+'</td><td class="pl-td-l sp-bk-t">'+escAttr(r.title)+'</td><td class="pl-td-l pl-muted-s">'+escAttr(r.level||'')+'</td>'
+        return '<tr><td class="sp-orig-cvtd">'+_origCoverHtml(r,'sp-rn-cv')+'</td><td class="pl-td-l sp-bk-t">'+escAttr(r.title)+'</td><td class="pl-td-l pl-muted-s">'+escAttr(r.stage||'')+((r.level&&String(r.level)!==r.stage&&!/^[\d.+]+$/.test(String(r.level))&&String(r.level)!==String(r.rnLevel||''))?' <small class="sp-orig-grp">'+escAttr(r.level)+'</small>':'')+'</td>'
           +'<td class="pl-td-l pl-num-s">'+r.times+'회</td><td class="pl-td-l pl-num-s">'+escAttr(r.date||'—')+'</td>'
           +'<td class="pl-td-act">'+(t?'<button type="button" class="pl-more" aria-label="더 보기" title="완료 날짜 고치기 · 삭제" onclick="spBookDoneMenu(this,\''+sid+'\',\''+t.id+'\')">⋯</button>':'')+'</td></tr>';}).join('')+'</tbody></table></div>'
       +(rows.length>n?'<div class="sp-more-row"><button type="button" class="pl-textbtn" onclick="_spBooksShow.orig='+(n+50)+';renderSpBooks(\''+sid+'\')">더 보기 ('+(rows.length-n)+'권 남음)</button></div>':''))

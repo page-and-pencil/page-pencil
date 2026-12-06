@@ -149,6 +149,18 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
   ok('같은 기간이면 네 곳의 수가 같다 — 리포트(10월) = 요약(10월) · 플래너 뒷면(10/1~7) = 요약(10/1~7) · 학부모 이번 주 = 요약(이번 주)',
     nOf(oct) === await sumN('2026-10-01', '2026-10-31') && wp === sWeek && wp === 5 && parN === sThis && sThis === 2, JSON.stringify({ rep: nOf(oct), wp, sWeek, parN, sThis }));
 
+  // (fix/polish-1206) 단계 하나 — ppOrigStage
+  const stg = await page.evaluate(() => {
+    const o = { ort: ppOrigStage({ rnLevel: 'ORT: BCK Level 2' }), ortp: ppOrigStage({ rnLevel: 'ORT: BCK Level 1+' }), ar: ppOrigStage({ arLevel: '2.6', level: 'More Stories B' }), grp: ppOrigStage({ level: 'First Sentences', series: 'Made Up' }), num: ppOrigStage({ level: '3', series: 'Oxford Reading Tree' }) };
+    // 같은 책의 다른 날 기록에 리딩앤 단계가 있으면 그것을 쓴다
+    const keep = _cache.readings; _cache.readings = keep.concat([{ id: 'st-1', sid: 'st-zz', date: '2026-10-02', title: 'Fake Stage Book' }, { id: 'st-2', sid: 'st-zz', date: '2026-10-05', title: 'Fake Stage Book', via: 'readingn', rnLevel: 'ORT: BCK Level 2' }]);
+    o.both = ppOrigReads('st-zz').map(r => r.stage); _cache.readings = keep;
+    return o;
+  });
+  ok("단계 — 'ORT: BCK Level 2' → 'ORT 2' · '1+' → 'ORT 1+' · AR 2.6 → 'AR 2.6' · 묶음 이름만 있으면 빈 글 · 숫자 level 은 시리즈 머리글자 'ORT 3'",
+    stg.ort === 'ORT 2' && stg.ortp === 'ORT 1+' && stg.ar === 'AR 2.6' && stg.grp === '' && stg.num === 'ORT 3', JSON.stringify(stg));
+  ok('리딩앤 단계가 없는 날의 줄도 같은 책 다른 날의 리딩앤 단계를 쓴다', stg.both.length === 2 && stg.both.every(x => x === 'ORT 2'), JSON.stringify(stg.both));
+
   console.log('\n콘솔 오류 ' + errs.length + '건' + (errs.length ? '\n  ' + errs.slice(0, 5).join('\n  ') : ''));
   ok('콘솔 오류 없음', errs.length === 0);
   console.log('\n' + (global.__PP_GUARD ? global.__PP_GUARD.guardLine() : ''));

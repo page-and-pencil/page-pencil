@@ -700,6 +700,7 @@ function ppOrigReads(sid,opts){
       if((+x.words||0)>ex.words&&!(lib&&+lib.wordCount))ex.words=+x.words||0;
       if(x.stagesDone!==undefined&&x.stagesDone!==null&&x.stagesDone!==''&&(ex.stagesDone===''||+x.stagesDone>+ex.stagesDone))ex.stagesDone=+x.stagesDone;
       if(!ex.rid&&x.id&&src!=='lesson')ex.rid=x.id;
+      if(!ex.rnLevel&&x.rnLevel)ex.rnLevel=String(x.rnLevel);
       return;
     }
     const row={date:date||'',key,bookId:lib?lib.id:(bookId||''),title:(lib&&lib.title)||title,
@@ -708,7 +709,8 @@ function ppOrigReads(sid,opts){
       arLevel:(lib&&(lib.arLevel||lib.ar))||x.arLevel||'',
       words:(lib&&+lib.wordCount)||+x.words||0,
       stagesDone:(x.stagesDone===undefined||x.stagesDone===null||x.stagesDone==='')?'':+x.stagesDone,
-      cover:(lib&&lib.coverUrl)||x.coverUrl||'',progress:x.progress||'',rid:src!=='lesson'?(x.id||''):'',srcs:new Set([src])};
+      cover:(lib&&lib.coverUrl)||x.coverUrl||'',progress:x.progress||'',rid:src!=='lesson'?(x.id||''):'',srcs:new Set([src]),
+      rnLevel:x.rnLevel?String(x.rnLevel):''};
     byDay.set(dk,row);all.push(row);
   };
   live(C.readings).filter(r=>r.sid===sid).forEach(r=>push(String(r.date||'').slice(0,10),r.via==='readingn'?'readingn':'hand',r.bookId,r.title,r));
@@ -725,6 +727,9 @@ function ppOrigReads(sid,opts){
     push(String(t.completedDate||'').slice(0,10),'done',t.bookId,t.title,t);
   });
   const firstBy={};all.forEach(r=>{if(r.date&&(!firstBy[r.key]||r.date<firstBy[r.key]))firstBy[r.key]=r.date;});
+  // 같은 책의 다른 날 기록에 리딩앤 단계가 있으면 그것을 쓴다 → 보일 단계 하나(ppOrigStage) (fix/polish-1206)
+  const rnBy={};all.forEach(r=>{if(r.rnLevel&&!rnBy[r.key])rnBy[r.key]=r.rnLevel;});
+  all.forEach(r=>{if(!r.rnLevel&&rnBy[r.key])r.rnLevel=rnBy[r.key];r.stage=ppOrigStage(r);});
   const ranged=!!(from||to);
   const inR=d=>!ranged||(!!d&&(!from||d>=from)&&(!to||d<=to));
   const out=all.filter(r=>inR(r.date));
@@ -735,6 +740,81 @@ function ppOrigReads(sid,opts){
     r.src=r.srcs.has('readingn')?'readingn':r.srcs.has('hand')?'hand':r.srcs.has('lesson')?'lesson':'done';
   });
   return out.sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+}
+// ── 수업 기록의 단원 글을 단원으로 가른다 (2026-12-06 fix/polish-1206) ──
+// 'Unit 6 A, B, Unit 7 C' 처럼 여러 단원이 한 글로 적힌 날이 있다. 교재 단원 이름(tbUnitKeys)을 긴 것부터 앞에서 찾아 가른다 —
+// 단원 이름 안에 쉼표가 있어도 깨지지 않는다. 이름으로 못 찾은 조각은 쉼표까지를 한 단원으로 보고 ppMatchUnit 으로 키를 찾는다.
+// 교재를 모르면 글 그대로 한 단원. 돌려주는 값: 단원 이름 목록(찾으면 교재의 키, 못 찾으면 적힌 글)
+function ppUnitsOf(tb,text){
+  const raw=String(text||'').trim();
+  if(!raw)return [];
+  if(!tb)return [raw];
+  const keys=(typeof tbUnitKeys==='function')?tbUnitKeys(tb):Object.keys(tb.units||{});
+  const lo=s=>String(s||'').replace(/\s+/g,' ').trim().toLowerCase();
+  const byLen=keys.map(k=>({k,l:lo(k)})).filter(x=>x.l).sort((a,b)=>b.l.length-a.l.length);
+  const out=[];
+  let rest=raw;
+  for(let g=0;rest&&g<200;g++){
+    rest=rest.replace(/^[\s,，、·]+/,'');
+    if(!rest)break;
+    const r=lo(rest);
+    const hit=byLen.find(x=>r.startsWith(x.l)&&(r.length===x.l.length||/^[\s,，、·]/.test(r.slice(x.l.length))));
+    if(hit){
+      if(out.indexOf(hit.k)<0)out.push(hit.k);
+      // 원래 글에서 같은 길이만큼 (띄어쓰기가 여럿이어도 맞게 — 낱말 수로 센다)
+      const n=hit.l.split(' ').length;
+      const m=new RegExp('^(\\S+(?:\\s+\\S+){'+(n-1)+'})').exec(rest);
+      rest=m?rest.slice(m[1].length):'';
+      continue;
+    }
+    const cut=rest.search(/[,，、]/);
+    const seg=(cut<0?rest:rest.slice(0,cut)).trim();
+    rest=cut<0?'':rest.slice(cut);
+    if(!seg)continue;
+    let k=null;
+    if(typeof ppMatchUnit==='function'){const ks=ppMatchUnit(tb,seg)||[];if(ks.length===1)k=ks[0];}
+    const v=k||seg;
+    if(out.indexOf(v)<0)out.push(v);
+  }
+  return out;
+}
+// 여러 날의 단원 글 → 단원 목록(교재 단원 순서) · 범위 글 · 단원 수
+//  이어진 단원 두 개 이상은 '처음 부터 끝 까지', 하나는 그 이름. 범위 사이는 쉼표. 교재 순서를 모르는 단원은 뒤에 적힌 그대로
+function ppUnitRangeOf(tb,texts){
+  const all=[];
+  (texts||[]).forEach(t=>ppUnitsOf(tb,t).forEach(u=>{if(all.indexOf(u)<0)all.push(u);}));
+  const keys=tb?((typeof tbUnitKeys==='function')?tbUnitKeys(tb):Object.keys(tb.units||{})):[];
+  const known=all.map(u=>({u,i:keys.indexOf(u)})).filter(x=>x.i>=0).sort((a,b)=>a.i-b.i);
+  const unknown=all.filter(u=>keys.indexOf(u)<0);
+  const runs=[];
+  known.forEach(p=>{const r=runs[runs.length-1];if(r&&p.i===r[r.length-1].i+1)r.push(p);else runs.push([p]);});
+  const parts=runs.map(r=>r.length>=2?(r[0].u+' 부터 '+r[r.length-1].u+' 까지'):r[0].u).concat(unknown);
+  return {units:known.map(x=>x.u).concat(unknown),text:parts.join(', '),count:all.length};
+}
+// ── 원서의 단계 하나 (2026-12-06 fix/polish-1206) ──
+// 리딩앤 단계가 있으면 그것을 짧게('ORT: BCK Level 2' → 'ORT 2', 'ORT: BCK Level 1+' → 'ORT 1+'),
+// 없으면 원서 DB 의 AR('AR 2.6'), 그것도 없으면 시리즈 머리글자와 level(숫자일 때만 — 'More Stories B' 같은 묶음 이름은 쓰지 않는다).
+// row: ppOrigReads 의 줄 또는 원서 DB 줄 · 읽기 기록. 같은 책의 다른 날 기록에 리딩앤 단계가 있으면 그것을 쓴다(ppOrigReads 가 rnLevel 을 채운다).
+function ppRnStageShort(v){
+  const s=String(v||'').trim();if(!s)return '';
+  const m=/^([A-Za-z][A-Za-z0-9]*)\s*:.*?\blevel\s*([0-9]+\+?|[A-Za-z]\+?)\s*$/i.exec(s);
+  if(m)return m[1].toUpperCase()+' '+m[2];
+  const m2=/\blevel\s*([0-9]+\+?)\s*$/i.exec(s);
+  if(m2){const head=s.split(/[:\s]/)[0];return (/^[A-Za-z]+$/.test(head)?head.toUpperCase()+' ':'Level ')+m2[1];}
+  return s;
+}
+function ppOrigStage(row){
+  if(!row)return '';
+  if(row.rnLevel)return ppRnStageShort(row.rnLevel);
+  const ar=String(row.arLevel||row.ar||'').trim();
+  if(ar&&/^[\d.]+$/.test(ar))return 'AR '+ar;
+  const lv=String(row.level||'').trim();
+  if(lv&&/^[\d.+]+$/.test(lv)){
+    const w=String(row.series||'').trim().split(/\s+/).filter(Boolean);
+    const ser=(w.length>1&&w.every(x=>/^[A-Za-z]/.test(x)))?w.map(x=>x[0]).join('').toUpperCase():(w.join(' '));
+    return (ser?ser+' ':'')+lv;
+  }
+  return '';
 }
 // 권 · 회 · 단어 · 처음 읽은 책 · 다시 읽은 책
 function ppOrigCount(rows){

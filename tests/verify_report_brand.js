@@ -16,7 +16,8 @@ const at = ds => new Date(ds + 'T12:00:00+09:00');
 const SID = 'rb-s1';
 const p2 = n => String(n).padStart(2, '0');
 // 원서 DB 45권 (10월에 15권 · 11월에 30권)
-const LIB = Array.from({ length: 45 }, (_, i) => ({ id: 'rb-lb' + i, type: 'library', title: '지어낸 원서 ' + (i + 1), series: '지어낸 시리즈', level: String(1 + (i % 3)), wordCount: 100 + i }));
+// (fix/polish-1206) 셋에 하나는 원서 DB level 이 묶음 이름('More Stories B'), 셋에 하나는 AR 2.6 — 리포트에는 묶음 이름이 나오지 않는다
+const LIB = Array.from({ length: 45 }, (_, i) => Object.assign({ id: 'rb-lb' + i, type: 'library', title: '지어낸 원서 ' + (i + 1), series: '지어낸 시리즈', level: i % 3 === 0 ? 'More Stories B' : String(1 + (i % 3)), wordCount: 100 + i }, i % 3 === 1 ? { arLevel: '2.6' } : {}));
 // 교재 7권 — 단원 순서가 있는 교재
 const TB = (id, title, cat, n) => ({ id, type: 'textbook', title, category: cat, unitOrder: Array.from({ length: n }, (_, i) => 'Unit ' + (i + 1)), units: Object.fromEntries(Array.from({ length: n }, (_, i) => ['Unit ' + (i + 1), [{ word: 'w' + i, ko: '뜻' }]])) });
 const BOOKS = [TB('rb-t1', '지어낸 읽기 교재', '리딩', 12), TB('rb-t2', '지어낸 어법 교재', '어법', 12), TB('rb-t3', '지어낸 듣기 교재', '리스닝', 12), TB('rb-t4', '지어낸 어휘 교재', '어휘', 12), TB('rb-t5', '지어낸 파닉스 교재', '파닉스', 12), TB('rb-t6', '지어낸 쓰기 교재', '라이팅', 12), TB('rb-t7', '지어낸 내신 교재', '내신', 12)];
@@ -36,7 +37,7 @@ const lessons = NOV.map((d, i) => {
 });
 const readings = [
   ...Array.from({ length: 15 }, (_, i) => ({ id: 'rb-r' + i, sid: SID, date: '2026-10-' + p2(1 + i), bookId: 'rb-lb' + i, title: LIB[i].title, via: 'readingn' })),
-  ...Array.from({ length: 30 }, (_, i) => ({ id: 'rb-q' + i, sid: SID, date: '2026-11-' + p2(1 + i), bookId: 'rb-lb' + (15 + i), title: LIB[15 + i].title, via: 'readingn' })),
+  ...Array.from({ length: 30 }, (_, i) => Object.assign({ id: 'rb-q' + i, sid: SID, date: '2026-11-' + p2(1 + i), bookId: 'rb-lb' + (15 + i), title: LIB[15 + i].title, via: 'readingn' }, (15 + i) % 3 === 0 ? { rnLevel: 'ORT: BCK Level 2' } : {})),
 ];
 const D = {
   students: [{ id: SID, name: '지어낸학생', grade: '초3', school: '지어낸초등학교', pin: '0001', fee: 0 }],
@@ -104,6 +105,21 @@ function serve(route) {
   const rowOf = b => mat.find(r => r[1] === b) || [];
   ok("교재 진도 7줄 · 이어진 5단원 → 'Unit 1 부터 Unit 5 까지' · 5", mat.length === 7 && rowOf('지어낸 읽기 교재')[2] === 'Unit 1 부터 Unit 5 까지' && rowOf('지어낸 읽기 교재')[3] === '5', JSON.stringify(rowOf('지어낸 읽기 교재')));
   ok("떨어진 단원 → 'Unit 1, Unit 3, Unit 7'", rowOf('지어낸 어법 교재')[2] === 'Unit 1, Unit 3, Unit 7', JSON.stringify(rowOf('지어낸 어법 교재')));
+  // (fix/polish-1206) 교재 진도 줄 순서 = 영역 순(읽기 · 듣기 · 어법 · 어휘 · 그 밖)
+  ok('교재 진도 줄의 영역 순서 — 리딩 · 리스닝 · 어법 · 어휘 · 그 밖(파닉스 · 라이팅 · 내신, 먼저 나간 순)', mat.map(r => r[0]).join(',') === '리딩,리스닝,어법,어휘,파닉스,라이팅,내신', mat.map(r => r[0]).join(','));
+  const uo = await page.evaluate(() => {
+    const mk = names => ({ id: 'uo', units: Object.fromEntries(names.map(n => [n, [{ word: 'w', ko: '뜻' }]])), unitOrder: names });
+    const tb = mk(['Unit 1 My Cat Bob', 'Unit 2 Big Day', 'Unit 3 Sun Up', 'Unit 4 Red Fox', 'Unit 5 Hat Shop', 'Unit 6 A, B', 'Unit 7 C', 'Unit 8 Good Health Manners']);
+    const tb2 = mk(Array.from({ length: 10 }, (_, i) => 'Unit ' + (21 + i)));
+    const tb3 = mk(['Day 1', 'Day 2', 'Day 3', 'Day 4', 'Day 10']);
+    return { two: ppUnitsOf(tb, 'Unit 6 A, B, Unit 7 C'), none: ppUnitsOf(null, 'Unit 6 A, B, Unit 7 C'),
+      r8: ppUnitRangeOf(tb, ['Unit 1 My Cat Bob, Unit 2 Big Day, Unit 3 Sun Up', 'Unit 4 Red Fox, Unit 5 Hat Shop', 'Unit 6 A, B, Unit 7 C, Unit 8 Good Health Manners']),
+      gap: ppUnitRangeOf(tb2, ['Unit 23, Unit 24, Unit 26, Unit 27, Unit 28, Unit 29, Unit 30']), day: ppUnitRangeOf(tb3, ['Day 1, Day 2', 'Day 3, Day 4']) };
+  });
+  ok("단원 글 'Unit 6 A, B, Unit 7 C' (단원 이름에 쉼표) → 두 단원 · 교재를 모르면 글 그대로 한 단원", uo.two.join('|') === 'Unit 6 A, B|Unit 7 C' && uo.none.length === 1, JSON.stringify([uo.two, uo.none]));
+  ok("이어진 여덟 단원이 세 날에 나뉘어 적힌 달 → 'Unit 1 My Cat Bob 부터 Unit 8 Good Health Manners 까지' · 8", uo.r8.text === 'Unit 1 My Cat Bob 부터 Unit 8 Good Health Manners 까지' && uo.r8.count === 8, JSON.stringify(uo.r8));
+  ok("한 군데 빠진 달 → 'Unit 23 부터 Unit 24 까지, Unit 26 부터 Unit 30 까지' · 7 · 'Day 1 부터 Day 4 까지' · 4", uo.gap.text === 'Unit 23 부터 Unit 24 까지, Unit 26 부터 Unit 30 까지' && uo.gap.count === 7 && uo.day.text === 'Day 1 부터 Day 4 까지' && uo.day.count === 4, JSON.stringify([uo.gap, uo.day]));
+  ok("읽은 원서 단계 — 'ORT 2' · 'AR 2.6' 이 보이고 'More Stories' 같은 묶음 이름은 0곳", /ORT 2/.test(H) && /AR 2\.6/.test(H) && !/More Stories/.test(H), (H.match(/More Stories/g) || []).length + '곳');
   ok('교재 진도에 알약(둥근 칩) 없음', !/<span style=/.test(body), '');
   const bk = await page.evaluate(h => { const d = new DOMParser().parseFromString(h, 'text/html'); return { h: (d.querySelector('.pr-books h2') || {}).textContent || '', n: d.querySelectorAll('.pr-books .bk > div').length, first: ((d.querySelector('.pr-books .bk > div') || {}).textContent || '').trim(), more: (d.querySelector('.pr-books .more') || {}).textContent || '', cv: d.querySelectorAll('.pr-books .cv').length }; }, H);
   ok("읽은 원서 — '30권, 최근에 읽은 순서' · 12칸 · 맨 앞이 가장 최근(11/30) · '이 밖에 18권'", /30권, 최근에 읽은 순서/.test(bk.h) && bk.n === 12 && /지어낸 원서 45/.test(bk.first) && /처음 읽음/.test(bk.first) && /이 밖에 18권을 더 읽었습니다\. 가장 많이 읽은 단계는 .+ 입니다\./.test(bk.more) && bk.cv === 12, JSON.stringify(bk));

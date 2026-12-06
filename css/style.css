@@ -4913,3 +4913,11 @@ html.pp-wordapp-off [data-wordapp]{display:none!important;}
 .rn-count-in{display:inline-flex;align-items:center;gap:6px}
 .rn-count-in input{width:72px;min-height:32px;text-align:center}
 .rn-count-n{font-size:var(--fs-sm);color:var(--slate);margin-top:4px;font-weight:400}
+
+/* 원서 단계 · 시리즈 모두 보기 (2026-12-06 fix/polish-1206) */
+.sp-orig-grp{font-size:var(--fs-xs);color:var(--text-muted);font-weight:400}
+.sp-rd-ser-all{display:block;min-height:32px;padding:0 10px}
+.sp-rd-ser-list{display:flex;flex-direction:column;max-height:240px;overflow:auto;padding:0 6px}
+.sp-rd-ser-i{display:flex;align-items:center;gap:8px;min-height:32px;font-weight:400;cursor:pointer}
+.sp-rd-ser-i input{width:18px;height:18px}
+.sp-rd-ser-add{margin:6px}
