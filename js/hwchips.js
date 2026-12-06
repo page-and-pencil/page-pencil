@@ -414,6 +414,7 @@ function _pgHwStripHtml(classId,sid){
     if(a.category==='class5'){sub='자동';click=`hdpPop(event,'${a.id}')`;}
     else if((a.schedule||[]).length){
       sub=ppHwDaysSpec(a,c).days.join(' ')||'요일 없음';click=`hdpPop(event,'${a.id}')`;
+      {const rn=(typeof ppRnN==='function')?ppRnN(a,null):0;if(rn)sub+=' · 하루 '+rn+'권';}   // 리딩앤 하루 권수 (feat/rn-count)
       drag=` draggable="true" ondragstart="hwStripDragStart(event,'${classId}','${a.id}')"`;
     }else{sub=_hdpMD(a.due||a.date)+' 까지';click=`openEditAssignModal('${a.id}')`;}
     const tip=nm+' · '+sub+((a.schedule||[]).length&&a.category!=='class5'?' — 누르면 요일 바꾸기 · 날짜 칸에 끌어 놓으면 그 날 한 번 더':'');

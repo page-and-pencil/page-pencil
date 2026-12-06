@@ -4809,6 +4809,68 @@ function ppHwRelayRead(a){
     return o&&o.date===s.date&&String(o.unit||'')===String(s.unit||'')&&!!o.done===!!s.done&&(o.doneBy||'')===(s.doneBy||'')&&(o.hwStatus||'')===(s.hwStatus||'');});
   return same?null:r.schedule;
 }
+// ── 리딩앤 원서 읽기 — 하루 권수 (2026-12-06 feat/rn-count) ──
+// 숙제의 a.rnCount(1~10, 없으면 권수 없는 옛 숙제) · 줄마다 다르게 할 때 줄의 n (0 = 그 줄은 권수 없음)
+// 읽은 권수는 ppOrigReads(sid,{from:그날,to:그날}) 의 권 수(리딩앤 · 종이책 · 수업 모두). 서버가 적어 둔 줄의 read 와 큰 쪽.
+function ppRnIs(a){
+  if(!a||a.category!=='recur')return false;
+  const n=x=>String(x||'').replace(/\s+/g,' ').trim().toLowerCase();
+  return (a.schedule||[]).some(s=>s&&n(s.book)==='리딩앤')||/^리딩앤/.test(String(a.bookTitle||'').trim());
+}
+function ppRnN(a,s){
+  if(!ppRnIs(a))return 0;
+  const v=(s&&s.n!=null)?+s.n:+(a.rnCount||0);
+  return (v>=1&&v<=10)?Math.round(v):0;
+}
+function ppRnRead(sid,ds){
+  if(!sid||!ds||typeof ppOrigReads!=='function')return 0;
+  try{return (ppOrigReads(sid,{from:ds,to:ds})||[]).length;}catch(e){return 0;}
+}
+// 그 줄의 읽은 권수 (앞날 줄은 0)
+function ppRnGot(a,s){
+  if(!ppRnN(a,s)||!s||!s.date)return 0;
+  const t=(typeof ppToday==='function')?ppToday():'';
+  if(t&&s.date>t)return 0;
+  return Math.max(ppRnRead(a.sid,s.date),+s.read||0);
+}
+// 보이는 글 — 권수가 없는 숙제는 null (화면은 지금 글 그대로)
+//  mode 'unit'  '원서 읽기 3권' · 읽은 뒤 '원서 읽기 1/3권'   (캘린더 · 그날 창 · 수업 기록 · 학부모)
+//       'short' '원서 3권' · '원서 1/3권'                    (학생 → 숙제 · 숙제 탭 표)
+//       'plan'  '원서 3권 읽기' · '원서 1/3권 읽기'          (주간 플래너)
+//       'quest' '리딩앤에서 원서 3권 읽기' · 읽는 중이면 뒤에 ' · 1/3권' (학생 퀘스트)
+function ppRnText(a,s,mode){
+  const n=ppRnN(a,s);if(!n)return null;
+  const got=Math.min(n,ppRnGot(a,s));
+  const c=got>0?(got+'/'+n):String(n);
+  if(mode==='short')return '원서 '+c+'권';
+  if(mode==='plan')return '원서 '+c+'권 읽기';
+  if(mode==='quest')return '리딩앤에서 원서 '+n+'권 읽기'+(got>0&&!(s&&s.done)?' · '+got+'/'+n+'권':'');
+  return '원서 읽기 '+c+'권';
+}
+// 숙제를 낼 때의 처음 값 — 최근 2주에 하루에 읽은 권수 가운데 가장 흔한 값 (같으면 큰 값, 기록이 없으면 1)
+function ppRnDefault(sid,today){
+  today=today||((typeof ppToday==='function')?ppToday():'');
+  if(!sid||!today||typeof ppOrigReads!=='function')return 1;
+  const from=(typeof ppShiftDate==='function')?ppShiftDate(today,-13):today;
+  const per={};
+  try{(ppOrigReads(sid,{from,to:today})||[]).forEach(r=>{if(r&&r.date)per[r.date]=(per[r.date]||0)+1;});}catch(e){}
+  const cnt={};Object.values(per).forEach(v=>{cnt[v]=(cnt[v]||0)+1;});
+  let best=1,bc=0;Object.entries(cnt).forEach(([v,c])=>{v=+v;if(c>bc||(c===bc&&v>best)){best=v;bc=c;}});
+  return Math.max(1,Math.min(10,best));
+}
+// 권수를 바꾼다 — 오늘 이후의 안 한 줄에만. 지난 줄 · 끝난 줄은 지금 값으로 묶어 둔다 (권수가 없던 줄은 n 0)
+function ppRnSetCount(a,n,today){
+  today=today||((typeof ppToday==='function')?ppToday():'');
+  n=Math.round(+n||0);if(!(n>=1&&n<=10))n=0;
+  const old=+(a.rnCount||0);
+  (a.schedule||[]).forEach(s=>{
+    if(!s)return;
+    if(s.date<today||s.done){if(s.n==null)s.n=(old>=1&&old<=10)?old:0;return;}
+    delete s.n;
+  });
+  if(n)a.rnCount=n;else delete a.rnCount;
+  return a;
+}
 // ── 교재형 숙제 — 한 줄을 옮기면 뒤도 낸 요일대로 함께 (2026-12-06 feat/hw-cascade) ──
 // 손 조정의 까닭: a.dayHow[날짜] = 'rest'(이 날 쉬기) · 'more'(이 날 한 단원 더) · 'move'(옮기기로 생긴 몫).
 // 까닭이 없는 옛 dayN · pins 는 옮기기 흔적으로 본다. 쉬기 · 한 단원 더는 날짜에 붙어 남는다.

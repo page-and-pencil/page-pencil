@@ -139,10 +139,11 @@ function _wpHwLine(it,ds,runSet){
   let name=sc?(sc.book||a.bookTitle||''):(a.bookTitle||a.text||'');
   name=String(name||'').trim()||'숙제';
   if(c5&&!/클래스5|class5/i.test(name))name='클래스5 '+name;
-  const unit=String((sc?sc.unit:a.range)||'').trim();
+  const unit0=String((sc?sc.unit:a.range)||'').trim();
+  const unit=(sc&&typeof ppRnText==='function'&&ppRnText(a,sc,'plan'))||unit0;   // 리딩앤 '원서 3권 읽기' (feat/rn-count)
   const hwRun=!!sc&&a.category==='recur'&&(a.flex||runSet.has(a.bookId)||runSet.has('t:'+(a.bookTitle||'')));
   return {k:'H|'+a.id+'|'+ds,kind:'hw',date:ds,name,unit,text:name+(unit?' · '+unit:''),
-    hw:{aid:a.id,date:sc?sc.date:ds,unit,sched:!!sc},auto:!!(c5||(app&&app.k==='readingn')),done:!!it.done,
+    hw:{aid:a.id,date:sc?sc.date:ds,unit:unit0,sched:!!sc},auto:!!(c5||(app&&app.k==='readingn')),done:!!it.done,
     run:hwRun,book:a.bookId||name};
 }
 // 지난 플래너에서 [다음 주로] 보낸 줄 — 아직 안 끝난 것만
