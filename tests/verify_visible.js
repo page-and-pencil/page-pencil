@@ -46,7 +46,7 @@ function makeCtx() {
   };
   sb.window = sb; sb.self = sb; sb.globalThis = sb; sb.els = els;
   vm.createContext(sb);
-  ['js/utils.js', 'js/db.js', 'js/teacher.js'].forEach(f => {
+  ['js/utils.js', 'js/db.js', 'js/teacher.js', 'js/planner.js'].forEach(f => {
     vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), sb, { filename: f });
   });
   vm.runInContext(`globalThis.__app={cache:_cache,DB,ppToday,ppShiftDate,

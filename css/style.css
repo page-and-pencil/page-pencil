@@ -4701,3 +4701,69 @@ html.pp-wordapp-off [data-wordapp]{display:none!important;}
 .pg-hw-row.has-menu .pg-ck{cursor:pointer;}
 .sr.has-hx>.hx-wrap{grid-column:1/-1;}
 .unit-inputs-wrap.hx-hid{visibility:hidden;height:0;overflow:hidden;}
+
+/* ── 주간 플래너 (2026-12-06 feat/week-planner) — 왼쪽 고르기 · 오른쪽 A4 미리 보기 ── */
+.pl-head-btns{display:flex;gap:8px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end;}
+.pl-head-wp{flex-shrink:0;}
+#m-wp .wp-mdl{max-width:1200px;width:100%;box-shadow:none;display:flex;flex-direction:column;max-height:92vh;overflow:hidden;}
+#m-wp #wp-body{flex:1;min-height:0;display:flex;flex-direction:column;}
+#m-wp .wp-grid{flex:1;min-height:0;overflow:auto;padding-right:2px;}
+#m-wp .mh{gap:8px;}
+#m-wp .mt{margin-right:auto;}
+.wp-ckbtn{min-height:36px;}
+.wp-grid{display:grid;grid-template-columns:320px minmax(0,1fr);gap:20px;align-items:start;}
+.wp-side{display:flex;flex-direction:column;gap:14px;min-width:0;}
+.wp-f{display:flex;flex-direction:column;gap:6px;padding-bottom:12px;border-bottom:1px solid var(--divider);}
+.wp-fl{font-size:var(--fs-sm);font-weight:600;color:var(--text);}
+.wp-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;}
+.wp-sel,.wp-date{min-height:36px;font:inherit;font-size:var(--fs-md);font-weight:400;padding:0 8px;border:1px solid var(--border);border-radius:var(--r-ctl,8px);background:var(--surface,#fff);color:var(--text);max-width:100%;}
+.wp-date{flex:1;min-width:140px;}
+.wp-q{min-height:34px;font-size:var(--fs-sm);font-weight:400;}
+.wp-opt{display:flex;align-items:center;gap:8px;min-height:32px;font-size:var(--fs-md);font-weight:400;color:var(--text);cursor:pointer;}
+.wp-opt input{width:18px;height:18px;flex:none;}
+.wp-sub{display:flex;flex-direction:column;padding-left:26px;}
+.wp-seg{display:inline-flex;border:1px solid var(--border);border-radius:var(--r-ctl,8px);overflow:hidden;flex:none;}
+.wp-sg{min-height:34px;min-width:56px;padding:0 12px;border:0;background:transparent;font:inherit;font-size:var(--fs-sm);font-weight:400;color:var(--text-muted);cursor:pointer;}
+.wp-sg+.wp-sg{border-left:1px solid var(--border);}
+.wp-sg.on{background:var(--bg);color:var(--text);font-weight:600;}
+.wp-main{display:flex;flex-direction:column;gap:8px;min-width:0;}
+.wp-tabs{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.wp-vsel{margin-left:auto;}
+.wp-note{min-height:1.2em;font-size:var(--fs-sm);font-weight:600;color:var(--text);}
+.wp-note:empty{display:none;}
+.wp-view{background:var(--bg);border:1px solid var(--divider);border-radius:var(--r-card,12px);padding:0;overflow:auto;}
+.wp-view .wp-sheet{margin:0 auto 12px;}
+.wp-hint{font-size:var(--fs-sm);color:var(--text-muted);line-height:1.5;}
+.wp-empty{padding:20px;color:var(--text-muted);font-size:var(--fs-md);}
+.wp-foot{flex:none;display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-top:12px;margin-top:12px;border-top:1px solid var(--divider);}
+.wp-foot .btn{min-height:40px;min-width:88px;}
+.wp-sp{flex:1;}
+/* 미리 보기 안에서만 — 고치기 · 줄 빼기 · 줄 더하기 (인쇄에는 없다) */
+.wp-view .wp-t[contenteditable]{cursor:text;border-radius:2px;}
+.wp-view .wp-t[contenteditable]:hover{background:#f3f3f3;}
+.wp-view .wp-t[contenteditable]:focus{background:#fff8d6;outline:1px solid #999;}
+.wp-view .wp-x{position:absolute;right:-6px;top:50%;margin-top:-18px;width:36px;height:36px;border:1px solid #bbb;border-radius:8px;background:#fff;color:#333;font:inherit;font-size:16px;font-weight:400;line-height:1;cursor:pointer;opacity:0;}
+.wp-view .wp-ln:hover>.wp-x,.wp-view .wp-ln:focus-within>.wp-x,.wp-view .wp-x:focus{opacity:1;}
+.wp-view .wp-add{position:absolute;left:-42px;top:0;width:36px;height:36px;border:1px solid #bbb;border-radius:8px;background:#fff;color:#333;font:inherit;font-size:18px;font-weight:400;line-height:1;cursor:pointer;}
+@media (pointer:coarse){.wp-view .wp-x{opacity:.7;}}
+/* 체크 입력 */
+#m-wpck .wpc-mdl{max-width:640px;width:100%;box-shadow:none;}
+.wpc-pick{width:100%;margin-bottom:8px;}
+.wpc-head{font-size:var(--fs-base);font-weight:600;color:var(--text);margin-bottom:4px;}
+.wpc-note{font-size:var(--fs-sm);color:var(--text-muted);line-height:1.5;margin-bottom:8px;}
+.wpc-g{border-top:1px solid var(--divider);padding:6px 0;}
+.wpc-gh{font-size:var(--fs-sm);font-weight:600;color:var(--text-muted);padding:2px 0;}
+.wpc-row{display:flex;align-items:center;gap:8px;min-height:44px;}
+.wpc-ck{flex:none;width:40px;height:40px;display:inline-flex;align-items:center;justify-content:center;border:0;background:transparent;cursor:pointer;padding:0;}
+.wpc-ck .wp-box{display:inline-block;width:22px;height:22px;border:1px solid var(--text);border-radius:4px;background:var(--surface,#fff);position:relative;}
+.wpc-ck .wp-box.on{background:var(--teal);border-color:var(--teal);}
+.wpc-ck .wp-box.on::after{content:'';position:absolute;left:7px;top:3px;width:6px;height:11px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg);}
+.wpc-t{flex:1;min-width:0;font-size:var(--fs-md);color:var(--text);overflow-wrap:anywhere;}
+.wpc-row.on .wpc-t{color:var(--text-muted);}
+.wpc-auto{flex:none;font-size:12px;color:var(--text-muted);border:1px solid var(--border);border-radius:var(--rpill,999px);padding:1px 8px;}
+.wpc-next{flex:none;min-height:34px;font-size:var(--fs-sm);font-weight:400;}
+.wpc-next.on{font-weight:600;color:var(--text);background:var(--bg);}
+.wpc-par{margin-top:8px;}
+@media (max-width:900px){
+  .wp-grid{grid-template-columns:minmax(0,1fr);}
+}

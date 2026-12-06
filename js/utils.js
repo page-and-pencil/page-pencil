@@ -87,7 +87,7 @@ function hwState(a,todayStr){
       if(d>st.lastDate)st.lastDate=d;
       if(s.done){st.doneCount++;if(s.doneBy==='lesson')st.lessonDoneCount++;}
       if(d===today&&!st.todayRow)st.todayRow=s;
-      if(d&&d<today&&!s.done&&s.doneBy!=='lesson'){
+      if(d&&d<today&&!s.done&&s.doneBy!=='lesson'&&!ppIsWeekDefer(s)){
         st.overdueRows++;
         if(!from||d>=from)st.overdueRows14++;
       }
@@ -100,7 +100,7 @@ function hwState(a,todayStr){
     st.finished=!!a.completedAt;
     st.doneCount=st.finished?1:0;
     st.todayPending=!st.finished&&st.lastDate===today;
-    if(!st.finished&&a.due&&a.due<today){st.overdueRows=1;if(!from||a.due>=from)st.overdueRows14=1;}
+    if(!st.finished&&a.due&&a.due<today&&!ppIsWeekDefer(a)){st.overdueRows=1;if(!from||a.due>=from)st.overdueRows14=1;}
   }
   // 끝낸 숙제(completedAt)는 밀림으로 세지 않는다 — 지난 줄의 안 한 기록은 그대로 남는다 (hwEndNow)
   if(a.completedAt){st.overdueRows=0;st.overdueRows14=0;}
@@ -128,8 +128,8 @@ function hwOverdueDays(a,todayStr,winDays){
   if(winDays===PP_OVERDUE_WIN)return st.overdueRows14;
   const today=todayStr||((typeof ppToday==='function')?ppToday():'');
   const from=(typeof ppShiftDate==='function')?ppShiftDate(today,-winDays):'';
-  if(!st.scheduled)return (a.due&&a.due<today&&(!from||a.due>=from))?1:0;
-  return st.sched.filter(s=>s&&s.date&&s.date<today&&(!from||s.date>=from)&&!s.done&&s.doneBy!=='lesson'&&!ppIsFlexDefer(s)).length;
+  if(!st.scheduled)return (a.due&&a.due<today&&(!from||a.due>=from)&&!ppIsWeekDefer(a))?1:0;
+  return st.sched.filter(s=>s&&s.date&&s.date<today&&(!from||s.date>=from)&&!s.done&&s.doneBy!=='lesson'&&!ppIsFlexDefer(s)&&!ppIsWeekDefer(s)).length;
 }
 function ppToday(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
 // 임의 Date를 로컬 YYYY-MM-DD로 포맷
@@ -4587,6 +4587,8 @@ function ppWbBoldEx(ex,w){
 //   a.pins  = {날짜:단원}  그날은 이 단원 (손 조정)
 //   연기 줄 = hwStatus 'defer' · deferFlex true · hwDeferTo 새 날짜 — 지난 줄을 지우지 않고 남기되 밀림·미완으로 세지 않는다
 function ppIsFlexDefer(s){return !!s&&s.hwStatus==='defer'&&!!s.deferFlex;}
+// 주간 플래너 체크 입력의 [다음 주로] — 다음 플래너 맨 위 '지난주에 남은 것' 으로 다시 나온다. 밀림으로 세지 않는다
+function ppIsWeekDefer(s){return !!s&&s.hwStatus==='defer'&&!!s.deferWeek;}
 // 수업 기록에 **실제로 적힌** 단원 (정규화 키). '가장 멀리 나간 단원까지 전부'(ppCoveredUnits)와 다르다 —
 // 가운데 단원을 건너뛴 날(Day 6·8)도 Day 7 을 남겨 둔다. opts.exceptDate 의 기록은 빼고 센다(그 날을 고치는 중).
 function ppHwConfirmed(classId,tb,opts){

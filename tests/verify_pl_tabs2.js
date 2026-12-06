@@ -193,7 +193,7 @@ const judge = (tab, m) => {
   await page.click('#sp-more'); await page.waitForSelector('#pl-menu .pl-menu-i', { timeout: 5000 }).catch(() => { });
   const menu = await page.evaluate(() => [...document.querySelectorAll('#pl-menu .pl-menu-i')].map(b => b.textContent));
   await page.evaluate(() => plMenuClose());
-  ok("패널 ⋯ 에 '학생뷰 · 학부모뷰 · 단어 학습 체험'", menu.join(',') === '학생뷰,학부모뷰,단어 학습 체험', menu.join(','));
+  ok("패널 ⋯ 에 '학생뷰 · 학부모뷰 · 단어 학습 체험 · 주간 플래너'", menu.join(',') === '학생뷰,학부모뷰,단어 학습 체험,주간 플래너', menu.join(','));   // 주간 플래너는 2026-12-06 feat/week-planner
   const views = [];
   for (const [i, want] of [[0, '학생 뷰'], [1, '학부모 뷰'], [2, '학생 뷰']]) {
     await page.click('#sp-more'); await page.waitForSelector('#pl-menu .pl-menu-i', { timeout: 5000 }).catch(() => { });
