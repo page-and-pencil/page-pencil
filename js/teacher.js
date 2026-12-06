@@ -950,8 +950,11 @@ async function saveSpLog(sid){
     photoUrls=await uploadLogImages(_spLogFile,_spLogB64s,_spLogMime);
   }
   const date=document.getElementById('sp-log-date')?.value||ppToday();
-  const bookTitle=_spLogBookTitle||(document.getElementById('sp-log-book')?.value||'').trim();
-  const bookId=_spLogBookId||'';
+  let bookTitle=_spLogBookTitle||(document.getElementById('sp-log-book')?.value||'').trim();
+  let bookId=_spLogBookId||'';
+  if(!bookId&&bookTitle){   // 고르지 않고 제목만 — 원서 DB 에서 찾거나 만든다 (feat/lib-ensure)
+    try{const L=await ppLibEnsure(bookTitle);if(L){bookId=L.id;bookTitle=L.title||bookTitle;}}catch(e){}
+  }
   const newLog={id:uid(),sid,date,photoUrl:photoUrls[0]||'',photoUrls,bookTitle,bookId};
   await supaUpsert('logs',newLog.id,newLog,sid);
   _cache.logs.unshift(newLog);
@@ -3008,6 +3011,118 @@ async function saveQuickTbook(){
     _qtbTargetSel=null;
   }finally{_qtbSaving=false;}
 }
+
+// ── 원서 DB 에 없는 책도 그 자리에서 넣기 (2026-12-06 feat/lib-ensure) ──────────────────────
+// 길은 하나: ppLibEnsure(title, hint) → 원서 DB 줄. 책 탭 [+ 원서 추가] · 완료 원서 CSV · 리딩로그 · 수업 기록의 원서 줄이 모두 쓴다.
+//  ① 원서 DB 에서 찾는다 (ppLibMatch — 서버 맞추기와 같은 규칙: rnId → 느슨한 제목+시리즈 → 하나뿐인 같은 제목)
+//  ② 없으면 옛 library 표에서 제목으로 (요청 하나 · data->>title ilike) → 그 줄의 칸을 옮겨 새 원서 DB 줄 (source 'legacy')
+//  ③ 그래도 없으면 제목만으로 새 줄 → ppLibLookup 으로 빈 표지·지은이·쪽수를 찾는다 (찾으면 'lookup', 못 찾으면 'manual')
+// 같은 제목을 동시에 두 번 불러도 줄이 둘 생기지 않는다 (진행 중인 약속을 나눠 쓴다).
+const PP_LIB_LEGACY_KEYS=['title','series','ar','arEst','arLevel','level','lexile','coverUrl','publisher','pages','vocab','ortSeq','ortGroup','bookText','chapters','author'];
+let _libEnsureBusy={};
+function _libLo(t){return (typeof _extLoose==='function')?_extLoose(t):String(t||'').toLowerCase().replace(/[^a-z0-9가-힣]/g,'');}
+// 옛 library 표에서 제목으로 찾기 — 요청 하나. 단어 사이를 * 로 이어 'What a DIN' 과 'What a Din!' 을 함께 잡고, 느슨한 제목이 같은 줄만 쓴다
+async function ppLibLegacyFind(title,limit){
+  const words=String(title||'').trim().split(/[^A-Za-z0-9가-힣]+/).filter(Boolean);
+  if(!words.length)return [];
+  const pat='*'+words.join('*')+'*';
+  let rows=[];
+  try{rows=await supaFetch('library','select=id,data&data->>title=ilike.'+encodeURIComponent(pat)+'&limit='+(limit||20),true);}catch(e){return [];}
+  return (rows||[]).map(r=>{const d=r.data||r;return d&&d.title?{...d,id:r.id||d.id}:null;}).filter(x=>x&&!x._deleted);
+}
+async function ppLibEnsure(title,hint){
+  title=String(title||'').trim();hint=hint||{};
+  if(!title)return null;
+  const lib=_cache.library||(_cache.library=[]);
+  const hit=ppLibMatch({title,series:hint.series,rnId:hint.rnId},lib);
+  if(hit)return hit;
+  const k=_libLo(title);
+  if(_libEnsureBusy[k])return _libEnsureBusy[k];
+  const job=(async()=>{
+    let row=null;
+    const old=(await ppLibLegacyFind(title)).find(x=>_libLo(x.title)===k);
+    if(old){
+      row={id:uid(),type:'library'};
+      PP_LIB_LEGACY_KEYS.forEach(f=>{if(old[f]!==undefined&&old[f]!==null&&old[f]!=='')row[f]=old[f];});
+      if(!row.arLevel&&row.ar)row.arLevel=String(row.ar);
+      row.source='legacy';row.from='legacy';row.legacyId=old.id;
+    }else{
+      row={id:uid(),type:'library',title,source:'manual'};
+      const f=await ppLibLookup(title);
+      if(f){['coverUrl','author','pages'].forEach(x=>{if(f[x]&&!row[x])row[x]=f[x];});if(f.coverUrl||f.author||f.pages)row.source='lookup';}
+    }
+    if(hint.arLevel&&!row.arLevel)row.arLevel=String(hint.arLevel);
+    if(hint.series&&!row.series)row.series=hint.series;
+    if(typeof ppSandbox==='function'&&ppSandbox())return row;
+    await supaUpsert('global_textbooks',row.id,row,null);
+    const again=ppLibMatch({title},lib);          // 그사이 다른 길로 들어왔으면 그 줄
+    if(again)return again;
+    lib.push(row);row._new=true;
+    try{if(typeof renderLibTable==='function'&&document.getElementById('lib-tbody'))renderLibTable();}catch(e){}
+    return row;
+  })();
+  _libEnsureBusy[k]=job;
+  try{return await job;}finally{delete _libEnsureBusy[k];}
+}
+// 빈 칸 찾기 — Open Library 먼저, 표지가 없으면 Google Books. 키 없음 · 6초 · 실패해도 조용히 null.
+// 제목이 느슨하게 같은 첫 결과만. 표지 주소는 바깥 주소 그대로(올리지 않는다).
+async function _libGetJson(url){
+  const ctl=new AbortController();const tid=setTimeout(()=>ctl.abort(),6000);
+  try{const r=await fetch(url,{signal:ctl.signal});if(!r.ok)return null;return await r.json();}
+  catch(e){return null;}finally{clearTimeout(tid);}
+}
+async function ppLibLookupMany(title){
+  const k=_libLo(title);const out=[];
+  const ol=await _libGetJson('https://openlibrary.org/search.json?title='+encodeURIComponent(title)+'&limit=5');
+  ((ol&&ol.docs)||[]).forEach(d=>{if(!d||_libLo(d.title)!==k)return;
+    out.push({src:'openlibrary',coverUrl:d.cover_i?'https://covers.openlibrary.org/b/id/'+d.cover_i+'-M.jpg':'',author:(d.author_name||[])[0]||'',pages:d.number_of_pages_median||''});});
+  if(!out.some(x=>x.coverUrl)){
+    const gb=await _libGetJson('https://www.googleapis.com/books/v1/volumes?q='+encodeURIComponent('intitle:'+title)+'&maxResults=5');
+    ((gb&&gb.items)||[]).forEach(it=>{const v=(it&&it.volumeInfo)||{};if(_libLo(v.title)!==k)return;
+      const th=((v.imageLinks||{}).thumbnail||(v.imageLinks||{}).smallThumbnail||'').replace(/^http:/,'https:');
+      out.push({src:'google',coverUrl:th,author:(v.authors||[])[0]||'',pages:v.pageCount||''});});
+  }
+  return out;
+}
+async function ppLibLookup(title){
+  const all=await ppLibLookupMany(title);
+  if(!all.length)return null;
+  const first=all[0],cov=all.find(x=>x.coverUrl);
+  return {coverUrl:(cov&&cov.coverUrl)||'',author:first.author||(cov&&cov.author)||'',pages:first.pages||(cov&&cov.pages)||'',src:(cov||first).src};
+}
+// 원서 DB 줄을 보는 창 — [표지 · 정보 찾기]: 빈 칸을 다시 찾고, 표지가 여럿이면 다섯 개까지 보이고 고른다
+async function elibLookup(){
+  const id=document.getElementById('elib-id')?.value;const b=(_cache.library||[]).find(x=>x.id===id);if(!b)return;
+  const box=document.getElementById('elib-lookup-res');if(box)box.innerHTML='<span class="pl-muted-s">찾는 중…</span>';
+  const all=await ppLibLookupMany(b.title||'');
+  const covers=[...new Set(all.map(x=>x.coverUrl).filter(Boolean))].slice(0,5);
+  const info=all[0]||null;
+  if(info){let ch=false;['author','pages'].forEach(f=>{if(info[f]&&!b[f]){b[f]=info[f];ch=true;}});
+    if(ch){try{await supaUpsert('global_textbooks',b.id,b,null);}catch(e){}}}
+  if(!box)return;
+  if(!all.length){box.innerHTML='<span class="pl-muted-s">찾은 것이 없어요 — 지금 표지를 그대로 둡니다</span>';return;}
+  box.innerHTML=(covers.length?'<span class="pl-muted-s">고르면 표지로 넣어요</span><div class="elib-lk-row">'+covers.map(u=>'<button type="button" class="elib-lk-c" onclick="elibLookupPick(\''+escJsA(u)+'\')" aria-label="이 표지로"><img src="'+escAttr(u)+'" alt="" loading="lazy"></button>').join('')+'</div>':'<span class="pl-muted-s">표지는 찾지 못했어요</span>')
+    +((info&&(info.author||info.pages))?'<span class="pl-muted-s">'+escAttr([info.author,info.pages?info.pages+'쪽':''].filter(Boolean).join(' · '))+'</span>':'');
+}
+async function elibLookupPick(url){
+  const id=document.getElementById('elib-id')?.value;const b=(_cache.library||[]).find(x=>x.id===id);if(!b)return;
+  b.coverUrl=url;if(!b.source)b.source='lookup';
+  try{await supaUpsert('global_textbooks',b.id,b,null);}catch(e){toast('저장 실패 — 네트워크를 확인해 주세요');return;}
+  elibRenderCover(b);try{renderLibTable();}catch(e){}
+  const box=document.getElementById('elib-lookup-res');if(box)box.innerHTML='<span class="pl-muted-s">표지를 넣었어요</span>';
+}
+// 책 탭 [+ 원서 추가] — 옛 표에서 찾은 책 (다섯 권까지, 입력이 멈추면 한 번)
+let _spRdLegacyT=null;
+function _spRdLegacyLater(q){
+  clearTimeout(_spRdLegacyT);
+  _spRdLegacyT=setTimeout(async()=>{
+    const cur=(document.getElementById('sp-rd-q')?.value||'').trim();if(!cur||cur.toLowerCase()!==q)return;
+    const have=new Set((_cache.library||[]).map(b=>_libLo(b.title)));
+    const rows=(await ppLibLegacyFind(cur,10)).filter(x=>!have.has(_libLo(x.title))).slice(0,5);
+    const el=document.getElementById('sp-rd-legacy');if(!el)return;
+    el.innerHTML=rows.length?'<div class="sp-dd-h">자료에서 가져오기</div>'+rows.map(b=>'<div class="sp-dd-i" onclick="spRdAddToQueue(\'\',\''+escJsA(b.title)+'\',\''+escJsA(String(b.arLevel||b.ar||''))+'\')">'+escAttr(b.title)+(b.series?' <span class="pl-muted-s">· '+escAttr(b.series)+'</span>':'')+((b.arLevel||b.ar)?' <span class="pl-muted-s">AR '+escAttr(String(b.arLevel||b.ar))+'</span>':'')+'</div>').join(''):'';
+  },300);
+}
 // 원서 제목이 원서 DB에 없으면 추가 제안 (입력 확정 시)
 const _libOfferDeclined=new Set(); // 세션 내 '취소'한 제목은 다시 묻지 않음
 function libOfferAdd(inp){
@@ -3026,14 +3141,11 @@ function libOfferAdd(inp){
     const mc=document.getElementById('m-confirm');
     if(mc&&mc.classList.contains('open')&&mc.style.display!=='none')return;
     _libOfferDeclined.add(key); // confirm을 실제로 보여준 제목만 재확인하지 않음
-    askConfirm('원서 DB에 추가',`"${title}" — 원서 목록에 없는 책이에요. 자료 DB에 추가할까요? (AR·시리즈·오디오는 나중에 보완 가능)`,'추가','bt',async()=>{
-      const newLib={id:uid(),type:'library',title,series:'',arLevel:'',pages:'',publisher:'',description:''};
-      try{await supaUpsert('global_textbooks',newLib.id,newLib,null);}
-      catch(e){toast('저장 실패: '+e.message);return;}
-      if(!_cache.library)_cache.library=[];
-      _cache.library.push(newLib);
+    askConfirm('원서 DB에 추가',`"${title}" — 원서 목록에 없는 책이에요. 자료 DB에 추가할까요? (표지·지은이는 찾아서 채워요)`,'추가','bt',async()=>{
+      let L=null;
+      try{L=await ppLibEnsure(title);}catch(e){toast('저장 실패: '+e.message);return;}
       try{renderLib();renderBookDB();renderMasterDB();populateLibSel();populateDataLists();updateTbookDatalist();}catch(e){}
-      toast('원서 목록에 추가되었습니다');
+      toast(L&&L.coverUrl?'원서 목록에 넣었어요 — 표지도 찾았어요':'원서 목록에 넣었어요');
     });
   },250);
 }
@@ -7501,6 +7613,13 @@ async function elibSetCover(url,id){
 function elibRenderCover(b){
   const prev=document.getElementById('elib-cover-prev');
   if(prev)prev.innerHTML=_coverPrevHtml(b?.coverUrl||'');
+  // [표지 · 정보 찾기] (feat/lib-ensure) — 지금 있는 표지 바꾸기는 그대로
+  if(prev&&!document.getElementById('elib-lookup')){
+    const w=document.createElement('div');w.id='elib-lookup';w.className='elib-lookup';
+    w.innerHTML='<button type="button" class="btn bo bsm" onclick="elibLookup()">표지 · 정보 찾기</button><div id="elib-lookup-res" class="elib-lookup-res"></div>';
+    prev.insertAdjacentElement('afterend',w);
+  }
+  {const r=document.getElementById('elib-lookup-res');if(r)r.innerHTML='';}
   const del=document.getElementById('elib-cover-del');
   if(del)del.style.display=(b?.coverUrl)?'':'none';
 }
@@ -7654,6 +7773,7 @@ function clearColF(key){
 // 새 기능이 어디 있는지 알려 주는 곳이 없었다. 선생님 눈에 보이는 기능을 더하거나 옮기면
 // 여기에 한 줄을 넣는다(공통 규칙). go 는 [함수 이름, 인자…] — 실제로 있는 함수여야 한다.
 const PP_WHATSNEW=[
+ {date:'2026-12-06',title:'원서 — 목록에 없는 책도 그 자리에서 넣어요(표지 · 지은이는 찾아서 채움)',where:'학생 → 책 → + 원서 추가 · 완료 원서 CSV · 리딩로그',tab:'t-stu',go:['swTab','t-stu']},
  {date:'2026-12-06',title:'원서 — 리딩앤으로 읽은 책과 종이책으로 읽은 책을 한 목록으로 봐요(요약의 원서 진도 · 리딩로그 · 책 탭 · 학습 리포트)',where:'학생 → 요약 · 리딩로그 · 책',tab:'t-stu',go:['swTab','t-stu']},
  {date:'2026-12-06',title:'숙제 줄 — 지난 날로도 옮길 수 있어요(끌어 놓기 · 줄 메뉴의 다른 날로 옮기기)',where:'진도 캘린더 → 숙제 칩',tab:'t-class',go:['swTab','t-class']},
  {date:'2026-12-06',title:'클래스5·리딩앤 — 매일 밤과 아침에 저절로 맞춰져요(앱을 열지 않아도)',where:'숙제 탭 머리의 마지막 맞춤',tab:'t-assign',go:['swTab','t-assign']},
@@ -8052,6 +8172,7 @@ async function deleteWsDB(id){
 
 // ── 책 DB (마스터: 교재+원서 통합) ──
 let _bookDBFilter='',bookPage=0;
+let _libNoCover=false;   // 원서 목록 '표지 없음' 칩
 // [B2] 교재 목록 거르기 — 수준·영역·우리 반·본문
 let _tbF={stage:'',area:'',mine:false,text:false,sort:''};
 // [4] 교재 탭은 '우리 교재' 가 기본 — '전체' 는 시리즈 머리만 먼저, 카드·표는 100개씩 (2026-11-15)
@@ -8096,6 +8217,9 @@ function renderBookDB(){
     (b.publisher||'').toLowerCase().includes(q)
   );
   // [B2] 수준·영역·우리 반·본문 거르기 (교재 탭에서만)
+  // 원서 목록 — 표지가 없는 줄만 거르는 칩 '표지 없음 n' (2026-12-06 feat/lib-ensure)
+  const _noCovN=_bookDBFilter==='library'?all.filter(b=>!b.coverUrl).length:0;
+  if(_bookDBFilter==='library'&&_libNoCover)all=all.filter(b=>!b.coverUrl);
   if(_bookDBFilter==='textbook'){
     const mine=(_tbScope==='ours')?ppOurBookIds():null;
     all=all.filter(b=>{
@@ -8123,6 +8247,11 @@ function renderBookDB(){
   });
   const totalEl=document.getElementById('book-total');
   if(totalEl)totalEl.textContent=`총 ${all.length}권`;
+  {let chip=document.getElementById('lib-nocover');
+   if(_bookDBFilter==='library'&&totalEl){
+     if(!chip){chip=document.createElement('button');chip.type='button';chip.id='lib-nocover';chip.className='pl-chip lib-nocover';chip.onclick=()=>{_libNoCover=!_libNoCover;bookPage=0;renderBookDB();};totalEl.insertAdjacentElement('afterend',chip);}
+     chip.style.display='';chip.textContent='표지 없음 '+_noCovN;chip.classList.toggle('on',_libNoCover);chip.setAttribute('aria-pressed',String(_libNoCover));
+   }else if(chip)chip.style.display='none';}
   // 카드·표는 100개씩 그리고 [더 보기] (전에는 쪽 단추로 나눴다)
   const totalPages=1;bookPage=0;
   const paged=all.slice(0,_bookShowN);
@@ -14832,16 +14961,20 @@ function spRdSearch(){
     if(seen.has(b.id))return false;seen.add(b.id);
     return b.title&&(b.title.toLowerCase().includes(q)||(b.author||'').toLowerCase().includes(q)||(b.series||'').toLowerCase().includes(q));
   }).slice(0,10);
-  if(!books.length){dd.innerHTML='<div style="padding:8px 10px;color:var(--slate);font-size:var(--fs-md)">검색 결과 없음</div>';dd.style.display='block';return;}
-  dd.innerHTML=books.map(b=>`<div onclick="spRdAddToQueue('${escAttr(b.id)}','${escJsA(b.title||'')}','${escJsA(String(b.arLevel||b.ar||''))}')" style="padding:8px 10px;cursor:pointer;border-bottom:1px solid var(--border)" onmouseenter="this.style.background='var(--cream)'" onmouseleave="this.style.background=''">
+  const raw=(document.getElementById('sp-rd-q')?.value||'').trim();
+  dd.innerHTML=(books.length?books.map(b=>`<div onclick="spRdAddToQueue('${escAttr(b.id)}','${escJsA(b.title||'')}','${escJsA(String(b.arLevel||b.ar||''))}')" style="padding:8px 10px;cursor:pointer;border-bottom:1px solid var(--border)" onmouseenter="this.style.background='var(--cream)'" onmouseleave="this.style.background=''">
     <span style="font-weight:700;font-size:var(--fs-md)">${b.title}</span>${(b.arLevel||b.ar)?` <span style="color:var(--slate);font-size:var(--fs-sm)">AR ${b.arLevel||b.ar}</span>`:''}${b.author?` <span style="color:var(--slate);font-size:var(--fs-sm)">· ${b.author}</span>`:''}
-  </div>`).join('');
+  </div>`).join(''):'')
+    // 원서 DB 에 없으면 — 옛 표에서 찾은 책(입력이 멈추면) · 맨 아래 '새 원서로 넣기' (feat/lib-ensure)
+    +'<div id="sp-rd-legacy"></div>'
+    +'<div class="sp-dd-i sp-dd-new" onclick="spRdAddToQueue(\'\',\''+escJsA(raw)+'\',\'\')">\''+escAttr(raw)+'\' 새 원서로 넣기</div>';
   dd.style.display='block';
+  _spRdLegacyLater(q);
 }
 function spRdSelect(id,title,ar){spRdAddToQueue(id,title,ar);}
 async function saveRdEntry(sid){saveRdEntries(sid);}
 function spRdAddToQueue(id,title,ar){
-  if(_spRdQueue.some(b=>b.id===id)){toast('이미 선택된 원서입니다');return;}
+  if(_spRdQueue.some(b=>(id&&b.id===id)||(!id&&_libLo(b.title)===_libLo(title)))){toast('이미 선택된 원서입니다');return;}
   const today=ppToday();
   _spRdQueue.push({id,title,ar:ar||'',done:false,doneDate:today});
   const q=document.getElementById('sp-rd-q');if(q)q.value='';
@@ -14873,6 +15006,7 @@ async function saveRdEntries(sid){
   const today=ppToday();
   const allVocab=[];let count=0;
   for(const b of _spRdQueue){
+    if(!b.id){try{const L=await ppLibEnsure(b.title,{arLevel:b.ar});if(L)b.id=L.id;}catch(e){}}   // 원서 DB 에 없던 책 — 그 자리에서
     const book=(_cache.library||[]).find(x=>x.id===b.id);
     const title=book?.title||b.title;
     const doneDate=b.doneDate||today;
@@ -14907,12 +15041,15 @@ async function importRdCsv(e,sid){
       if(iTitle<0){toast('헤더 오류: "제목" 컬럼이 필요합니다');e.target.value='';return;}
       const get=(r,i)=>i>=0?(r[i]||'').replace(/^"|"$/g,'').trim():'';
       const today=ppToday();
-      let added=0;const notFound=[];
+      let added=0,made=0;const notFound=[];
       for(let i=1;i<rows.length;i++){
         const r=rows[i];const title=get(r,iTitle);if(!title)continue;
         const date=get(r,iDate)||today;
-        const book=(_cache.library||[]).find(b=>(b.title||'').toLowerCase()===title.toLowerCase());
+        // 원서 DB 에 없으면 건너뛰지 않고 만든다 (feat/lib-ensure) — CSV 의 AR 레벨은 새 줄의 빈 arLevel 에만
+        let book=null;
+        try{book=await ppLibEnsure(title,{arLevel:get(r,iAr)});}catch(e){book=null;}
         if(!book){notFound.push(title);continue;}
+        if(book._new){made++;delete book._new;}
         const entry={id:uid(),sid,title:book.title,type:'원서',bookId:book.id,currentUnit:'',active:true,completed:true,completedDate:date};
         await supaUpsert('textbooks',entry.id,entry,sid);
         if(!_cache.textbooks)_cache.textbooks=[];_cache.textbooks.push(entry);
@@ -14923,7 +15060,7 @@ async function importRdCsv(e,sid){
         added++;
       }
       renderSpBooks(sid);if(typeof renderSpVocab==='function')renderSpVocab(sid);
-      toast(`${added}권 추가${notFound.length?` / 미매칭 ${notFound.length}권: ${notFound.slice(0,3).join(', ')}${notFound.length>3?'…':''}`:''}됐습니다`);
+      toast(`${added}권 추가 · 새로 만든 원서 ${made}권${notFound.length?` / 넣지 못함 ${notFound.length}권: ${notFound.slice(0,3).join(', ')}${notFound.length>3?'…':''}`:''}`);
     }catch(err){toast('CSV 오류: '+err.message);}
     e.target.value='';
   };
