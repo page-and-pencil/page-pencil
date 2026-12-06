@@ -253,7 +253,9 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
       await new Promise(r => setTimeout(r, 500));
     }, D4);
     a = await hwNow(page);
-    ok('이 날 단원 바꾸기 → 그날은 Review 1 · 쓰기 1건', a.schedule.find(s => s.date === D4).unit === 'Review 1' && writes.by.assignments === 1 && a.pins[D4] === 'Review 1', JSON.stringify(writes.by));
+    // 2026-12-06 feat/hw-cascade — 단원 바꾸기도 순서를 뒤집지 않는다: 고른 단원을 그 날로 옮기고 뒤는 함께 (핀으로 묶지 않음)
+    const futU = a.schedule.filter(s => s.date > T && !s.done).map(s => KEYS.indexOf(s.unit));
+    ok('이 날 단원 바꾸기 → 그날은 Review 1 · 앞날 단원 순서 그대로 · 쓰기 1건', a.schedule.find(s => s.date === D4).unit === 'Review 1' && writes.by.assignments === 1 && futU.every((v, i) => !i || v >= futU[i - 1]), JSON.stringify({ w: writes.by, fut: a.schedule.filter(s => s.date > T).slice(0, 6).map(s => s.date.slice(5) + ' ' + s.unit) }));
     // 띠를 저장해도 손 조정은 그대로
     const id = await openPane(page);
     await save(page);
@@ -271,7 +273,7 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
     const mvU = (await hwNow(page)).schedule.find(s => s.date === ND);
     ok('다른 날로 옮기기 → 그 단원이 고른 날로 · 쓰기 1건', mvU && writes.by.assignments === 1, JSON.stringify({ mv: mvU, w: writes.by }));
     resetW();
-    await menuRun(origFut[2], '완료');
+    await menuRun((await hwNow(page)).schedule.find(s => s.date > T && !s.done).date, '완료');   // 단원 바꾸기로 비은 날이 있어 첫 앞날 줄로
     ok('완료 → 쓰기 1건', writes.by.assignments === 1, JSON.stringify(writes.by));
     resetW();
     await menuRun(origFut[4], '여기까지 다 했어요');

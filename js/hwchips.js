@@ -238,7 +238,8 @@ function hwMovable(s){return !!s&&!s.done&&!ppIsFlexDefer(s)&&!ppIsWeekDefer(s);
 //           지난 날→앞날  지난 줄을 빼고 · 놓은 날 pins · 그 날 몫 +1 (연기 흔적 없음)
 //           지난 날→지난 날  그 줄의 날짜만
 //  그 밖의 반복 숙제: 그 줄의 날짜만 (같은 날에 이미 줄이 있으면 옮기지 않는다)
-async function hwMoveLine(aid,from,to){
+async function hwMoveLine(aid,from,to,opts){
+  const o=opts||{};
   const a=(_cache.assignments||[]).find(x=>x.id===aid);if(!a||!to||to===from)return;
   if(a.category==='class5'){toast('클래스5 숙제는 클래스5 일정을 따라요');return;}
   if(a.category!=='recur'||!(a.schedule||[]).length){toast('날짜는 숙제 고치기에서 바꿔요');return;}
@@ -246,8 +247,10 @@ async function hwMoveLine(aid,from,to){
   const T=ppToday();
   if(hwIsBookFlow(a)){
     const cur=_hwSchedOf(a)||[];
-    const sc=cur.find(s=>s&&s.date===from&&hwMovable(s));if(!sc){toast('옮길 수 있는 줄이 아니에요');return;}
+    const sc=cur.find(s=>s&&s.date===from&&hwMovable(s)&&(!o.unit||String(s.unit||'')===String(o.unit)));if(!sc){toast('옮길 수 있는 줄이 아니에요');return;}
     if(cur.filter(s=>s&&s.date===to&&!ppIsFlexDefer(s)).length>=3){toast('하루 세 단원까지 낼 수 있어요');return;}
+    // 기본은 이 줄부터 뒤까지 함께 — 낸 요일대로 차례로 (2026-12-06 feat/hw-cascade)
+    if(typeof ppHwCascadePlan==='function'){await hwCascade(aid,{kind:'move',unit:sc.unit,from,to,only:!!o.only});return;}
     const unit=sc.unit,book=sc.book||a.bookTitle||'';
     await hfEdit(aid,(x,c)=>{
       if(from>=T){x.dayN[from]=Math.max(0,_hfNOf(x,c,from)-1);delete x.pins[from];}
@@ -279,6 +282,58 @@ async function hwMoveLine(aid,from,to){
   _hfLast={items:[{classId:c&&c.id,a,prev,r:null,lesson:null}],at:Date.now()};
   _hfAfter(c&&c.id);
   _hwMoveNote(a,from,to,line.unit);
+}
+// ── 교재형 숙제의 조정 하나 — 계산(ppHwCascadePlan) → 쓰기 한 번 → 알림 띠 [되돌리기] (feat/hw-cascade) ──
+async function hwCascade(aid,op){
+  const a=(_cache.assignments||[]).find(x=>x.id===aid);if(!a)return false;
+  if(typeof ppSandbox==='function'&&ppSandbox()){toast('체험 모드에서는 저장하지 않아요');return false;}
+  const T=ppToday();
+  const p=ppHwCascadePlan(a,op,_hdpCls(a.sid),T);
+  if(!p){toast('옮길 수 있는 줄이 아니에요');return false;}
+  if(p.full){toast('하루 세 단원까지 낼 수 있어요');return false;}
+  if(p.block){   // 앞 단원보다 앞에는 놓지 않는다 — 그 단원부터 함께 옮기기
+    const u=p.block.unit;
+    _hwNote('앞 단원 '+u+'('+_hdpMD(p.block.date)+')보다 앞에는 놓을 수 없어요',
+      [[escAttr(u)+'부터 함께 옮기기',"document.getElementById('hf-note')?.remove();hwMoveLine('"+a.id+"','"+p.block.date+"','"+op.to+"',{unit:'"+escJsA(u)+"'})"]]);
+    return false;
+  }
+  if(!p.ok)console.warn('hwCascade: 다시 읽은 일정이 계산과 달라요',op);
+  await hfEdit(aid,x=>{
+    x.schedule=p.t.schedule;x.dayN=p.t.dayN;x.pins=p.t.pins;
+    if(Object.keys(p.t.dayHow).length)x.dayHow=p.t.dayHow;else delete x.dayHow;
+  },'',{notice:()=>_hwCascadeNote(a,op,p)});
+  return true;
+}
+function _hwCascadeNote(a,op,p){
+  const T=ppToday(),md=_hdpMD,nm=_hdpName(a);
+  const end=(p.endFrom&&p.endTo&&p.endFrom!==p.endTo)?' · 끝나는 날 '+md(p.endFrom)+' → '+md(p.endTo):'';
+  const verb=p.dir==='earlier'?'당겨졌어요':'밀렸어요';
+  const btns=[['되돌리기','hfUndo()']];
+  let t;
+  if(op.kind==='move'){
+    if(op.only){_hwMoveNote(a,op.from,op.to,p.unit);return;}
+    t=nm+' '+p.unit+' '+md(op.from)+' → '+md(op.to)+(p.moved?' · 뒤 '+p.moved+'줄도 '+(op.to<T?'한 칸씩 ':'요일대로 ')+verb:'');
+    btns.push(['이 줄만 옮기기',"hwMoveOnly('"+a.id+"','"+op.from+"','"+op.to+"','"+escJsA(String(p.unit||''))+"')"]);
+    if(op.to<T)btns.push(['완료로 표시',"hwMarkDoneLine('"+a.id+"','"+op.to+"','"+escJsA(String(p.unit||''))+"')"]);
+  }else if(op.kind==='rest')t=nm+' '+md(op.date)+' 쉬기'+(p.moved?' · 뒤 '+p.moved+'줄이 한 칸씩 '+verb:'');
+  else if(op.kind==='more')t=nm+' '+md(op.date)+' 한 단원 더'+(p.moved?' · 뒤 '+p.moved+'줄이 한 칸씩 '+verb:'');
+  else if(op.kind==='pull')t=nm+' '+p.unit+' 미리 완료 · 뒤 '+p.moved+'줄이 한 칸씩 '+verb;
+  else t=nm+' '+md(op.date)+'부터 요일대로 다시 깔았어요 · '+p.moved+'줄 바뀜';
+  _hwNote(t+end,btns);
+}
+// [이 줄만 옮기기] — 방금 것을 되돌리고 그 줄만 옮긴다 (다른 줄 그대로)
+async function hwMoveOnly(aid,from,to,unit){
+  const L=_hfLast;
+  if(L){_hfLast=null;document.getElementById('hf-note')?.remove();await _hfRestore(L);}
+  await hwMoveLine(aid,from,to,{unit,only:true});
+}
+// 줄 메뉴 — '오늘부터 이어서'(지난 줄) · '여기부터 요일대로 다시 깔기'(오늘 이후 줄)
+function hwFromToday(aid,ds,unit){return hwMoveLine(aid,ds,ppToday(),{unit});}
+function hwRelayFrom(aid,ds){return hwCascade(aid,{kind:'relay',date:ds});}
+// 앞날 줄을 미리 완료로 체크한 뒤 — [뒤 일정 한 칸씩 당기기] 를 단 알림
+function hwPreDoneNote(aid,ds,unit){
+  const a=(_cache.assignments||[]).find(x=>x.id===aid);if(!a||!hwIsBookFlow(a)||ds<=ppToday())return;
+  _hwNote(unit+' 미리 완료',[['뒤 일정 한 칸씩 당기기',"document.getElementById('hf-note')?.remove();hwCascade('"+aid+"',{kind:'pull',date:'"+ds+"',unit:'"+escJsA(String(unit||''))+"'})"]]);
 }
 function _hwMoveNote(a,from,to,unit){
   const T=ppToday();

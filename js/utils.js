@@ -4809,3 +4809,171 @@ function ppHwRelayRead(a){
     return o&&o.date===s.date&&String(o.unit||'')===String(s.unit||'')&&!!o.done===!!s.done&&(o.doneBy||'')===(s.doneBy||'')&&(o.hwStatus||'')===(s.hwStatus||'');});
   return same?null:r.schedule;
 }
+// ── 교재형 숙제 — 한 줄을 옮기면 뒤도 낸 요일대로 함께 (2026-12-06 feat/hw-cascade) ──
+// 손 조정의 까닭: a.dayHow[날짜] = 'rest'(이 날 쉬기) · 'more'(이 날 한 단원 더) · 'move'(옮기기로 생긴 몫).
+// 까닭이 없는 옛 dayN · pins 는 옮기기 흔적으로 본다. 쉬기 · 한 단원 더는 날짜에 붙어 남는다.
+// 결과의 앞날 줄은 언제나 교재 단원 순서다 — 그래서 날짜별 몫(dayN)만 적으면 ppHwRelay 가 같은 일정을 다시 낸다
+// (순서를 일부러 뒤집는 '이 줄만 옮기기' 만 그 단원을 pins 로 묶는다).
+//  op.kind  'move'  {unit, from, to, only}  한 줄을 to 로 — only 면 그 줄만(다른 줄 그대로)
+//           'rest'  {date}                  그 날 쉬기 — 그 날부터의 단원이 한 칸씩 뒤 칸으로
+//           'more'  {date}                  그 날 한 단원 더 — 뒤가 한 칸씩 앞 칸으로
+//           'pull'  {date, unit}            미리 완료한 줄 뒤를 그 날짜부터 한 칸씩 앞 칸으로
+//           'relay' {date}                  여기부터 요일대로 다시 깔기
+// 돌려주는 값: null(할 수 없음) · {full:true}(하루 세 단원) · {block:{unit,date}} ·
+//             {t:{schedule,dayN,pins,dayHow,due}, unit, from, to, moved, dir, endFrom, endTo, ok}
+function ppHwCascadePlan(a,op,cls,today){
+  today=today||((typeof ppToday==='function')?ppToday():'');
+  if(!a||!op||!hwIsBookFlow(a))return null;
+  const tb=((typeof _cache!=='undefined'&&_cache.globalTextbooks)||[]).find(b=>b.id===a.bookId);if(!tb)return null;
+  const keys=(typeof tbUnitKeys==='function')?tbUnitKeys(tb):Object.keys(tb.units||{});
+  if(!keys.length)return null;
+  const N=ppNormUnit;
+  const kidx=u=>keys.findIndex(k=>_ppUnitSame(N(k),N(u)));
+  const same=(x,y)=>_ppUnitSame(N(x||''),N(y||''));
+  const rc={days:(cls&&cls.days)||[],skipSet:new Set((cls&&cls.skipDates)||[]),extraSet:new Set((cls&&cls.extraDates)||[])};
+  const ord=(x,y)=>String(x.date).localeCompare(String(y.date))||(kidx(x.unit)-kidx(y.unit));
+  const byIdx=(x,y)=>kidx(x.unit)-kidx(y.unit);
+  const isMov=s=>!s.done&&!ppIsFlexDefer(s)&&!ppIsWeekDefer(s);
+  const cur=(_hwSchedOf(a)||[]).filter(s=>s&&s.date).map(s=>({...s}));
+  let past=cur.filter(s=>s.date<today);
+  const fix=cur.filter(s=>s.date>=today&&!isMov(s));      // 앞날에 미리 체크한 줄 — 제자리
+  let mov=cur.filter(s=>s.date>=today&&isMov(s)).sort(ord);
+  const how=Object.assign({},a.dayHow||{}),dn=Object.assign({},a.dayN||{});
+  const cap=ds=>{
+    if(how[ds]==='rest')return 0;
+    if(how[ds]==='more'&&dn[ds]!=null)return Math.max(0,Math.min(3,+dn[ds]||0));
+    return ppHwDayHit(a,ds,rc);
+  };
+  const book=(cur[0]&&cur[0].book)||a.bookTitle||tb.title;
+  const at=(s,ds)=>Object.assign({},s,{date:ds,book:s.book||book});
+  const cntOf=list=>{const c={};list.forEach(s=>{c[s.date]=(c[s.date]||0)+1;});return c;};
+  // 낼 요일대로 — S 부터 (force 면 S 에 적어도 하나), 하루 세 단원까지
+  const layNat=(Q,S,cnt,force)=>{
+    const out=[];let i=0;
+    for(let ds=S,g=0;i<Q.length&&g<1500;ds=_ppAddDay(ds),g++){
+      const have=cnt[ds]||0;
+      let room=Math.min(3,cap(ds))-have;
+      if(force&&ds===S)room=Math.max(room,1);
+      room=Math.min(room,3-have);
+      while(room>0&&i<Q.length){out.push(at(Q[i++],ds));cnt[ds]=(cnt[ds]||0)+1;room--;}
+    }
+    return out;
+  };
+  // 있던 칸(날짜) 그대로 — 칸이 모자라면 마지막 칸 다음 날부터 낼 요일대로
+  const laySlots=(Q,slots,cnt,after)=>{
+    slots=slots.slice().sort();
+    const out=[];
+    Q.forEach((s,i)=>{if(i<slots.length){out.push(at(s,slots[i]));cnt[slots[i]]=(cnt[slots[i]]||0)+1;}});
+    if(Q.length>slots.length){
+      const last=slots.length?slots[slots.length-1]:after;
+      out.push(...layNat(Q.slice(slots.length),_ppAddDay(last),cnt,false));
+    }
+    return out;
+  };
+  let movNew=null,unit='',from='',to='';
+  const k=op.kind;
+  if(k==='rest'){
+    const ds=op.date;
+    how[ds]='rest';dn[ds]=0;
+    const keep=mov.filter(s=>s.date<ds);
+    const Q=mov.filter(s=>s.date>=ds).sort(byIdx);
+    const slots=mov.filter(s=>s.date>ds).map(s=>s.date);
+    movNew=keep.concat(laySlots(Q,slots,cntOf(fix.concat(keep)),ds));
+    from=to=ds;
+  }else if(k==='more'){
+    const ds=op.date;
+    const fx=fix.filter(s=>s.date===ds).length;
+    const c0=mov.filter(s=>s.date===ds).length+fx;
+    const n=Math.min(3,c0+1);
+    if(n===c0)return {full:true};
+    how[ds]='more';dn[ds]=n;
+    const keep=mov.filter(s=>s.date<ds);
+    const Q=mov.filter(s=>s.date>=ds).sort(byIdx);
+    const slots=Array(n-fx).fill(ds).concat(mov.filter(s=>s.date>ds).map(s=>s.date));
+    movNew=keep.concat(laySlots(Q,slots,cntOf(fix.concat(keep)),ds));
+    from=to=ds;
+  }else if(k==='pull'){
+    const ui=kidx(op.unit);
+    const keep=mov.filter(s=>kidx(s.unit)<ui);
+    const Q=mov.filter(s=>kidx(s.unit)>ui).sort(byIdx);
+    const slots=[op.date].concat(Q.map(s=>s.date));
+    movNew=keep.concat(laySlots(Q,slots,cntOf(fix.concat(keep)),op.date));
+    unit=op.unit;from=to=op.date;
+  }else if(k==='move'||k==='relay'){
+    if(k==='relay'){const f=mov.filter(s=>s.date===op.date).sort(byIdx)[0];if(!f)return null;unit=f.unit;from=to=op.date;}
+    else{unit=op.unit;from=op.from;to=op.to;}
+    const ui=kidx(unit);
+    const fromPast=from<today;
+    const src=(fromPast?past:mov).find(s=>s.date===from&&same(s.unit,unit)&&isMov(s));
+    if(!src)return null;
+    if(fromPast)past=past.filter(s=>s!==src);else mov=mov.filter(s=>s!==src);
+    if(to<today){
+      past.push(at(src,to));
+      if(fromPast||op.only)movNew=mov;
+      else{   // 앞날 → 지난 날: 있던 자리부터 뒤가 한 칸씩 당겨진다
+        const keep=mov.filter(s=>kidx(s.unit)<ui);
+        const Q=mov.filter(s=>kidx(s.unit)>ui).sort(byIdx);
+        movNew=keep.concat(laySlots(Q,[from].concat(Q.map(s=>s.date)),cntOf(fix.concat(keep)),from));
+      }
+    }else if(op.only){
+      movNew=mov.concat([at(src,to)]);
+    }else{
+      // 단원 순서는 바뀌지 않는다 — 앞 단원이 B 보다 뒤에 있으면 놓지 않는다
+      if(k==='move'){
+        const pre=mov.filter(s=>kidx(s.unit)<ui&&s.date>to).sort(byIdx);
+        if(pre.length)return {block:{unit:pre[0].unit,date:pre[0].date},unit,from,to};
+      }
+      const keep=mov.filter(s=>kidx(s.unit)<ui);
+      const tail=mov.filter(s=>kidx(s.unit)>ui).sort(byIdx);
+      const cnt=cntOf(fix.concat(keep));
+      if(fromPast){   // 지난 줄 → 앞날: B 에 있던 단원부터 한 칸씩 뒤 칸으로 (B 앞의 앞날 줄은 B 뒤로)
+        const slots=tail.filter(s=>s.date>=to).map(s=>s.date);
+        if(slots[0]!==to)slots.unshift(to);
+        movNew=keep.concat(laySlots([src].concat(tail),slots,cnt,to));
+      }else{          // 앞날 → 앞날: B 에 놓고 뒤는 B 다음의 낼 요일에 차례로 (옮기기 흔적은 B 뒤로 푼다)
+        Object.keys(how).forEach(d=>{if(d>to&&how[d]!=='rest'&&how[d]!=='more'){delete how[d];delete dn[d];}});
+        Object.keys(dn).forEach(d=>{if(d>to&&!how[d])delete dn[d];});
+        if(how[to]==='rest'){delete how[to];delete dn[to];}
+        movNew=keep.concat(layNat([src].concat(tail),to,cnt,true));
+      }
+    }
+  }else return null;
+  // ── 적기 — 날짜별 몫(dayN · 까닭 dayHow)은 요일 규칙과 다른 날만, 순서가 뒤집힌 단원만 pins ──
+  const newFut=fix.concat(movNew).sort(ord);
+  past.sort(ord);
+  const cnt=cntOf(newFut);
+  const last=newFut.length?newFut[newFut.length-1].date:today;
+  const nd={},nh={},np={};
+  Object.entries(a.dayN||{}).forEach(([d,v])=>{if(d<today)nd[d]=v;});
+  Object.entries(a.dayHow||{}).forEach(([d,v])=>{if(d<today)nh[d]=v;});
+  Object.entries(a.pins||{}).forEach(([d,u])=>{if(d<today)np[d]=u;});
+  for(let ds=today,g=0;ds<=last&&g<1500;ds=_ppAddDay(ds),g++){
+    const h=ppHwDayHit(a,ds,rc),c=cnt[ds]||0;
+    if(c===h)continue;
+    nd[ds]=c;
+    nh[ds]=(how[ds]==='rest'&&c===0)?'rest':(how[ds]==='more'&&c>h)?'more':'move';
+  }
+  Object.entries(how).forEach(([d,v])=>{if(d>last&&(v==='rest'||v==='more')&&dn[d]!=null){nd[d]=+dn[d];nh[d]=v;}});
+  // 가장 긴 '단원 순서대로' 줄 밖의 단원만 그 날에 묶는다
+  const seq=newFut.filter(isMov),ix=seq.map(s=>kidx(s.unit)),L=[],P=[];
+  let bi=-1;
+  ix.forEach((v,i)=>{L[i]=1;P[i]=-1;for(let j=0;j<i;j++)if(ix[j]<v&&L[j]+1>L[i]){L[i]=L[j]+1;P[i]=j;}if(bi<0||L[i]>L[bi])bi=i;});
+  const inL=new Set();for(let i=bi;i>=0;i=P[i])inL.add(i);
+  seq.forEach((s,i)=>{if(!inL.has(i)&&!np[s.date])np[s.date]=s.unit;});
+  const sched=past.concat(newFut).sort(ord);
+  const t={schedule:sched,dayN:nd,pins:np,dayHow:nh,due:sched.length?sched[sched.length-1].date:(a.due||'')};
+  // 알림에 쓸 값 — 옮긴 단원 말고 날짜가 바뀐 줄 수 · 방향 · 끝나는 날
+  const posB={},posA={};
+  cur.filter(isMov).forEach(s=>{posB[N(s.unit)]=s.date;});
+  sched.filter(isMov).forEach(s=>{posA[N(s.unit)]=s.date;});
+  let moved=0,later=0,earlier=0;
+  Object.keys(posA).forEach(u=>{if(unit&&u===N(unit))return;const b=posB[u];if(b&&b!==posA[u]){moved++;if(posA[u]>b)later++;else earlier++;}});
+  const lastOf=l=>l.filter(s=>!ppIsFlexDefer(s)).reduce((m,s)=>s.date>m?s.date:m,'');
+  let ok=true;
+  try{
+    const r=ppHwRelay(Object.assign({},a,t,{flex:true}),{cutoff:today,defer:false,cls});
+    const f=l=>l.filter(s=>s.date>=today).map(s=>s.date+'|'+N(s.unit)).sort().join(',');
+    ok=!!r&&f(r.schedule)===f(newFut);
+  }catch(e){ok=false;}
+  return {t,unit,from,to,moved,dir:earlier>later?'earlier':'later',endFrom:lastOf(cur),endTo:lastOf(sched),ok};
+}
