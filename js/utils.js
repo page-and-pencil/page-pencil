@@ -4617,6 +4617,8 @@ function ppHwDayHit(a,ds,cls){
   const d=new Date(ds+'T12:00:00');
   const sp=ppHwSpanAt(a,ds);
   if(sp){
+    // [그대로 두기] 로 지킨 기간 — 지금 있는 날짜 그대로 (요일 규칙으로 다시 만들지 않는다 · fix/hw-days-3)
+    if(Array.isArray(sp.keep))return Math.min(3,sp.keep.filter(x=>x===ds).length);
     const dow=PP_DOWS[d.getDay()];
     if((sp.days||[]).indexOf(dow)<0)return 0;
     const v=+((sp.wdayN||{})[dow]||1);return (v>=1&&v<=3)?v:1;
@@ -4659,7 +4661,10 @@ function ppHwDetectSpans(a,base,today){
     }
     const days=PP_DOW_ORDER.filter(d=>dset().has(d));
     const wn={};Object.keys(have).forEach(d=>{if(d>=from&&d<=to&&have[d]>1){const k=dw(d);wn[k]=Math.max(wn[k]||1,Math.min(3,have[d]));}});
-    out.push({from,to,days,wdayN:wn,auto:true});
+    // 지금 있는 날짜 그대로 (같은 날 두 줄이면 두 번)
+    const keep=[];Object.keys(have).sort().forEach(d=>{if(d>=from&&d<=to)for(let k=0;k<have[d];k++)keep.push(d);});
+    const full=gap(from,to)+1===new Set(keep).size;
+    out.push({from,to,days,wdayN:wn,auto:true,keep,full});
   });
   return out;
 }
@@ -4668,7 +4673,8 @@ function ppHwDetectSpans(a,base,today){
 function ppHwDaysSpec(a,cls){
   if(!a)return {rule:'daily',days:PP_DOW_ORDER.slice(),wdayN:{},skipOk:false,spans:[]};
   const wn=Object.assign({},a.wdayN||{});
-  const sp=(a.recurSpans||[]).map(x=>({from:x.from,to:x.to,days:(x.days||[]).slice(),wdayN:Object.assign({},x.wdayN||{})}));
+  const sp=(a.recurSpans||[]).map(x=>Object.assign({from:x.from,to:x.to,days:(x.days||[]).slice(),wdayN:Object.assign({},x.wdayN||{})},
+    Array.isArray(x.keep)?{keep:x.keep.slice(),auto:true,full:x.full!==undefined?!!x.full:false}:{}));
   if(a.recurRule==='custom')return {rule:'custom',days:ppRuleDows('custom',a.recurDays),wdayN:wn,skipOk:!!a.recurSkipOk,spans:sp};
   if(a.recurRule&&PP_RULE_NAME[a.recurRule]&&(a.category!=='recur'||ppHwMatchesRule(a)))return {rule:a.recurRule,days:ppRuleDows(a.recurRule,null,cls),wdayN:wn,skipOk:false,spans:sp};
   const today=(typeof ppToday==='function')?ppToday():'';
@@ -4678,7 +4684,10 @@ function ppHwDaysSpec(a,cls){
     const b2=ppHwNearDows(a,today,spans);
     if(b2.join()!==base.join()){base=b2;spans=ppHwDetectSpans(a,base,today);}
   }
-  return {rule:'custom',days:base,wdayN:wn,skipOk:!!a.recurSkipOk,guessed:true,spans};
+  // 앞날 줄이 반의 휴강일에 놓여 있으면 '휴강일에도 내기' 를 켠 채로 (규칙으로 바꿔도 그 줄이 남게)
+  const sk=new Set((cls&&cls.skipDates)||[]);
+  const onSkip=sk.size>0&&(_hwSchedOf(a)||[]).some(s=>s&&s.date>=today&&!s.done&&sk.has(s.date));
+  return {rule:'custom',days:base,wdayN:wn,skipOk:!!a.recurSkipOk||onSkip,guessed:true,spans};
 }
 // 손 조정(dayN) 중 요일을 바꿔도 남길 것 — 한 단원 더(2~3)와 따로 떨어진 '쉬기'(0).
 // 같은 요일에 되풀이되는 0·1 은 손으로 고친 옛 일정을 옮겨 적은 것(ppHwFlexDayN)이라 요일을 바꾸면 버린다.
@@ -4713,6 +4722,7 @@ function ppHwDaysPlan(a,spec,cls,today){
     const o={from:x.from,to:x.to,days:PP_DOW_ORDER.filter(d=>(x.days||[]).indexOf(d)>=0)};
     const w={};if(book)Object.entries(x.wdayN||{}).forEach(([k,v])=>{v=+v;if(v>=2&&v<=3&&o.days.indexOf(k)>=0)w[k]=v;});
     if(Object.keys(w).length)o.wdayN=w;
+    if(Array.isArray(x.keep)){o.keep=x.keep.filter(d=>d>=tm).sort();o.full=!!x.full;}   // 날짜 그대로 지키는 기간
     return o;
   });
   if(spans.length)t.recurSpans=spans;else delete t.recurSpans;
