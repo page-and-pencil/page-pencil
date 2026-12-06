@@ -93,7 +93,8 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
     window.__read = id => __ln(id, _hwSchedOf(__a(id)) || []);
     window.__same = id => __read(id).join('|') === __ln(id).join('|');
   });
-  const move = (aid, from, to) => page.evaluate(async ({ aid, from, to }) => { await hwMoveLine(aid, from, to); await new Promise(r => setTimeout(r, 300)); }, { aid, from, to });
+  // 2026-12-06 feat/hw-cascade — 교재형의 기본 옮기기가 '뒤도 함께' 로 바뀌어, 이 검사는 [이 줄만 옮기기] 길({only:true})로 뜻을 지킨다
+const move = (aid, from, to) => page.evaluate(async ({ aid, from, to }) => { await hwMoveLine(aid, from, to, { only: true }); await new Promise(r => setTimeout(r, 300)); }, { aid, from, to });
   const undo = () => page.evaluate(async () => { await hfUndo(); await new Promise(r => setTimeout(r, 300)); });
   const fut = (l, from) => l.filter(x => x.slice(0, 10) >= from);
 
@@ -185,7 +186,7 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
   await move('mv-w2', '2026-12-12', '2026-12-16');
   const w2 = await page.evaluate(() => ({ read: __read('mv-w2'), auto: __a('mv-w2').auto }));
   ok('옮긴 뒤 _hwSchedOf 로 읽어도 옮긴 날짜(12/16) 그대로 · 12/12 없음 (자동 진행 꺼짐)', w2.read.includes('2026-12-16 ') && !w2.read.some(x => x.startsWith('2026-12-12')) && w2.auto === false, JSON.stringify({ auto: w2.auto }));
-  const a1auto = await page.evaluate(async () => { await hwMoveLine('mv-a3', '2026-12-10', '2026-12-16'); await new Promise(r => setTimeout(r, 300)); const r = { read: __read('mv-a3').includes('2026-12-16 U3'), flex: __a('mv-a3').flex }; await hwMoveLine('mv-a3', '2026-12-11', '2026-12-07'); await new Promise(r => setTimeout(r, 300)); r.past = __read('mv-a3').includes('2026-12-07 U4'); return r; });
+  const a1auto = await page.evaluate(async () => { await hwMoveLine('mv-a3', '2026-12-10', '2026-12-16', { only: true }); await new Promise(r => setTimeout(r, 300)); const r = { read: __read('mv-a3').includes('2026-12-16 U3'), flex: __a('mv-a3').flex }; await hwMoveLine('mv-a3', '2026-12-11', '2026-12-07', { only: true }); await new Promise(r => setTimeout(r, 300)); r.past = __read('mv-a3').includes('2026-12-07 U4'); return r; });
   ok('교재형 auto 숙제(flex 아님)도 옮긴 뒤 읽어도 그대로 — 앞날·지난 날 모두 (flex 로 들어가 recurRebase 를 타지 않는다)', a1auto.read && a1auto.past && a1auto.flex === true, JSON.stringify(a1auto));
 
   console.log('\n[7] 완료한 줄 · 클래스5 줄 · 지난 줄 메뉴 · 끌기');

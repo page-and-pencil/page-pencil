@@ -184,7 +184,7 @@ const lines = a => a.schedule.map(s => s.date + ' ' + s.unit + (s.done ? ' ✓' 
     await page.evaluate(W => { const el = [...document.querySelectorAll('.pg-cal-card .pg-cell[data-ds="' + W + '"] .pg-hwc')].find(e => (e.getAttribute('onclick') || '').includes('hc-a1')); el.click(); }, W);
     await wait(200);
     const menu = await page.evaluate(() => [...document.querySelectorAll('.pg-cell-menu .pg-menu-item')].map(b => b.innerText.split('\n')[0]));
-    ok("칩 몸통 → 메뉴 일곱 줄('요일 바꾸기' 포함)", menu.length === 7 && menu.includes('요일 바꾸기'), menu.join(' · '));
+    ok("칩 몸통 → 메뉴 여덟 줄('요일 바꾸기' · '여기부터 요일대로 다시 깔기' 포함 — feat/hw-cascade 로 한 줄 늘었다)", menu.length === 8 && menu.includes('요일 바꾸기') && menu.includes('여기부터 요일대로 다시 깔기'), menu.join(' · '));
     await page.evaluate(() => pgMenuClose());
 
     console.log('\n[3] 끌어 옮기기 — 수 → 목');
@@ -194,9 +194,13 @@ const lines = a => a.schedule.map(s => s.date + ' ' + s.unit + (s.done ? ' ✓' 
     const uW = before.schedule.find(s => s.date === W).unit;
     resetW();
     await dragTo(page, '#__src', W1);
+    ok('끌어 놓기(기본: 뒤도 함께) → 쓰기 1건 · 알림에 [이 줄만 옮기기]', writes.by.assignments === 1 && await page.evaluate(() => /이 줄만 옮기기/.test((document.getElementById('hf-note') || {}).innerText || '')), JSON.stringify(writes.by));
+    // 2026-12-06 feat/hw-cascade — 교재형의 기본이 '뒤도 함께' 로 바뀌어, 한 줄만 옮기는 뜻은 [이 줄만 옮기기] 길로 본다 (되돌리기 1 + 옮기기 1)
+    resetW();
+    await page.evaluate(async () => { const b = [...document.querySelectorAll('#hf-note button')].find(x => /이 줄만 옮기기/.test(x.textContent)); b.click(); await new Promise(r => setTimeout(r, 500)); });
     let a1 = await hw(page, 'hc-a1');
     const note = await page.evaluate(() => (document.getElementById('hf-note') || {}).innerText || '');
-    ok('놓으면 그 줄이 다음 날로 · 쓰기 1건 · 알림에 [되돌리기]·[앞으로 매주 이렇게]', a1.schedule.some(s => s.date === W1 && s.unit === uW) && !a1.schedule.some(s => s.date === W && !s.done) && writes.by.assignments === 1 && /되돌리기/.test(note) && /앞으로 매주 이렇게/.test(note),
+    ok('[이 줄만 옮기기] → 그 줄이 다음 날로 · 쓰기 2건(되돌리기 · 옮기기) · 알림에 [되돌리기]·[앞으로 매주 이렇게]', a1.schedule.some(s => s.date === W1 && s.unit === uW) && !a1.schedule.some(s => s.date === W && !s.done) && writes.by.assignments === 2 && /되돌리기/.test(note) && /앞으로 매주 이렇게/.test(note),
       JSON.stringify({ w: writes.by, note: note.replace(/\s+/g, ' ') }));
     ok("알림 글 '보기 단어책 일 ○/○ → ○/○'", new RegExp(Number(W.slice(5, 7)) + '/' + Number(W.slice(8)) + ' → ' + Number(W1.slice(5, 7)) + '/' + Number(W1.slice(8))).test(note), note.replace(/\s+/g, ' '));
     await page.screenshot({ path: path.join(OUT, 'move_note.png') });
@@ -208,6 +212,7 @@ const lines = a => a.schedule.map(s => s.date + ' ' + s.unit + (s.done ? ' ✓' 
     await cal(page, 'hc-s1', W);
     await chipOf(page, W, 'hc-a1');
     await dragTo(page, '#__src', W1);
+    await page.evaluate(async () => { const b = [...document.querySelectorAll('#hf-note button')].find(x => /이 줄만 옮기기/.test(x.textContent)); b.click(); await new Promise(r => setTimeout(r, 500)); });
     await page.evaluate(() => { const b = [...document.querySelectorAll('#hf-note button')].find(x => /앞으로 매주/.test(x.textContent)); b.click(); });
     await wait(700);
     a1 = await hw(page, 'hc-a1');

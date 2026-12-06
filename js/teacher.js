@@ -2173,7 +2173,8 @@ function _spHwNowRowHtml(a,hw,sid){
   else{const nx=sch.filter(r=>!r.done&&r.date>today).sort((x,y)=>x.date.localeCompare(y.date))[0];next=nx?('다음 '+md(nx.date)+' '+dw(nx.date)+(nx.unit?' '+nx.unit:'')):'남은 줄 없음';}
   const from14=ppShiftDate(today,-14);
   const late=isSched?sch.filter(r=>r.date<today&&r.date>=from14&&!r.done&&r.doneBy!=='lesson'&&!(typeof ppIsWeekDefer==='function'&&ppIsWeekDefer(r))).sort((x,y)=>x.date.localeCompare(y.date)):[];
-  const lateBtn=late.length?'<button type="button" class="pl-textbtn sp-hw-late" title="진도 캘린더의 그 날" onclick="hwGoDay(\''+sid+'\',\''+late[0].date+'\')">밀린 것 '+late.length+' — '+late.slice(0,2).map(r=>md(r.date)+' '+dw(r.date)).join(', ')+(late.length>2?' …':'')+'</button>':'';
+  const lateBtn=late.length?'<button type="button" class="pl-textbtn sp-hw-late" title="진도 캘린더의 그 날" onclick="hwGoDay(\''+sid+'\',\''+late[0].date+'\')">밀린 것 '+late.length+' — '+late.slice(0,2).map(r=>md(r.date)+' '+dw(r.date)).join(', ')+(late.length>2?' …':'')+'</button>'
+    +(hwIsBookFlow(a)&&typeof hwFromToday==='function'?'<button type="button" class="pl-textbtn sp-hw-late-go" title="이 단원을 오늘에 놓고 뒤를 한 칸씩 밀어요" onclick="spHwFromToday(\''+a.id+'\',\''+sid+'\',\''+late[0].date+'\',\''+escJsA(String(late[0].unit||''))+'\')">오늘부터 이어서</button>':''):'';
   const canCheck=isSched?!!todayRow:true;
   const done=isSched?!!(todayRow&&todayRow.done):!!a.completedAt;
   const toggle=isSched?`spAsgToggle('${a.id}','${sid}',true)`:`spAsgToggle('${a.id}','${sid}',false)`;
@@ -2230,6 +2231,10 @@ function _spAsgRowHtml(a,hw,sid){
     +'<button type="button" class="pl-textbtn" onclick="toggleAssignEdit(\''+a.id+'\',\''+sid+'\')">수정</button>'
     +'<button type="button" class="pl-more" aria-label="더 보기" title="이 날 빼기 · 기록 리셋 · 삭제" onclick="spAsgMenu(this,\''+a.id+'\',\''+sid+'\','+(isSched&&todayRow?'true':'false')+','+(hw&&hw.checked?'\''+hw.id+'\'':'null')+')">⋯</button>'
     +'</div>';
+}
+async function spHwFromToday(aid,sid,ds,unit){
+  await hwFromToday(aid,ds,unit);
+  if(currentSpStuId===sid)loadStuPanel(sid);
 }
 async function spAsgToggle(aid,sid,sched){
   if(sched)await hwSchedToggleDone(aid,ppToday(),true);else await tAsgnToggleDone(aid);
@@ -7847,6 +7852,7 @@ function clearColF(key){
 // 새 기능이 어디 있는지 알려 주는 곳이 없었다. 선생님 눈에 보이는 기능을 더하거나 옮기면
 // 여기에 한 줄을 넣는다(공통 규칙). go 는 [함수 이름, 인자…] — 실제로 있는 함수여야 한다.
 const PP_WHATSNEW=[
+ {date:'2026-12-06',title:'교재 숙제 — 한 줄을 옮기면 뒤 일정도 낸 요일대로 함께 움직여요(이 줄만 옮기기도 돼요)',where:'진도 캘린더 → 숙제 줄 끌어 놓기 · 줄 메뉴',tab:'t-class',go:['swTab','t-class']},
  {date:'2026-12-06',title:'막히던 곳 — 수업 기록 · 교재 등록 · 시리즈 지정으로 바로 가는 단추가 생겼어요',where:'진도 캘린더 · 수업 기록 · 학생 → 책',tab:'t-class',go:['swTab','t-class']},
  {date:'2026-12-06',title:'학습 리포트 — 직결영어 모양으로 새로 짰어요(한 쪽 · 그림 문자 없음 · 읽은 원서 표지)',where:'학생 → ⋯ → 학습 리포트 인쇄',tab:'t-stu',go:['swTab','t-stu']},
  {date:'2026-12-06',title:'학생 → 숙제 — 지금 하는 숙제가 위에, 끝난 숙제는 접어 두었어요',where:'학생 → 숙제',tab:'t-stu',go:['swTab','t-stu']},
@@ -16999,6 +17005,9 @@ async function pgHwToggle(classId,aid,ds,sched){
   try{await supaUpsert('assignments',a.id,a,a.sid);}
   catch(e){console.error('pgHwToggle:',e);toast('저장 실패 — 네트워크를 확인해 주세요');return;}
   renderClsLessons(classId);
+  if(on&&sched&&ds>ppToday()&&hwIsBookFlow(a)&&typeof hwPreDoneNote==='function'){   // 미리 한 숙제 — 뒤를 당길지 묻는 띠 (feat/hw-cascade)
+    const sc=(a.schedule||[]).find(x=>x.date===ds);hwPreDoneNote(aid,ds,sc&&sc.unit);return;
+  }
   toast(on?'완료로 표시했어요 ✓':'완료 표시를 취소했어요');
 }
 // 숙제 칩의 ✕ — 스케줄형(반복·클래스5)은 그 날 한 칸만 빼고, 단건 과제는 휴지통으로 보낸다
@@ -17009,7 +17018,7 @@ async function pgHwDel(ev,classId,aid,ds,sched){
   const name=[a.bookTitle||a.text||'숙제'].filter(Boolean).join(' ');
   if(a.category==='class5'){toast('클래스5 숙제는 클래스5 일정을 따라요');return;}
   if(sched&&hwIsBookFlow(a)&&ds>=ppToday()){   // 교재형 — 그 날을 비우고 뒤로 한 칸씩 (feat/hw-chips)
-    hfEdit(aid,x=>{x.dayN[ds]=0;delete x.pins[ds];},_hsMD(ds)+' 쉬기 — 뒤로 한 칸씩 밀려요');
+    hwCascade(aid,{kind:'rest',date:ds});
     return;
   }
   if(sched){
@@ -31132,7 +31141,10 @@ async function hfUndo(){
 async function _hfRestore(L){
   for(const it of L.items){
     const a=(_cache.assignments||[]).find(x=>x.id===it.a.id);
-    if(a&&it.prev){
+    if(a&&it.full){
+      Object.keys(a).forEach(k=>{delete a[k];});Object.assign(a,JSON.parse(JSON.stringify(it.full)));
+      try{await supaUpsert('assignments',a.id,a,a.sid);}catch(e){console.warn('hfUndo:',e);}
+    }else if(a&&it.prev){
       a.schedule=it.prev.schedule;a.due=it.prev.due||a.due;
       if(it.prev.dayN)a.dayN=it.prev.dayN;else delete a.dayN;
       if(it.prev.pins)a.pins=it.prev.pins;else delete a.pins;
@@ -31291,6 +31303,7 @@ async function hfEdit(aid,fn,msg,opts){
   if(typeof ppSandbox==='function'&&ppSandbox()){toast('체험 모드에서는 저장하지 않아요');return;}
   const c=DB.classes().find(x=>x.active!==false&&(x.studentIds||[]).includes(a.sid));
   const prev={schedule:JSON.parse(JSON.stringify(a.schedule||[])),dayN:a.dayN?{...a.dayN}:null,pins:a.pins?{...a.pins}:null,flex:!!a.flex,due:a.due||''};
+  const full=JSON.parse(JSON.stringify(a));   // [되돌리기] — schedule · dayN · pins · dayHow · flex · due 를 한 번에 전 상태로 (feat/hw-cascade)
   const today=ppToday();
   if(!a.flex){a.dayN=Object.assign(ppHwFlexDayN(a,c,today),a.dayN||{});a.flex=true;}
   a.dayN=a.dayN||{};a.pins=a.pins||{};
@@ -31302,7 +31315,7 @@ async function hfEdit(aid,fn,msg,opts){
   catch(e){console.error('hfEdit:',e);toast('저장 실패 — 네트워크를 확인해 주세요');return;}
   _hfAfter(c&&c.id);
   const tb=_hsTb(a.bookId)||{title:a.bookTitle||'숙제',id:a.bookId};
-  const _it=[{classId:c&&c.id,a,prev,r,lesson:null}];
+  const _it=[{classId:c&&c.id,a,prev,r,lesson:null,full}];
   if(opts&&opts.notice){_hfLast={items:_it,at:Date.now()};opts.notice(_it);}   // 끌어 옮기기 등 — 그 알림이 [되돌리기] 를 단다
   else hfNotice(_it,tb);
   if(msg)toast(msg);
@@ -31333,10 +31346,13 @@ function pgHwRowMenu(ev,classId,aid,ds){
   }
   items.push({ico:'',label:'여기까지 다 했어요',sub:'이 줄과 그 앞의 안 한 줄 모두 완료',run:()=>hfUptoDone(aid,ds)});
   if(ds>=ppToday()&&hwIsBookFlow(a)){
-    items.push({ico:'',label:'이 날 한 단원 더',sub:'뒤 일정이 한 칸씩 당겨져요',run:()=>hfEdit(aid,(x,c)=>{x.dayN[ds]=Math.min(3,_hfNOf(x,c,ds)+1);})});
-    items.push({ico:'',label:'이 날 쉬기',sub:'뒤로 한 칸씩 밀려요',run:()=>hfEdit(aid,x=>{x.dayN[ds]=0;delete x.pins[ds];})});
+    items.push({ico:'',label:'이 날 한 단원 더',sub:'뒤 일정이 한 칸씩 당겨져요',run:()=>hwCascade(aid,{kind:'more',date:ds})});
+    items.push({ico:'',label:'이 날 쉬기',sub:'뒤로 한 칸씩 밀려요',run:()=>hwCascade(aid,{kind:'rest',date:ds})});
     items.push({ico:'',label:'이 날 단원 바꾸기',sub:'그날은 고른 단원',run:()=>hfPinMenu(ev,classId,aid,ds)});
+    if(sc&&!done)items.push({ico:'',label:'여기부터 요일대로 다시 깔기',sub:'이 줄 뒤의 손으로 옮긴 날짜를 풀어요',run:()=>hwRelayFrom(aid,ds)});
   }
+  if(ds<ppToday()&&hwIsBookFlow(a)&&sc&&(typeof hwMovable!=='function'||hwMovable(sc)))   // 지난 안 한 줄 (feat/hw-cascade)
+    items.push({ico:'',label:'오늘부터 이어서',sub:'이 단원을 오늘에 놓고 뒤를 한 칸씩 밀어요',run:()=>hwFromToday(aid,ds,sc.unit)});
   // 다른 날로 옮기기 — 지난 날의 안 한 줄도 (2026-12-06 fix/hw-move-past)
   if(a.category==='recur'&&sc&&(typeof hwMovable!=='function'||hwMovable(sc)))
     items.push({ico:'',label:'다른 날로 옮기기',sub:'날짜 고르기 (끌어 놓아도 돼요)',run:()=>hfMovePop(ev,classId,aid,ds)});
@@ -31362,7 +31378,11 @@ function hfPinMenu(ev,classId,aid,ds){
   const sch=_hwSchedOf(a)||[];
   const fut=sch.filter(s=>s&&s.date>=ppToday()&&!s.done).map(s=>s.unit);
   const startI=fut.length?keys.findIndex(k=>_ppUnitSame(_hsN(k),_hsN(fut[0]))):0;
-  const opts=keys.slice(Math.max(0,startI),Math.max(0,startI)+10).map(k=>({ico:'',label:k,run:()=>hfEdit(aid,x=>{x.pins[ds]=k;if(x.dayN[ds]===0)delete x.dayN[ds];},_hsMD(ds)+' — '+k)}));
+  const at=k=>sch.find(s=>s&&s.date>=ppToday()&&!s.done&&!ppIsFlexDefer(s)&&_ppUnitSame(_hsN(s.unit),_hsN(k)));
+  const opts=keys.slice(Math.max(0,startI),Math.max(0,startI)+10).map(k=>({ico:'',label:k,run:()=>{
+    const s=at(k);
+    if(s&&s.date!==ds&&typeof hwCascade==='function'){hwCascade(aid,{kind:'move',unit:s.unit,from:s.date,to:ds});return;}   // 순서를 뒤집지 않는다 (feat/hw-cascade)
+    hfEdit(aid,x=>{x.pins[ds]=k;if(x.dayN[ds]===0)delete x.dayN[ds];},_hsMD(ds)+' — '+k);}}));
   setTimeout(()=>pgCellMenu(ev,classId,ds,opts),0);
 }
 function hfMovePop(ev,classId,aid,ds){
