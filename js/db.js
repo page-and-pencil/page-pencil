@@ -102,6 +102,51 @@ async function ppLoginTeacher(email,password){
   }catch(e){_ppLoginWhy='net';return null;}
 }
 function ppLoginWhy(){return _ppLoginWhy;}
+// ── 구글로 로그인 (선생님, 2026-12-06) ─────────────────────────────────────
+// Supabase Auth 의 구글 연결을 쓴다. 구글에서 돌아오면 주소 뒤(#)에 토큰이 붙어 온다(implicit flow).
+// 그 계정이 선생님(app_metadata.role === 'teacher')일 때만 선생님 화면을 연다.
+// 구글 이메일이 선생님 계정 이메일과 같으면 Supabase 가 같은 계정에 이어 붙인다 → 선생님 표식이 그대로 있다.
+// 준비(대시보드): Authentication → Providers → Google 켜기 + Redirect URLs 에 앱 주소 (supabase/auth_google_setup.md)
+function ppGoogleRedirectTo(){
+  try{return location.origin+location.pathname;}catch(e){return '';}
+}
+function ppGoogleLoginStart(){
+  const to=ppGoogleRedirectTo();
+  try{sessionStorage.setItem('pp_google_pending','1');}catch(e){}
+  location.assign(SUPA_URL+'/auth/v1/authorize?provider=google&redirect_to='+encodeURIComponent(to));
+}
+// 구글에서 돌아왔나 — 주소 뒤의 토큰·오류를 읽고 지운다.
+// 돌려주는 값: null(구글에서 돌아온 게 아님) · {ok:true} · {ok:false, why}
+async function ppGoogleReturn(){
+  let h='';
+  try{h=String(location.hash||'').replace(/^#/,'');}catch(e){}
+  const pending=(()=>{try{return sessionStorage.getItem('pp_google_pending')==='1';}catch(e){return false;}})();
+  if(!h||(!/access_token=/.test(h)&&!/error=/.test(h)))return null;
+  const p=new URLSearchParams(h);
+  try{history.replaceState(null,'',location.pathname+location.search);}catch(e){}   // 토큰을 주소에 남기지 않는다
+  try{sessionStorage.removeItem('pp_google_pending');}catch(e){}
+  if(p.get('error')){
+    return {ok:false,why:'구글 로그인을 마치지 못했어요 — 다시 해 주세요'};
+  }
+  const at=p.get('access_token')||'',rt=p.get('refresh_token')||'';
+  const exp=+(p.get('expires_in')||3600);
+  if(!at)return {ok:false,why:'구글 로그인을 마치지 못했어요 — 다시 해 주세요'};
+  // 누구의 토큰인가 — 서버에 묻는다 (토큰을 직접 믿지 않는다)
+  let user=null;
+  try{
+    const r=await fetch(SUPA_URL+'/auth/v1/user',{headers:{'apikey':SUPA_KEY,'Authorization':'Bearer '+at}});
+    if(!r.ok)return {ok:false,why:'서버에 연결하지 못했어요 — 잠시 뒤 다시 해 주세요'};
+    user=await r.json();
+  }catch(e){return {ok:false,why:'서버에 연결하지 못했어요 — 잠시 뒤 다시 해 주세요'};}
+  const role=user&&user.app_metadata&&user.app_metadata.role;
+  if(role!=='teacher'){
+    // 선생님이 아닌 구글 계정 — 받은 세션은 서버에서 바로 끊는다
+    try{await fetch(SUPA_URL+'/auth/v1/logout',{method:'POST',headers:{'apikey':SUPA_KEY,'Authorization':'Bearer '+at,'Content-Type':'application/json'}});}catch(e){}
+    return {ok:false,why:'이 구글 계정은 선생님 계정이 아니에요'+((user&&user.email)?' ('+user.email+')':'')};
+  }
+  _ppAuthSave({role:'teacher',sid:'',access_token:at,refresh_token:rt,expires_at:Date.now()+exp*1000});
+  return {ok:true,email:(user&&user.email)||''};
+}
 // ── 서버 로그인만 남은 뒤(3단계) ── 세션이 끊기면 로그인 화면으로 돌려보내고 이유를 한 줄로
 // (빈 화면·무한 로딩 대신). 폴백이 켜져 있으면 지금까지처럼 아무것도 하지 않는다.
 let _ppGoneAt=0;

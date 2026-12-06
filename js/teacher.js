@@ -7607,6 +7607,7 @@ function clearColF(key){
 // 새 기능이 어디 있는지 알려 주는 곳이 없었다. 선생님 눈에 보이는 기능을 더하거나 옮기면
 // 여기에 한 줄을 넣는다(공통 규칙). go 는 [함수 이름, 인자…] — 실제로 있는 함수여야 한다.
 const PP_WHATSNEW=[
+ {date:'2026-12-06',title:'선생님 로그인 — Google 계정으로도 들어올 수 있어요',where:'첫 화면 → 선생님',tab:'t-dash',go:['swTab','t-dash']},
  {date:'2026-12-03',title:'로그인이 서버 방식만 남았어요 — 옛 QR 링크는 쓸 수 없어요',where:'설정 → QR 코드 생성 (새 링크로 보내 주세요)',tab:'t-cfg',go:['swTab','t-cfg']},
  {date:'2026-12-03',title:'진도 캘린더 — 한 과 더·덜, 이 날 리딩 수업 없음, 목록 보기',where:'클래스 → 진도 캘린더 (칩 우클릭 · 위쪽 [목록])',tab:'t-class',go:['swTab','t-class']},
  {date:'2026-11-28',title:'숙제 — 클래스5·리딩앤 기록을 단추 하나로 맞춰요',where:'숙제 → 머리 오른쪽',tab:'t-assign',go:['swTab','t-assign']},
@@ -20253,12 +20254,31 @@ async function _ppBootAlive(){
 function _prefetchPw(){}
 document.addEventListener('DOMContentLoaded',async()=>{
   try{
+    // 구글 로그인에서 돌아왔으면(#access_token=… 또는 #error=…) 그것부터 — 선생님 계정일 때만 선생님 화면
+    let _gDone=false;
+    if(typeof ppGoogleReturn==='function'){
+      const g=await ppGoogleReturn();
+      if(g&&g.ok){
+        _gDone=true;
+        saveSession({role:'teacher'});
+        if(typeof ppResetCache==='function')ppResetCache();
+        setToday();show('s-teacher');await initApp();
+      }else if(g&&!g.ok){
+        _gDone=true;
+        clearSession();setToday();
+        if(typeof landRole==='function')landRole('teacher');
+        show('s-land');
+        const le=document.getElementById('land-err');if(le)le.textContent=g.why;
+        if(typeof ppLandWhy==='function')ppLandWhy(g.why);
+      }
+    }
     const params=new URLSearchParams(location.search);
     const pin=params.get('pin');
     const role=params.get('role');
     const qrTok=params.get('t');
     // 새 QR 링크(?t=무작위토큰) — PIN 이 주소에 실리지 않는다
-    if(qrTok){
+    if(_gDone){/* 구글 로그인에서 돌아옴 — 위에서 처리했다 */}
+    else if(qrTok){
       try{history.replaceState(null,'',location.pathname+location.hash);}catch(e){}
       setToday();
       const _role=(role==='parent')?'parent':'student';
