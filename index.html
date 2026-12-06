@@ -2455,6 +2455,7 @@
       <button class="btn bt" style="flex:1" onclick="closeM('m-print-report');printReport(_prSid,document.getElementById('pr-month').value||'all')">해당 월 인쇄</button>
       <button class="btn bo" style="flex:1" onclick="closeM('m-print-report');printReport(_prSid,'all')">전체 기간</button>
     </div>
+    <button class="btn bo" id="pr-preview" style="width:100%;margin-top:8px" onclick="closeM('m-print-report');printReport(_prSid,document.getElementById('pr-month').value||'all',{preview:true})">미리 보기</button>
   </div>
 </div>
 
@@ -3372,10 +3373,10 @@
 <script src="vocab_ref_data.js?v=20260725g"></script>
 <script src="js/db.js?v=20261206b"></script>
 <script src="js/iso_cards.js?v=20261114f"></script>
-<script src="js/teacher.js?v=20261206l"></script>
+<script src="js/teacher.js?v=20261206m"></script>
 <script src="js/hwchips.js?v=20261206d"></script>
 <script src="js/planner.js?v=20261206c"></script>
 <script src="js/student.js?v=20261206b"></script>
-<script src="js/parent.js?v=20261206b"></script>
+<script src="js/parent.js?v=20261206c"></script>
 </body>
 </html>

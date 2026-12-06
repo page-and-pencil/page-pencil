@@ -137,8 +137,9 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
   console.log('\n[3] 화면마다 같은 수');
   const rep = async m => { await page.evaluate(async ({ SID, m }) => { window.__printed = []; await printReport(SID, m); await new Promise(r => setTimeout(r, 300)); }, { SID, m }); return page.evaluate(() => window.__printed[0] || ''); };
   const oct = await rep('2026-10'), nov = await rep('2027-02');
-  const nOf = h => { const m = /<div class="stat-n">(\d+)<\/div><div class="stat-l">이 달 원서/.exec(h); return m ? +m[1] : -1; };
-  ok("학습 리포트 '이 달 원서' — 10월 9 · 처음 8권 · 다시 1권 / 2027년 2월(다시 읽은 책만) 1", nOf(oct) === 9 && /처음 8권 · 다시 1권/.test(oct) && nOf(nov) === 1, nOf(oct) + ' / ' + nOf(nov));
+  // 학습 리포트 숫자 띠 '읽은 원서' 칸 (2026-12-06 feat/report-brand 뒤 모양)
+  const nOf = h => { const m = /<b>(\d+)<small>권<\/small><\/b><span>읽은 원서<\/span>/.exec(h); return m ? +m[1] : -1; };
+  ok("학습 리포트 '읽은 원서' — 10월 9 · 처음 8권, 다시 1권 / 2027년 2월(다시 읽은 책만) 1", nOf(oct) === 9 && /처음 8권, 다시 1권/.test(oct) && nOf(nov) === 1, nOf(oct) + ' / ' + nOf(nov));
   const sumN = async (a, b) => page.evaluate(({ SID, a, b }) => { renderSpSummary(SID, 'custom', a, b); const st = [...document.querySelectorAll('#sp-summary .pl-stat')].find(x => /원서/.test(x.querySelector('.pl-stat-l').textContent)); return +st.querySelector('.pl-num').textContent; }, { SID, a, b });
   const wp = await page.evaluate(async () => { wpOpen('oo-c1'); _wpSet('from', '2026-10-08'); _WP.tab = 'back'; wpPaint(); await new Promise(r => setTimeout(r, 200)); const v = document.getElementById('wp-view').innerText; closeM('m-wp'); const m = /읽은 원서\s*(\d+)권/.exec(v); return m ? +m[1] : -1; });
   const sWeek = await sumN('2026-10-01', '2026-10-07');
