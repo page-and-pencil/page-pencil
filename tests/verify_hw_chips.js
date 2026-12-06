@@ -33,12 +33,20 @@ const SU = (() => { for (let d = 29; d < 36; d++) if (dow(sh(T, d)) === '일') r
 const X = (() => { for (let d = 15; d < 22; d++) if (dow(sh(SU, d)) === '목') return sh(SU, d); })();
 const XE = sh(X, 30);
 const A7S = []; { let i = 0; for (let ds = sh(T, -7); ds <= sh(XE, 60); ds = sh(ds, 1)) { const hit = (ds >= X && ds <= XE) || ['월', '화', '수', '금'].includes(dow(ds)) || ds === SU; if (hit) A7S.push(Object.assign({ date: ds, book: '보기 방학 단어책', unit: KEYS2[i++] }, ds < sh(T, -2) ? { done: true, doneBy: 'student' } : {})); } }
+// fix/hw-days-3 — 평소 월·화·수·금 + (일 한 줄 · 그 주 목·토 없음 · 다음 주부터 4주 매일) · 휴강일(월)에도 줄
+const ZK = (() => { for (let d = 42; d < 49; d++) if (dow(sh(T, d)) === '월') return sh(T, d); })();   // 반의 휴강일 (월)
+const YK = (() => { for (let d = 3; d < 10; d++) if (dow(sh(ZK, d)) === '일') return sh(ZK, d); })();
+const A8S = []; { let i = 0; for (let ds = sh(T, -7); ds <= sh(YK, 75); ds = sh(ds, 1)) {
+  const k = Math.round((new Date(ds + 'T12:00:00') - new Date(YK + 'T12:00:00')) / 864e5);
+  const hit = (k >= 0 && k <= 6) ? [0, 1, 2, 3, 5].includes(k) : (k >= 7 && k <= 34) ? true : ['월', '화', '수', '금'].includes(dow(ds));
+  if (hit) A8S.push(Object.assign({ date: ds, book: '보기 겨울 단어책', unit: KEYS2[i++] }, ds < sh(T, -2) ? { done: true, doneBy: 'student' } : {})); } }
 const C5 = []; for (let d = -7; d <= 20; d++) { const ds = sh(T, d); C5.push(Object.assign({ date: ds, book: 'Reading Sketch 3', unit: 'Unit ' + pad(d + 8) }, ds < T ? { done: true, doneBy: 'class5' } : {})); }
 const SNAP = {
-  students: [{ id: 'hc-s4', name: '별빛', grade: '초3', pin: '0104', fee: 0 }, { id: 'hc-s1', name: '하늘', grade: '초4', pin: '0101', fee: 0 }, { id: 'hc-s2', name: '바다', grade: '초4', pin: '0102', fee: 0 }, { id: 'hc-s3', name: '구름', grade: '초4', pin: '0103', fee: 0 }],
-  classes: [{ id: 'hc-c1', name: '보기반 칩', active: true, days: DAYS.slice(), studentIds: ['hc-s1', 'hc-s2', 'hc-s3', 'hc-s4'], crossSkip: false, autoHw: false,
-    commonMaterials: { vocab: { book: '보기 숙제 단어책', unit: 'Day 1', bookId: 'hc-tb3', run: 'hw' }, grammar: { book: '보기 어법 칩', unit: 'Day 1', bookId: 'hc-tbg' }, vocab_2: { book: '보기 방학 단어책', unit: 'Day 1', bookId: 'hc-tb4', run: 'hw' } } }],
+  students: [{ id: 'hc-s4', name: '별빛', grade: '초3', pin: '0104', fee: 0 }, { id: 'hc-s5', name: '새봄', grade: '초3', pin: '0105', fee: 0 }, { id: 'hc-s1', name: '하늘', grade: '초4', pin: '0101', fee: 0 }, { id: 'hc-s2', name: '바다', grade: '초4', pin: '0102', fee: 0 }, { id: 'hc-s3', name: '구름', grade: '초4', pin: '0103', fee: 0 }],
+  classes: [{ id: 'hc-c1', name: '보기반 칩', active: true, days: DAYS.slice(), studentIds: ['hc-s1', 'hc-s2', 'hc-s3', 'hc-s4', 'hc-s5'], skipDates: [ZK], crossSkip: false, autoHw: false,
+    commonMaterials: { vocab: { book: '보기 숙제 단어책', unit: 'Day 1', bookId: 'hc-tb3', run: 'hw' }, grammar: { book: '보기 어법 칩', unit: 'Day 1', bookId: 'hc-tbg' }, vocab_2: { book: '보기 방학 단어책', unit: 'Day 1', bookId: 'hc-tb4', run: 'hw' }, vocab_3: { book: '보기 겨울 단어책', unit: 'Day 1', bookId: 'hc-tb5', run: 'hw' } } }],
   global_textbooks: [book('hc-tb1', '보기 단어책 일'), book('hc-tb2', '보기 단어책 이'), book('hc-tb3', '보기 숙제 단어책'), book('hc-tbg', '보기 어법 칩', '어법'),
+    { id: 'hc-tb5', type: 'textbook', title: '보기 겨울 단어책', category: '어휘', unitOrder: KEYS2, units: Object.fromEntries(KEYS2.map(k => [k, [{ word: 'x' + k.slice(4), ko: '뜻' }]])) },
     { id: 'hc-tb4', type: 'textbook', title: '보기 방학 단어책', category: '어휘', unitOrder: KEYS2, units: Object.fromEntries(KEYS2.map(k => [k, [{ word: 'v' + k.slice(4), ko: '뜻' }]])) }],
   lessons: [{ id: 'hc-l0', sid: 'hc-s1', classId: 'hc-c1', date: sh(T, -4), att: 'normal', cmt: '', materials: { grammar: { book: '보기 어법 칩', unit: 'Day 1', bookId: 'hc-tbg' } } }],
   assignments: [
@@ -48,6 +56,7 @@ const SNAP = {
     { id: 'hc-a3', sid: 'hc-s3', category: 'recur', type: 'recur', bookTitle: '리딩앤 원서 읽기', recurRule: 'weekend', classId: 'hc-c1', date: WKND[0].date, due: WKND[WKND.length - 1].date, schedule: WKND },
     { id: 'hc-a5', sid: 'hc-s1', category: 'class5', type: 'class5', bookTitle: '클래스5', classId: 'hc-c1', date: C5[0].date, due: C5[C5.length - 1].date, schedule: C5 },
     { id: 'hc-a7', sid: 'hc-s4', category: 'recur', type: 'textbook', bookId: 'hc-tb4', bookTitle: '보기 방학 단어책', recurRule: 'noclass', auto: false, classId: 'hc-c1', date: A7S[0].date, due: A7S[A7S.length - 1].date, schedule: A7S },
+    { id: 'hc-a8', sid: 'hc-s5', category: 'recur', type: 'textbook', bookId: 'hc-tb5', bookTitle: '보기 겨울 단어책', recurRule: 'noclass', auto: false, classId: 'hc-c1', date: A8S[0].date, due: A8S[A8S.length - 1].date, schedule: A8S },
     { id: 'hc-a6', sid: 'hc-s1', category: 'reading', type: 'textbook', bookTitle: '단어장 외우기', date: T, due: sh(T, 2) },
   ],
   tests: [], readings: [], logs: [], vocab_cards: [], library: [], notices: [], homeworks: [], textbooks: [], messages: [], counsels: [],
@@ -451,6 +460,47 @@ const lines = a => a.schedule.map(s => s.date + ' ' + s.unit + (s.done ? ' ✓' 
     await page.evaluate(() => { const by = t => [...document.querySelectorAll('#hdp-pop .hdp-days:not(.hdp-days-s) .hdp-dt')].find(b => b.textContent === t); by('금').click(); by('금').click(); });
     const g4 = await page.evaluate(() => ({ pv: document.querySelector('#hdp-pop .hdp-pv').innerText, go: document.querySelector('#hdp-pop .hdp-go').disabled }));
     ok("끝나는 날이 안 바뀌면 '끝나는 날 ○/○ 그대로' (껐다 켜서 같으면 '지금 일정 그대로예요' · [적용] 흐림)", /끝나는 날 \d+\/\d+ 그대로/.test(g4.pv) && /지금 일정 그대로예요/.test(g4.pv) && g4.go, g4.pv.replace(/\s+/g, ' '));
+    await ctx.close();
+  }
+
+  console.log('\n[11] fix/hw-days-3 — 기간은 날짜 그대로 · 휴강일 줄 · 완료 출처 글');
+  {
+    const { ctx, page } = await mk();
+    const b8 = await hw(page, 'hc-a8');
+    await page.evaluate(() => { hdpPop(null, 'hc-a8', { left: 100, bottom: 160, top: 140 }); });
+    await wait(200);
+    const p8 = await page.evaluate(() => ({ sp: [...document.querySelectorAll('#hdp-pop .hdp-sp:not(.hdp-sp-u) .hdp-sp-t')].map(e => e.innerText),
+      skip: (document.querySelector('#hdp-pop .hdp-skip') || {}).getAttribute && document.querySelector('#hdp-pop .hdp-skip').getAttribute('aria-pressed'), pv: document.querySelector('#hdp-pop .hdp-pv').innerText }));
+    ok("일 한 줄 · 목·토 없는 주 + 매일 → '○/○ ~ ○/○ · 날짜 그대로(n일)' 한 줄 · '휴강일에도 내기' 켜짐 · 안 바꾸면 그대로", p8.sp.length === 1 && /^\d+\/\d+ ~ \d+\/\d+ · 날짜 그대로\(\d+일\)$/.test(p8.sp[0]) && p8.skip === 'true' && /지금 일정 그대로예요/.test(p8.pv), JSON.stringify(p8));
+    await page.evaluate(async () => { [...document.querySelectorAll('#hdp-pop .hdp-days:not(.hdp-days-s) .hdp-dt')].find(b => b.textContent === '금').click(); document.querySelector('#hdp-pop .hdp-go').click(); await new Promise(r => setTimeout(r, 500)); });
+    let a8 = await hw(page, 'hc-a8');
+    const sp = (a8.recurSpans || [])[0] || {};
+    const inS = l => l.filter(x => x.date >= sp.from && x.date <= sp.to).map(x => x.date).join(',');
+    ok('금을 끄고 [적용] → 기간 안의 날짜 목록이 전과 똑같다 (새 줄 0 · 없어진 줄 0) · keep 에 날짜', !!sp.from && Array.isArray(sp.keep) && inS(a8.schedule) === inS(b8.schedule) && inS(a8.schedule).length > 0,
+      JSON.stringify({ from: sp.from, to: sp.to, keep: (sp.keep || []).length }));
+    ok('휴강일(월)에 있던 줄이 남고 recurSkipOk true', a8.recurSkipOk === true && a8.schedule.some(x => x.date === ZK), ZK);
+    await page.evaluate(async () => {
+      swTab('t-class'); await new Promise(r => setTimeout(r, 300)); openClsDetail('hc-c1'); await new Promise(r => setTimeout(r, 300));
+      openClassLesson('hc-c1', ppToday()); await new Promise(r => setTimeout(r, 900));
+      try { if (typeof closeNotifyParents === 'function') closeNotifyParents(); } catch (e) { }
+      await saveClassLesson(); await new Promise(r => setTimeout(r, 900)); try { closeM('m-notify'); } catch (e) { }
+    });
+    a8 = await hw(page, 'hc-a8');
+    ok('그 뒤 hw-flex 다시 깔기가 돌아도 keep 날짜가 그대로 · 휴강일 줄도 그대로', !!a8.flexAt && inS(a8.schedule) === inS(b8.schedule) && a8.schedule.some(x => x.date === ZK), '');
+    // 완료 출처를 그대로 찍지 않는다 — 오늘 줄을 리딩앤이 끝낸 것으로
+    const txt = await page.evaluate(async () => {
+      const a = _cache.assignments.find(x => x.id === 'hc-a3');
+      a.schedule.push({ date: ppToday(), book: '리딩앤 원서 읽기', unit: '', done: true, doneBy: 'readingn' });
+      a.schedule.sort((x, y) => x.date.localeCompare(y.date));
+      _cache.assignments.find(x => x.id === 'hc-a5').schedule.forEach(s => { if (s.date === ppToday()) { s.done = true; s.doneBy = 'class5'; } });
+      swTab('t-class'); await new Promise(r => setTimeout(r, 300)); openClsDetail('hc-c1'); await new Promise(r => setTimeout(r, 600));
+      const card = document.body.innerText;
+      _pgHwStuId = 'hc-s3'; renderClsLessons('hc-c1'); await new Promise(r => setTimeout(r, 300));
+      pgDaySheet(ppToday()); await new Promise(r => setTimeout(r, 200));
+      const sheet = (document.getElementById('pg-daysheet') || {}).innerText || '';
+      return { n: (card.match(/readingn|class5/g) || []).length + (sheet.match(/readingn|class5/g) || []).length, ln: /리딩앤/.test(card) };
+    });
+    ok("숙제 카드·그날 창에 'readingn' · 'class5' 글자 0곳 (리딩앤 · 클래스5 로)", txt.n === 0 && txt.ln, JSON.stringify(txt));
     await ctx.close();
   }
 

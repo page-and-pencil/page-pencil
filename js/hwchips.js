@@ -29,7 +29,8 @@ function hdpNew(o){
     sid=a.sid;book=hwIsBookFlow(a);ro=a.category==='class5';
     spec=ppHwDaysSpec(a,_hdpCls(sid));
   }else spec={rule:o.rule||'daily',days:o.days||ppRuleDows(o.rule||'daily',null,_hdpCls(sid)),wdayN:o.wdayN||{},skipOk:!!o.skipOk,spans:[]};
-  const spans=(spec.spans||[]).map(x=>({from:x.from,to:x.to,days:new Set(x.days||[]),wdayN:Object.assign({},x.wdayN||{}),auto:!!x.auto,keep:true}));
+  const spans=(spec.spans||[]).map(x=>({from:x.from,to:x.to,days:new Set(x.days||[]),wdayN:Object.assign({},x.wdayN||{}),auto:!!x.auto,keep:true,
+    dates:Array.isArray(x.keep)?x.keep.slice():null,full:!!x.full}));
   _HDP[id]={id,aid:o.aid||'',sid,rule:spec.rule,days:new Set(spec.days),wdayN:Object.assign({},spec.wdayN||{}),skipOk:!!spec.skipOk,
     spans,book,ro,touched:false,guessed:!!spec.guessed,onChange:o.onChange||null};
   return id;
@@ -37,7 +38,8 @@ function hdpNew(o){
 function hdpHtml(id){const st=_HDP[id];return st?'<div class="hdp" id="'+id+'">'+_hdpInner(st)+'</div>':'';}
 function _hdpSpec(st){
   return {rule:st.rule,days:PP_DOW_ORDER.filter(d=>st.days.has(d)),wdayN:Object.assign({},st.wdayN),skipOk:st.skipOk,
-    spans:st.spans.filter(x=>!x.auto||x.keep).map(x=>({from:x.from,to:x.to,days:PP_DOW_ORDER.filter(d=>x.days.has(d)),wdayN:Object.assign({},x.wdayN)})),
+    spans:st.spans.filter(x=>!x.auto||x.keep).map(x=>Object.assign({from:x.from,to:x.to,days:PP_DOW_ORDER.filter(d=>x.days.has(d)),wdayN:Object.assign({},x.wdayN)},
+      x.dates?{keep:x.dates.slice(),full:x.full}:{})),
     same:!st.touched};
 }
 function hdpGet(id){const st=_HDP[id];return st?_hdpSpec(st):null;}
@@ -63,7 +65,9 @@ function _hdpInner(st){
   if(st.aid){
     // 기간 줄 — 요일이 다른 기간(그대로 두기) · 기간 따로
     h+=st.spans.map((x,i)=>{
-      if(x.auto)return '<div class="hdp-sp"><span class="hdp-sp-t">'+_hdpMD(x.from)+' ~ '+_hdpMD(x.to)+' · '+_hdpDaysLbl(x.days)+'</span>'
+      // 날짜 그대로 지키는 기간 — 날마다 줄이 있으면 '매일', 아니면 '날짜 그대로(n일)'
+      const lbl=x.dates?((x.full&&x.days.size===7)?'매일':'날짜 그대로('+new Set(x.dates).size+'일)'):_hdpDaysLbl(x.days);
+      if(x.auto)return '<div class="hdp-sp"><span class="hdp-sp-t">'+_hdpMD(x.from)+' ~ '+_hdpMD(x.to)+' · '+lbl+'</span>'
         +'<button type="button" class="hdp-keep'+(x.keep?' on':'')+'" aria-pressed="'+x.keep+'" title="켜 두면 [적용] 해도 이 기간의 요일은 그대로예요" onclick="hdpSpanKeep(\''+id+'\','+i+')">그대로 두기</button></div>';
       return '<div class="hdp-sp hdp-sp-u"><div class="hdp-sp-h"><span class="hdp-sp-l">기간 따로</span>'
         +'<input type="date" class="hdp-sp-d" value="'+x.from+'" aria-label="기간 시작" onchange="hdpSpanSet(\''+id+'\','+i+',\'from\',this.value)">'
@@ -73,7 +77,8 @@ function _hdpInner(st){
           return '<div class="hdp-d'+(on?' on':'')+'"><button type="button" class="hdp-dt" aria-pressed="'+on+'" onclick="hdpSpanDay(\''+id+'\','+i+',\''+d+'\')">'+d+'</button>'
             +((st.book&&on)?'<button type="button" class="hdp-n" aria-label="'+d+'요일 '+n+'단원" onclick="hdpSpanN(\''+id+'\','+i+',\''+d+'\')">'+n+'</button>':'')+'</div>';}).join('')+'</div></div>';
     }).join('')
-      +'<button type="button" class="pl-textbtn hdp-sp-add" onclick="hdpSpanAdd(\''+id+'\')">+ 기간 따로</button>';
+      +'<div class="hdp-row2"><button type="button" class="pl-textbtn hdp-sp-add" onclick="hdpSpanAdd(\''+id+'\')">+ 기간 따로</button>'
+      +'<button type="button" class="hdp-keep hdp-skip'+(st.skipOk?' on':'')+'" aria-pressed="'+st.skipOk+'" title="고른 요일이 반의 휴강일에 걸려도 그 날 숙제를 내요" onclick="hdpSkipOk(\''+id+'\')">휴강일에도 내기</button></div>';
     const pv=_hdpPreview(st);
     h+='<div class="hdp-pv" role="status"><div class="hdp-pv-l">'+escAttr(pv.lines)+'</div><div class="hdp-pv-e">'+escAttr(pv.end)+'</div></div>'
       +'<div class="hdp-f"><button type="button" class="btn bt hdp-go" onclick="hdpApply(\''+id+'\')"'+((st.days.size&&!pv.same)?'':' disabled')+'>적용</button></div>';
@@ -97,6 +102,7 @@ function _hdpPreview(st){
   const lines='앞으로 2주 — '+(fut.length?fut.slice(0,10).map(s=>_hdpMD(s.date)+' '+_hdpDow(s.date)+(s.unit?' '+s.unit:'')).join(' · ')+(fut.length>10?' …':''):'낼 숙제가 없어요');
   return {lines,end,due:nd,same:false};
 }
+function hdpSkipOk(id){const st=_HDP[id];if(!st)return;st.skipOk=!st.skipOk;st.touched=true;_hdpPaint(id);}
 function hdpSpanKeep(id,i){const st=_HDP[id];const x=st&&st.spans[i];if(!x)return;x.keep=!x.keep;st.touched=true;_hdpPaint(id);}
 function hdpSpanAdd(id){
   const st=_HDP[id];if(!st)return;

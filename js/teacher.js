@@ -16571,7 +16571,8 @@ function _pgHwItemsOn(sid,ds){
   return out;
 }
 // 완료를 누른 주체. 'lesson' 은 아이가 제출한 것이 아니라 **수업에서 나간 몫**이다 (말은 ppDoneWord 와 맞춘다)
-const _PG_HW_BY={student:'학생',teacher:'선생님',lesson:'수업에서 함'};
+// 완료 출처 글 — 값을 그대로 찍지 않는다 (모르는 값은 안 보임 · 2026-12-06 fix/hw-days-3)
+const _PG_HW_BY={student:'학생',teacher:'선생님',lesson:'수업',readingn:'리딩앤',class5:'클래스5',test:'테스트',parent:'학부모'};
 function _pgHwPanelHtml(classId){
   const c=DB.classes().find(x=>x.id===classId);if(!c)return'';
   const stus=DB.stus().filter(s=>!s.inactive&&(c.studentIds||[]).includes(s.id));
@@ -16603,7 +16604,7 @@ function _pgHwPanelHtml(classId){
       ?items.map(it=>`<button class="hw-it${it.done?' on':''}" title="${it.done?'완료 '+(_PG_HW_BY[it.by]||'')+' — 눌러서 취소':'눌러서 완료 표시'}"
           onclick="pgHwToggle('${classId}','${it.aid}','${it.date}',${it.sched})">
           <span class="hw-ck">${it.done?'✓':''}</span><span class="hw-tt">${escAttr(it.title)}</span>
-          ${it.done&&it.by?`<em>${_PG_HW_BY[it.by]||it.by}</em>`:''}</button>`).join('')
+          ${it.done&&_PG_HW_BY[it.by]?`<em>${_PG_HW_BY[it.by]}</em>`:''}</button>`).join('')
       :`<span class="hw-empty">오늘 낼 숙제가 없어요</span>`;
     return `<div class="hw-row">
       <span class="hw-stu">${escAttr(stu.name)}<i class="hw-bell" data-sid="${stu.id}" title="알림 상태 확인 중"></i>${miss>=3?`<b title="숙제가 있던 날 기준 ${miss}일 연속 미완료">${miss}일 밀림</b>`:''}</span>
@@ -17182,7 +17183,7 @@ function _pgCalHtml(classId){
       const isC5=x.kind==='class5';
       if(isC5?!LY.c5:!LY.hw)return;
       hwList.push({label:x.label,color:x.color,done:!!x.done,
-        tip:'숙제 · '+x.tip+(x.done?' · '+((typeof ppDoneWord==='function')?ppDoneWord(x.by):'제출완료')+(x.by&&x.by!=='lesson'?'('+(_PG_HW_BY[x.by]||x.by)+')':''):'')
+        tip:'숙제 · '+x.tip+(x.done?' · '+((typeof ppDoneWord==='function')?ppDoneWord(x.by):'제출완료')+(x.by&&x.by!=='lesson'&&_PG_HW_BY[x.by]?'('+_PG_HW_BY[x.by]+')':''):'')
           +(x.cat==='class5'?' · 네모=완료 · 누르면 메뉴 (클래스5 일정을 따라요)':' · 네모=완료 · 누르면 메뉴'+((x.sched&&x.cat==='recur'&&!x.done&&ds>=todayStr)?' · 끌어서 다른 날로':'')+' · ✕=이 날 빼기'),
         click:`pgHwToggle('${classId}','${x.aid}','${ds}',${x.sched})`,
         menu:`pgHwRowMenu(event,'${classId}','${x.aid}','${ds}')`,
@@ -19466,7 +19467,7 @@ function _clAppendAutoHwRows(groupBody,autos){
     div.dataset.aid=x.aid;div.dataset.date=x.date;div.dataset.sched=String(!!x.sched);
     div.dataset.src=x.srcDate||x.date;    // 두 줄(원래 줄·넘어온 줄)이 서로의 칸을 덮지 않게
     div.dataset.note=note;        // 되돌렸을 때 원래 안내로 돌아가기 위해 보관
-    const by=st&&x.by?`<em>${_PG_HW_BY[x.by]||x.by}</em>`:'';
+    const by=st&&_PG_HW_BY[x.by]?`<em>${_PG_HW_BY[x.by]}</em>`:'';
     const opt=(v,t)=>`<option value="${v}"${st===v?' selected':''}>${t}</option>`;
     // 체크 하나로는 '했다/안 했다' 밖에 못 적는다 — 일부·미지참·연기를 구분한다
     div.innerHTML=`<select class="cl-hw-st" title="숙제 상태"`
