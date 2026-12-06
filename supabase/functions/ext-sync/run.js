@@ -173,10 +173,10 @@ export async function runSync(ctx) {
   // 기록 — logs 에 type 'extsync' 한 줄 · 최근 30개만 (넘는 줄은 휴지통으로)
   try {
     const id = uidLike(t0, 'xs');
-    await db.upsert('logs', id, { id, type: 'extsync', at, by, res: { ...res, other: res.other.length }, errors }, null);
+    await db.upsert('logs', id, { id, sid: '_ext', type: 'extsync', at, by, res: { ...res, other: res.other.length }, errors }, '_ext');
     const old = (await db.select('logs', 'select=id,data,updated_at&data->>type=eq.extsync&order=updated_at.desc&limit=200'))
       .map((r) => r.data).filter((x) => x && !x._deleted).sort((x, y) => String(y.at || '').localeCompare(String(x.at || '')));
-    for (const x of old.slice(LOG_KEEP)) await db.upsert('logs', x.id, { ...x, _deleted: true, deletedAt: at }, null);
+    for (const x of old.slice(LOG_KEEP)) await db.upsert('logs', x.id, { ...x, _deleted: true, deletedAt: at }, '_ext');
   } catch (e) { /* 기록이 안 돼도 맞춘 것은 그대로 */ }
   try {
     let latest = cfg; try { latest = (await db.getSetting('extSyncAt')) || cfg; } catch (e) { latest = cfg; }

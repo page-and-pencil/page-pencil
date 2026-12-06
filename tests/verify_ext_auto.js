@@ -97,7 +97,9 @@ const FN_DIR = path.join(ROOT, 'supabase', 'functions', 'ext-sync');
         return rows.map(d => rowOf(t, d));
       },
       get: async (t, id) => { reads[t + '|' + id] = (reads[t + '|' + id] || 0) + 1; if (hooks && hooks.onGet) hooks.onGet(t, id, reads[t + '|' + id], D); const d = (D[t] || []).find(x => x.id === id); return d ? rowOf(t, d) : null; },
-      upsert: async (t, id, data) => { W.push({ t, id, data: JSON.parse(JSON.stringify(data)) }); D[t] = D[t] || []; const i = D[t].findIndex(x => x.id === id); if (i >= 0) D[t][i] = data; else D[t].push(data); },
+      upsert: async (t, id, data, sid) => {
+        if (t === 'logs' && !sid) throw new Error('logs.sid NOT NULL');          // 실제 DB 와 같게 — sid 없는 기록 줄은 거절
+        W.push({ t, id, sid: sid || null, data: JSON.parse(JSON.stringify(data)) }); D[t] = D[t] || []; const i = D[t].findIndex(x => x.id === id); if (i >= 0) D[t][i] = data; else D[t].push(data); },
       getSetting: async k => (D._set || {})[k] || null,
       setSetting: async (k, v) => { D._set = D._set || {}; D._set[k] = v; W.push({ t: 'settings', id: k, data: v }); },
     };
@@ -122,7 +124,7 @@ const FN_DIR = path.join(ROOT, 'supabase', 'functions', 'ext-sync');
     const l1 = aw[0] && aw[0].data.schedule.find(x => x.hwIdx === '901');
     ok("클래스5 에서 한 줄이 끝난 응답 → assignments 쓰기 1건 · 그 줄 done · doneBy 'class5' · vocabAt 없음 (vocabNew 표시)", aw.length === 1 && l1 && l1.done && l1.doneBy === 'class5' && !l1.vocabAt && l1.vocabNew === true && out.res.c5done === 1 && out.by === 'teacher',
       JSON.stringify({ n: aw.length, l1, res: out.res }));
-    ok("logs 에 type 'extsync' 한 줄 · settings.extSyncAt {at, by, ok, tried, failStreak 0}", db.W.some(w => w.t === 'logs' && w.data.type === 'extsync' && w.data.by === 'teacher') && db.D._set.extSyncAt.ok === true && db.D._set.extSyncAt.failStreak === 0 && db.D._set.extSyncAt.by === 'teacher', JSON.stringify(db.D._set.extSyncAt));
+    ok("logs 에 type 'extsync' 한 줄 (sid '_ext' — sid 없는 줄은 가짜 DB 가 거절) · settings.extSyncAt {at, by, ok, tried, failStreak 0}", db.W.some(w => w.t === 'logs' && w.sid === '_ext' && w.data.sid === '_ext' && w.data.type === 'extsync' && w.data.by === 'teacher') && db.D._set.extSyncAt.ok === true && db.D._set.extSyncAt.failStreak === 0 && db.D._set.extSyncAt.by === 'teacher', JSON.stringify(db.D._set.extSyncAt));
   }
   {
     // 읽은 뒤 updated_at 이 바뀜 — 그사이 선생님이 Lesson 3 을 체크했다
