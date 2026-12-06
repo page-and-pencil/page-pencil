@@ -18,6 +18,7 @@ function _hdpName(a){
 }
 
 // ── 요일 부품 ── o: {aid} 또는 {sid, rule, days, wdayN, skipOk, book}
+// 기간 줄(spans): 앞날에서 읽은 '요일이 다른 기간'(auto — [그대로 두기], 처음엔 켜짐)과 [+ 기간 따로] 로 더한 기간.
 function hdpNew(o){
   o=o||{};
   const id='hdp'+uid();
@@ -27,14 +28,20 @@ function hdpNew(o){
     if(!a)return '';
     sid=a.sid;book=hwIsBookFlow(a);ro=a.category==='class5';
     spec=ppHwDaysSpec(a,_hdpCls(sid));
-  }else spec={rule:o.rule||'daily',days:o.days||ppRuleDows(o.rule||'daily',null,_hdpCls(sid)),wdayN:o.wdayN||{},skipOk:!!o.skipOk};
+  }else spec={rule:o.rule||'daily',days:o.days||ppRuleDows(o.rule||'daily',null,_hdpCls(sid)),wdayN:o.wdayN||{},skipOk:!!o.skipOk,spans:[]};
+  const spans=(spec.spans||[]).map(x=>({from:x.from,to:x.to,days:new Set(x.days||[]),wdayN:Object.assign({},x.wdayN||{}),auto:!!x.auto,keep:true}));
   _HDP[id]={id,aid:o.aid||'',sid,rule:spec.rule,days:new Set(spec.days),wdayN:Object.assign({},spec.wdayN||{}),skipOk:!!spec.skipOk,
-    book,ro,touched:false,guessed:!!spec.guessed,onChange:o.onChange||null};
+    spans,book,ro,touched:false,guessed:!!spec.guessed,onChange:o.onChange||null};
   return id;
 }
 function hdpHtml(id){const st=_HDP[id];return st?'<div class="hdp" id="'+id+'">'+_hdpInner(st)+'</div>':'';}
-function _hdpSpec(st){return {rule:st.rule,days:PP_DOW_ORDER.filter(d=>st.days.has(d)),wdayN:Object.assign({},st.wdayN),skipOk:st.skipOk};}
+function _hdpSpec(st){
+  return {rule:st.rule,days:PP_DOW_ORDER.filter(d=>st.days.has(d)),wdayN:Object.assign({},st.wdayN),skipOk:st.skipOk,
+    spans:st.spans.filter(x=>!x.auto||x.keep).map(x=>({from:x.from,to:x.to,days:PP_DOW_ORDER.filter(d=>x.days.has(d)),wdayN:Object.assign({},x.wdayN)})),
+    same:!st.touched};
+}
 function hdpGet(id){const st=_HDP[id];return st?_hdpSpec(st):null;}
+function _hdpDaysLbl(set){const d=PP_DOW_ORDER.filter(x=>set.has(x));return d.length===7?'매일':(d.join(' ')||'요일 없음');}
 function _hdpInner(st){
   const c=_hdpCls(st.sid);const cd=(c&&c.days)||[];
   const id=st.id;
@@ -52,24 +59,55 @@ function _hdpInner(st){
   h+='<div class="hdp-q" role="group" aria-label="빠른 고르기">'+HDP_QUICK.map(([k,l])=>
     '<button type="button" class="hdp-qb'+(st.rule===k?' on':'')+'" aria-pressed="'+(st.rule===k)+'" onclick="hdpQuick(\''+id+'\',\''+k+'\')">'+l+'</button>').join('')+'</div>'
     +'<div class="hdp-note">수업 없는 날 · 수업 날은 반 시간표가 바뀌면 따라가요'+(cd.length?' · 점 = 수업 있는 요일':'')+'</div>';
-  if(st.guessed&&!st.touched)h+='<div class="hdp-note">손으로 고친 일정이라 지금 앞날의 요일을 보여 줘요 — [적용] 하면 이 요일 규칙을 따라요</div>';
+  if(st.guessed&&!st.touched)h+='<div class="hdp-note">손으로 고친 일정이라 앞으로 4주의 요일을 보여 줘요 — 바꾸고 [적용] 하면 이 요일 규칙을 따라요</div>';
   if(st.aid){
+    // 기간 줄 — 요일이 다른 기간(그대로 두기) · 기간 따로
+    h+=st.spans.map((x,i)=>{
+      if(x.auto)return '<div class="hdp-sp"><span class="hdp-sp-t">'+_hdpMD(x.from)+' ~ '+_hdpMD(x.to)+' · '+_hdpDaysLbl(x.days)+'</span>'
+        +'<button type="button" class="hdp-keep'+(x.keep?' on':'')+'" aria-pressed="'+x.keep+'" title="켜 두면 [적용] 해도 이 기간의 요일은 그대로예요" onclick="hdpSpanKeep(\''+id+'\','+i+')">그대로 두기</button></div>';
+      return '<div class="hdp-sp hdp-sp-u"><div class="hdp-sp-h"><span class="hdp-sp-l">기간 따로</span>'
+        +'<input type="date" class="hdp-sp-d" value="'+x.from+'" aria-label="기간 시작" onchange="hdpSpanSet(\''+id+'\','+i+',\'from\',this.value)">'
+        +'<span>~</span><input type="date" class="hdp-sp-d" value="'+x.to+'" aria-label="기간 끝" onchange="hdpSpanSet(\''+id+'\','+i+',\'to\',this.value)">'
+        +'<button type="button" class="hdp-sp-x" aria-label="이 기간 빼기" title="이 기간 빼기" onclick="hdpSpanDel(\''+id+'\','+i+')">×</button></div>'
+        +'<div class="hdp-days hdp-days-s">'+PP_DOW_ORDER.map(d=>{const on=x.days.has(d);const n=+(x.wdayN[d]||1);
+          return '<div class="hdp-d'+(on?' on':'')+'"><button type="button" class="hdp-dt" aria-pressed="'+on+'" onclick="hdpSpanDay(\''+id+'\','+i+',\''+d+'\')">'+d+'</button>'
+            +((st.book&&on)?'<button type="button" class="hdp-n" aria-label="'+d+'요일 '+n+'단원" onclick="hdpSpanN(\''+id+'\','+i+',\''+d+'\')">'+n+'</button>':'')+'</div>';}).join('')+'</div></div>';
+    }).join('')
+      +'<button type="button" class="pl-textbtn hdp-sp-add" onclick="hdpSpanAdd(\''+id+'\')">+ 기간 따로</button>';
     const pv=_hdpPreview(st);
     h+='<div class="hdp-pv" role="status"><div class="hdp-pv-l">'+escAttr(pv.lines)+'</div><div class="hdp-pv-e">'+escAttr(pv.end)+'</div></div>'
-      +'<div class="hdp-f"><button type="button" class="btn bt hdp-go" onclick="hdpApply(\''+id+'\')"'+(st.days.size?'':' disabled')+'>적용</button></div>';
+      +'<div class="hdp-f"><button type="button" class="btn bt hdp-go" onclick="hdpApply(\''+id+'\')"'+((st.days.size&&!pv.same)?'':' disabled')+'>적용</button></div>';
   }
   return h;
 }
+// 미리 보기 — 바꾼 것이 없거나 결과가 지금 일정과 같으면 '지금 일정 그대로예요'
 function _hdpPreview(st){
-  const a=(_cache.assignments||[]).find(x=>x.id===st.aid);if(!a)return {lines:'',end:'',due:''};
+  const a=(_cache.assignments||[]).find(x=>x.id===st.aid);if(!a)return {lines:'',end:'',due:'',same:true};
   const t=ppToday(),t2=ppShiftDate(t,13);
-  const p=ppHwDaysPlan(a,_hdpSpec(st),_hdpCls(a.sid),t);
+  const old=(a.schedule||[]).length?a.schedule[a.schedule.length-1].date:(a.due||'');
+  const spec=_hdpSpec(st);
+  const p=ppHwDaysPlan(a,spec,_hdpCls(a.sid),t);
+  const key=l=>(l||[]).filter(s=>s&&s.date>=t).map(s=>s.date+'|'+(s.unit||'')+'|'+(s.done?1:0)).join(',');
+  const same=spec.same||key(p.schedule)===key(a.schedule);
+  const nd=p.due||old;
+  st._due=nd;
+  const end=(old===nd)?('끝나는 날 '+_hdpMD(old)+' 그대로'):('끝나는 날 '+_hdpMD(old)+' → '+_hdpMD(nd));
+  if(same)return {lines:'지금 일정 그대로예요',end,due:nd,same:true};
   const fut=(p.schedule||[]).filter(s=>s&&s.date>=t&&s.date<=t2&&!s.done&&!ppIsFlexDefer(s));
   const lines='앞으로 2주 — '+(fut.length?fut.slice(0,10).map(s=>_hdpMD(s.date)+' '+_hdpDow(s.date)+(s.unit?' '+s.unit:'')).join(' · ')+(fut.length>10?' …':''):'낼 숙제가 없어요');
-  const old=(a.schedule||[]).length?a.schedule[a.schedule.length-1].date:(a.due||'');
-  st._due=p.due||'';
-  return {lines,end:'끝나는 날 '+_hdpMD(old)+' → '+_hdpMD(p.due||''),due:p.due||''};
+  return {lines,end,due:nd,same:false};
 }
+function hdpSpanKeep(id,i){const st=_HDP[id];const x=st&&st.spans[i];if(!x)return;x.keep=!x.keep;st.touched=true;_hdpPaint(id);}
+function hdpSpanAdd(id){
+  const st=_HDP[id];if(!st)return;
+  const f=ppShiftDate(ppToday(),1);
+  st.spans.push({from:f,to:ppShiftDate(f,13),days:new Set(st.days),wdayN:Object.assign({},st.wdayN),auto:false,keep:true});
+  st.touched=true;_hdpPaint(id);
+}
+function hdpSpanDel(id,i){const st=_HDP[id];if(!st)return;st.spans.splice(i,1);st.touched=true;_hdpPaint(id);}
+function hdpSpanSet(id,i,k,v){const st=_HDP[id];const x=st&&st.spans[i];if(!x||!v)return;x[k]=v;if(x.from>x.to){if(k==='from')x.to=v;else x.from=v;}st.touched=true;_hdpPaint(id);}
+function hdpSpanDay(id,i,d){const st=_HDP[id];const x=st&&st.spans[i];if(!x)return;if(x.days.has(d))x.days.delete(d);else x.days.add(d);st.touched=true;_hdpPaint(id);}
+function hdpSpanN(id,i,d){const st=_HDP[id];const x=st&&st.spans[i];if(!x)return;const v=(+(x.wdayN[d]||1))%3+1;if(v===1)delete x.wdayN[d];else x.wdayN[d]=v;st.touched=true;_hdpPaint(id);}
 function _hdpPaint(id){
   const st=_HDP[id];const el=document.getElementById(id);if(!st)return;
   if(el)el.innerHTML=_hdpInner(st);
@@ -97,7 +135,9 @@ function hdpSetBook(id,on){const st=_HDP[id];if(!st)return;st.book=!!on;if(!on)s
 async function hdpApply(id){
   const st=_HDP[id];if(!st||!st.aid)return;
   if(!st.days.size){toast('요일을 하나 이상 골라 주세요');return;}
-  const ok=await hwApplyDays(st.aid,_hdpSpec(st));
+  const sp=_hdpSpec(st);
+  if(sp.same){toast('바꾼 것이 없어요');return;}
+  const ok=await hwApplyDays(st.aid,sp);
   if(!ok)return;
   hdpClose();
   try{if(typeof _editAssignId!=='undefined'&&_editAssignId===st.aid&&typeof _schedEditorRender==='function')_schedEditorRender();}catch(e){}
@@ -137,7 +177,7 @@ async function hwApplyDays(aid,spec){
   if(typeof ppSandbox==='function'&&ppSandbox()){toast('체험 모드에서는 저장하지 않아요');return false;}
   if(a.category==='class5'){toast('클래스5 숙제는 클래스5 일정을 따라요');return false;}
   const c=_hdpCls(a.sid);
-  const K=['recurRule','recurDays','recurSkipOk','wdayN','auto','flex','dayN'];
+  const K=['recurRule','recurDays','recurSkipOk','wdayN','recurSpans','auto','flex','dayN'];
   const prev={schedule:JSON.parse(JSON.stringify(a.schedule||[])),dayN:a.dayN?{...a.dayN}:null,pins:a.pins?{...a.pins}:null,flex:!!a.flex,due:a.due||'',
     rule:Object.fromEntries(K.map(k=>[k,a[k]===undefined?undefined:JSON.parse(JSON.stringify(a[k]))]))};
   const t=ppHwDaysPlan(a,spec,c,ppToday());
@@ -218,7 +258,7 @@ async function hwWeekly(aid,from,to){
   const fd=_hdpDow(from),td=_hdpDow(to);
   const days=new Set(spec.days);days.delete(fd);days.add(td);
   const wn=Object.assign({},spec.wdayN||{});if(wn[fd]){wn[td]=wn[fd];delete wn[fd];}
-  await hwApplyDays(aid,{rule:'custom',days:[...days],wdayN:wn,skipOk:spec.skipOk});
+  await hwApplyDays(aid,{rule:'custom',days:[...days],wdayN:wn,skipOk:spec.skipOk,spans:spec.spans||[]});
 }
 // 숙제 띠의 칩을 날짜에 놓기 — 그 날 한 번 더 (교재형은 그날 한 단원 더)
 async function hwOneMore(aid,ds){

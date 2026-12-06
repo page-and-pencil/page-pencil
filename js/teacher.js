@@ -7610,6 +7610,7 @@ function clearColF(key){
 // 새 기능이 어디 있는지 알려 주는 곳이 없었다. 선생님 눈에 보이는 기능을 더하거나 옮기면
 // 여기에 한 줄을 넣는다(공통 규칙). go 는 [함수 이름, 인자…] — 실제로 있는 함수여야 한다.
 const PP_WHATSNEW=[
+ {date:'2026-12-06',title:'숙제 요일 — 방학처럼 기간만 다르게 낼 수 있어요(기간 따로)',where:'숙제 띠 · 숙제 탭 표의 요일 칸 → 요일 창',tab:'t-assign',go:['swTab','t-assign']},
  {date:'2026-12-06',title:'숙제 — 캘린더에서 칩을 끌어 다른 날로 옮겨요',where:'클래스 → 진도 캘린더 → 숙제 칩',tab:'t-class',go:['swTab','t-class']},
  {date:'2026-12-06',title:'숙제 요일 — 월~일 칩을 눌러 바로 바꿔요(숙제 띠 · 숙제 탭 · 숙제 수정)',where:'진도 캘린더 숙제 띠 · 숙제 탭 표의 요일 칸',tab:'t-assign',go:['swTab','t-assign']},
  {date:'2026-12-06',title:'주간 플래너 — 이번 주 수업·숙제를 체크리스트 한 장으로 뽑아요(뒷면은 지난주 정리)',where:'대시보드 · 진도 캘린더 · 학생 ⋯',tab:'t-dash',go:['wpOpen']},
@@ -30822,7 +30823,7 @@ function _hfNOf(a,c,ds){
   if(a.dayN&&a.dayN[ds]!=null)return +a.dayN[ds];
   const rc={days:(c&&c.days)||[],skipSet:new Set((c&&c.skipDates)||[]),extraSet:new Set((c&&c.extraDates)||[])};
   const cnt=(_hwSchedOf(a)||[]).filter(s=>s&&s.date===ds&&!ppIsFlexDefer(s)).length;
-  return cnt||(ppRuleHit(a.recurRule||'noclass',new Date(ds+'T12:00:00'),ds,rc,a)?1:0);
+  return cnt||ppHwDayHit(a,ds,rc);
 }
 function pgHwRowMenu(ev,classId,aid,ds){
   if(ev){ev.stopPropagation();ev.preventDefault();}

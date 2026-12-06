@@ -4814,3 +4814,17 @@ html.pp-wordapp-off [data-wordapp]{display:none!important;}
 .hdp-dot{width:7px;height:7px;border-radius:50%;border:1px solid var(--text-muted);box-sizing:border-box;}
 .hdp-dot.on{background:var(--teal);border-color:var(--teal);}
 .hdp-dl{font-size:11px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;}
+/* 요일 창 — 기간 줄 (2026-12-06 fix/hw-days-2) */
+.hdp-sp{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0;border-top:1px solid var(--divider);font-size:var(--fs-sm);color:var(--text);}
+.hdp-sp-t{flex:1;min-width:0;}
+.hdp-keep{min-height:32px;padding:0 10px;border:1px solid var(--border);border-radius:var(--rpill,999px);background:transparent;font:inherit;font-size:var(--fs-sm);font-weight:400;color:var(--text-muted);cursor:pointer;}
+.hdp-keep.on{background:var(--bg);color:var(--text);font-weight:600;border-color:var(--text-muted);}
+.hdp-sp-u{flex-direction:column;align-items:stretch;}
+.hdp-sp-h{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+.hdp-sp-l{font-weight:600;margin-right:2px;}
+.hdp-sp-d{min-height:32px;font:inherit;font-size:var(--fs-sm);padding:0 6px;border:1px solid var(--border);border-radius:var(--r-ctl,8px);background:var(--surface,#fff);color:var(--text);}
+.hdp-sp-x{width:32px;height:32px;margin-left:auto;border:1px solid var(--border);border-radius:var(--r-ctl,8px);background:transparent;font:inherit;font-size:16px;font-weight:400;color:var(--text-muted);cursor:pointer;}
+.hdp-days-s .hdp-d{width:36px;}
+.hdp-days-s .hdp-dt,.hdp-days-s .hdp-n{width:36px;height:32px;font-size:var(--fs-sm);}
+.hdp-sp-add{align-self:flex-start;min-height:32px;}
+.hdp-go:disabled{opacity:.45;cursor:default;}
