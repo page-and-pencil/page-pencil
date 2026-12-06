@@ -184,8 +184,8 @@ const CONTRAST = (sel) => {
     }, { done: DONE_DAY });
     if (DONE_DAY.slice(0, 7) !== today.slice(0, 7)) await openCal(page, today);   // 아래 검사는 이번 달 칸을 본다
     ok('[1] 수업 칩이 모두 숙제 줄보다 위', r.order === true, '수업 ' + r.lesN + '개 · 숙제 ' + r.rowN + '줄');
-    ok('[1] 숙제 줄에 채운 바탕이 없다 (옅은 바탕 + 영역 색 체크 네모, 왼쪽 띠 없음)',
-      !!r.rowBg && r.rowBg !== r.chipBg && /^0px|none/.test(r.rowBl) && /^1(\.5)?px solid/.test(r.ckBd),
+    ok('[1] 숙제 칩에 채운 바탕이 없다 (투명 바탕 + 1px 테두리 + 체크 네모)', // 2026-12-06 feat/hw-chips — 숙제는 테두리 칩(1px 네 변, 바탕 투명)
+      !!r.rowBg && r.rowBg !== r.chipBg && /^1px solid/.test(r.rowBl) && /^1(\.5)?px solid/.test(r.ckBd),
       '줄 바탕 ' + r.rowBg + ' · 왼쪽 ' + r.rowBl + ' · 체크 네모 ' + r.ckBd + ' / 칩 바탕 ' + r.chipBg);
     ok('[1] 같은 자리에서 진도 칩과 숙제 줄의 꼴이 다르다', r.chipBg !== r.rowBg || r.chipBorder !== r.rowBl,
       '칩 ' + r.chipCls + ' ' + r.chipBg + ' / 줄 ' + r.rowBg);
@@ -236,7 +236,7 @@ const CONTRAST = (sel) => {
       if (sheet) pgDaySheetClose();
       return out;
     }, FIVE_DAY);
-    ok("[1] 숙제 다섯인 날은 줄 셋 + '+2개'", r3.rows === 3 && /\+2개/.test(r3.more), '줄 ' + r3.rows + ' · "' + r3.more + '"');
+    ok("[1] 숙제 다섯인 날은 칩 넷 + '+1개'", r3.rows === 4 && /\+1개/.test(r3.more), '줄 ' + r3.rows + ' · "' + r3.more + '"');   // feat/hw-chips — 넷까지
     ok('[1] 그날 창에 다섯이 다 나온다', r3.sheet && r3.sheetRows === 5 && r3.groups.join(',') === '수업,숙제',
       '창 줄 ' + r3.sheetRows + '개 · 묶음 ' + r3.groups.join('·'));
 
@@ -285,7 +285,7 @@ const CONTRAST = (sel) => {
         emoji: [...document.querySelectorAll('.pg-ly-b')].filter(b => /[📘📕🎮]/.test(b.textContent)).length };
     });
     ok('[3] 늘 보이는 한 줄 (채운 알약 · 점선 알약 · 체크 줄)',
-      /채운 알약 = 수업한 것/.test(r6.txt) && /점선 알약 = 수업 예정/.test(r6.txt) && /체크 줄 = 숙제/.test(r6.txt) && r6.sw === 3,
+      /채운 알약 = 수업한 것/.test(r6.txt) && /점선 알약 = 수업 예정/.test(r6.txt) && /체크 칩 = 숙제/.test(r6.txt) && r6.sw === 3,
       '"' + r6.txt + '"');
     ok('[3] 켜고 끄는 단추의 그림이 꼴 그대로', r6.lyIco === 3 && r6.emoji === 0, '꼴 그림 ' + r6.lyIco + '개 · 남은 그림 문자 ' + r6.emoji + '개');
 
@@ -371,7 +371,7 @@ const CONTRAST = (sel) => {
     });
     ok('[5] 과제 탭 숙제 캘린더도 체크 줄 꼴', r.rows > 0 && r.heads > 0 && r.oldChips === 0,
       '줄 ' + r.rows + '개 · 머리 ' + r.heads + '개 · 옛 숙제 칩 ' + r.oldChips + '개');
-    ok('[5] 과제 탭 줄도 같은 꼴 — 옅은 바탕 + 영역 색 체크 네모 (왼쪽 띠 없음)', /^0px|none/.test(r.bl) && /^1(\.5)?px (solid|dashed)/.test(r.ckBd),
+    ok('[5] 과제 탭 숙제 캘린더도 같은 칩 — 1px 테두리 + 체크 네모', /^1px (solid|dashed)/.test(r.bl) && /^1(\.5)?px (solid|dashed)/.test(r.ckBd),
       '왼쪽 ' + r.bl + ' · 바탕 ' + r.bg + ' · 체크 네모 ' + r.ckBd + ' · ' + r.ck);
     const c3 = await page.evaluate(fn => eval('(' + fn + ')')('#assign-cal'), CONTRAST.toString());
     ok('[2] 숙제 캘린더 — 11px 미만 0곳 · 대비 4.5 미만 0곳', c3.sn === 0 && c3.n === 0,

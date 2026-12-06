@@ -42,7 +42,7 @@ const say = (p, l, e) => { if (!p) fails++; console.log((p ? 'OK  ' : 'FAIL') + 
       opts: [...t.options].map(o => o.value + ':' + o.textContent.trim()),
       def: t.value, app: vis('rc-app-wrap'), fixed: vis('rc-fixed-wrap'), book: vis('rc-book-wrap'),
       apps: [...(document.getElementById('rc-app') || { options: [] }).options].map(o => o.value),
-      days: [...document.getElementById('rc-days').options].map(o => o.value), daysDef: document.getElementById('rc-days').value,
+      days: [...document.querySelectorAll('#rc-pick-host .hdp-qb')].map(o => o.textContent), daysDef: hdpGet(_rcPick).rule,
     };
   }, sid);
   console.log('── 과제 추가 → 구분 "반복"');
@@ -58,7 +58,7 @@ const say = (p, l, e) => { if (!p) fails++; console.log((p ? 'OK  ' : 'FAIL') + 
     document.getElementById('modal-assign-date').value = today;
     document.getElementById('modal-assign-due').value = add(today, 6);
     document.getElementById('rc-app').value = '클래스5';
-    document.getElementById('rc-days').value = 'daily';
+    hdpQuick(_rcPick, 'daily');   // feat/hw-chips — 요일 부품
     const before = (_cache.assignments || []).length;
     const had = new Set((_cache.assignments || []).map(x => x.id));
     await saveModalAssignment();
@@ -115,7 +115,7 @@ const say = (p, l, e) => { if (!p) fails++; console.log((p ? 'OK  ' : 'FAIL') + 
     document.getElementById('modal-assign-date').value = o.today;
     document.getElementById('modal-assign-due').value = add(o.today, 6);
     document.getElementById('rc-app').value = '클래스5';
-    document.getElementById('rc-days').value = 'daily';
+    hdpQuick(_rcPick, 'daily');   // feat/hw-chips — 요일 부품
     const had = new Set((_cache.assignments || []).map(x => x.id));
     await saveModalAssignment();
     const fresh = (_cache.assignments || []).find(x => !had.has(x.id));

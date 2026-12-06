@@ -4587,6 +4587,80 @@ function ppWbBoldEx(ex,w){
 //   a.pins  = {날짜:단원}  그날은 이 단원 (손 조정)
 //   연기 줄 = hwStatus 'defer' · deferFlex true · hwDeferTo 새 날짜 — 지난 줄을 지우지 않고 남기되 밀림·미완으로 세지 않는다
 function ppIsFlexDefer(s){return !!s&&s.hwStatus==='defer'&&!!s.deferFlex;}
+// ── 숙제 요일 (2026-12-06 feat/hw-chips) ─────────────────────────────
+// 요일별 몫 a.wdayN{요일:2~3} — 없으면 1. 교재형만 쓴다(그 요일에 단원 몇 개).
+function ppHwWdayN(a,ds){
+  const w=a&&a.wdayN;if(!w)return 1;
+  const v=+w[PP_DOWS[new Date(ds+'T12:00:00').getDay()]];
+  return (v>=1&&v<=3)?v:1;
+}
+// 규칙이 뜻하는 요일 (월요일부터). 수업 없는 날·수업 날은 반 시간표를 따른다.
+function ppRuleDows(rule,days,cls){
+  const cd=(cls&&cls.days)||[];
+  const all=PP_DOW_ORDER.slice();
+  if(rule==='custom')return all.filter(d=>(days||[]).indexOf(d)>=0);
+  if(rule==='weekday')return all.filter(d=>d!=='토'&&d!=='일');
+  if(rule==='weekend')return ['토','일'];
+  if(rule==='noclass')return all.filter(d=>cd.indexOf(d)<0);
+  if(rule==='class')return all.filter(d=>cd.indexOf(d)>=0);
+  return all;
+}
+// 요일 부품이 처음 보일 값 — 규칙 그대로인 숙제는 규칙, 손으로 고친 숙제는 **실제 앞날 요일**(custom)
+function ppHwDaysSpec(a,cls){
+  if(!a)return {rule:'daily',days:PP_DOW_ORDER.slice(),wdayN:{},skipOk:false};
+  const wn=Object.assign({},a.wdayN||{});
+  if(a.recurRule==='custom')return {rule:'custom',days:ppRuleDows('custom',a.recurDays),wdayN:wn,skipOk:!!a.recurSkipOk};
+  if(a.recurRule&&PP_RULE_NAME[a.recurRule]&&(a.category!=='recur'||ppHwMatchesRule(a)))return {rule:a.recurRule,days:ppRuleDows(a.recurRule,null,cls),wdayN:wn,skipOk:false};
+  const lbl=ppHwDows(a);
+  const days=!lbl?(a.recurRule?ppRuleDows(a.recurRule,null,cls):PP_DOW_ORDER.slice()):(lbl==='매일'?PP_DOW_ORDER.slice():lbl.split('·'));
+  return {rule:'custom',days,wdayN:wn,skipOk:!!a.recurSkipOk,guessed:true};
+}
+// 손 조정(dayN) 중 요일을 바꿔도 남길 것 — 한 단원 더(2~3)와 따로 떨어진 '쉬기'(0).
+// 같은 요일에 되풀이되는 0·1 은 손으로 고친 옛 일정을 옮겨 적은 것(ppHwFlexDayN)이라 요일을 바꾸면 버린다.
+function ppHandDayN(dayN,today){
+  const out={},z={};
+  Object.entries(dayN||{}).forEach(([d,v])=>{if(d>=today&&+v===0){const k=PP_DOWS[new Date(d+'T12:00:00').getDay()];z[k]=(z[k]||0)+1;}});
+  Object.entries(dayN||{}).forEach(([d,v])=>{
+    v=+v;
+    if(d<today){out[d]=v;return;}
+    if(v>=2){out[d]=v;return;}
+    if(v===0&&(z[PP_DOWS[new Date(d+'T12:00:00').getDay()]]||0)<2)out[d]=0;
+  });
+  return out;
+}
+// 요일을 바꾼 결과 — 순수 함수. 오늘 이후의 줄만 다시 깐다(지난 줄은 한 글자도 안 바뀐다).
+//  spec {rule, days, wdayN, skipOk}. 교재형은 ppHwRelay(단원 순서·dayN·pins·완료·연기 그대로),
+//  그 밖의 반복 숙제는 안 한 앞날 줄을 차례대로 새 요일에 옮긴다. 돌려주는 값은 고친 사본.
+function ppHwDaysPlan(a,spec,cls,today){
+  today=today||((typeof ppToday==='function')?ppToday():'');
+  const t=JSON.parse(JSON.stringify(a||{}));
+  t.recurRule=spec.rule||'daily';
+  if(t.recurRule==='custom'){t.recurDays=PP_DOW_ORDER.filter(d=>(spec.days||[]).indexOf(d)>=0);if(spec.skipOk)t.recurSkipOk=true;else delete t.recurSkipOk;}
+  else{delete t.recurDays;delete t.recurSkipOk;}
+  const wn={};Object.entries(spec.wdayN||{}).forEach(([k,v])=>{v=+v;if(v>=2&&v<=3)wn[k]=v;});
+  if(hwIsBookFlow(t)&&Object.keys(wn).length)t.wdayN=wn;else delete t.wdayN;
+  const sch=(a.schedule||[]).map(s=>({...s}));
+  const past=sch.filter(s=>!s.date||s.date<today);
+  const rc={days:(cls&&cls.days)||[],skipSet:new Set((cls&&cls.skipDates)||[]),extraSet:new Set((cls&&cls.extraDates)||[])};
+  if(hwIsBookFlow(t)){
+    t.auto=true;t.flex=true;
+    t.dayN=ppHandDayN(a.dayN,today);if(!Object.keys(t.dayN).length)delete t.dayN;
+    const r=ppHwRelay(t,{cutoff:today,defer:false,cls});
+    if(r)t.schedule=past.concat(r.schedule.filter(s=>s.date&&s.date>=today));
+  }else{
+    const fut=sch.filter(s=>s.date&&s.date>=today);
+    const keep=fut.filter(s=>s.done||s.hwStatus);
+    const move=fut.filter(s=>!s.done&&!s.hwStatus);
+    const laid=[];let i=0;
+    for(let ds=today,g=0;i<move.length&&g<1500;ds=_ppAddDay(ds),g++){
+      if(!ppRuleHit(t.recurRule,new Date(ds+'T12:00:00'),ds,rc,t))continue;
+      laid.push({...move[i++],date:ds});
+    }
+    t.schedule=past.concat(keep,laid).sort((x,y)=>String(x.date).localeCompare(String(y.date)));
+  }
+  if(t.schedule.length)t.due=t.schedule[t.schedule.length-1].date;
+  return t;
+}
 // 주간 플래너 체크 입력의 [다음 주로] — 다음 플래너 맨 위 '지난주에 남은 것' 으로 다시 나온다. 밀림으로 세지 않는다
 function ppIsWeekDefer(s){return !!s&&s.hwStatus==='defer'&&!!s.deferWeek;}
 // 수업 기록에 **실제로 적힌** 단원 (정규화 키). '가장 멀리 나간 단원까지 전부'(ppCoveredUnits)와 다르다 —
@@ -4625,7 +4699,7 @@ function ppHwFlexDayN(a,cls,cutoff){
   const cnt={};fut.forEach(s=>{cnt[s.date]=(cnt[s.date]||0)+1;});
   const rc={days:(cls&&cls.days)||[],skipSet:new Set((cls&&cls.skipDates)||[]),extraSet:new Set((cls&&cls.extraDates)||[])};
   for(let ds=cutoff,g=0;ds<=last&&g<900;ds=_ppAddDay(ds),g++){
-    const hit=ppRuleHit(a.recurRule||'noclass',new Date(ds+'T12:00:00'),ds,rc,a)?1:0;
+    const hit=ppRuleHit(a.recurRule||'noclass',new Date(ds+'T12:00:00'),ds,rc,a)?ppHwWdayN(a,ds):0;
     const n=cnt[ds]||0;
     if(n!==hit)out[ds]=n;
   }
@@ -4688,7 +4762,7 @@ function ppHwRelay(a,o){
   let fi=0,g=0;
   const lastPin=Object.keys(pinOf).sort().pop()||'';
   for(let ds=cutoff;(fi<flow.length||ds<=lastPin)&&g<1200;ds=_ppAddDay(ds),g++){
-    const hit=ppRuleHit(a.recurRule||'noclass',new Date(ds+'T12:00:00'),ds,rc,a)?1:0;
+    const hit=ppRuleHit(a.recurRule||'noclass',new Date(ds+'T12:00:00'),ds,rc,a)?ppHwWdayN(a,ds):0;
     let n=(dayN[ds]!=null)?Math.max(0,Math.min(3,+dayN[ds]||0)):hit;
     const real0=futReal.filter(s=>s.date===ds);
     const units=[];

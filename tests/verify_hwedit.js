@@ -42,7 +42,7 @@ const say = (p, l, e) => { if (!p) fails++; console.log((p ? 'OK  ' : 'FAIL') + 
     document.getElementById('modal-assign-date').value = today;
     document.getElementById('modal-assign-due').value = add(today, 6);
     document.getElementById('rc-app').value = '클래스5';
-    document.getElementById('rc-days').value = 'daily';
+    hdpQuick(_rcPick, 'daily');   // feat/hw-chips — 요일 부품
     const had = new Set((_cache.assignments || []).map(x => x.id));
     await saveModalAssignment();
     const a = (_cache.assignments || []).find(x => !had.has(x.id));
