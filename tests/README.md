@@ -114,6 +114,7 @@ core 29/29 통과 · 실제 서버 쓰기 0건 · 줄 수 전후 같음(item_ban
 | `verify_link` | core | Page & Pencil — ’다음 교재 하나로 잇기’ 점검 (node verify_link.js) |  |
 | `verify_lk` | core | 학습 세트 · 수업 기록 단원 자료 · 홈 시험 대비 — 전부 가짜 서버 |  |
 | `verify_noleftbar` | core | 한쪽에만 굵은 색 선 금지 — 파일의 border-left 2px 이상·inset 띠 0곳, 화면 27곳의 왼쪽 막대 0, 숙제 줄 체크 네모가 영역 색 — 가짜 서버만 |  |
+| `verify_orig_one` | core | 읽은 원서 한 함수 ppOrigReads — 같은 날 같은 책 한 줄·권/회·처음/다시·원서 DB 제목·출처 넷 · 요약 원서 진도(숫자 띠 = 목록) · 리딩로그 읽은 원서(두 출처 섞임·사진) · 책 탭 한 표(레벨) · 리포트·요약·플래너·학부모 같은 수 — 가짜 서버만 |  |
 | `verify_paint` | core | 실제로 ’칠해진’ 파랑·남색·보라만 찾는다 — 계산된 스타일 기준. 소스에 남아 있어도 덮여 있으면 제외. |  |
 | `verify_pb` | core | 시험지 만들기 + 문제 은행 보완 — 전부 가짜 서버. AI 는 부르지 않는다. |  |
 | `verify_pg_adjust` | core | 진도 조정 — 리딩도 이 날에서 빼기가 먹음 · 한 과 더·덜(dayUnits) · 이 날 영역 수업 없음(subjOff) · 뒤 과 앞당김 순서 · 목록 보기 · 진도 정돈 — 가짜 서버만 |  |

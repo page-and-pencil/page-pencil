@@ -213,7 +213,7 @@ function _wpBack(sid,c,from,E,T,keep,runSet){
     g.t++;if(it.done)g.d++;else if(ds<ppToday()&&g.miss.indexOf(ds)<0)g.miss.push(ds);   // 오늘 몫은 아직 '못 함' 이 아니다
   }));
   const hwLine=Object.entries(kinds).map(([k,g])=>k+' '+g.d+'/'+g.t+(g.miss.length?' ('+g.miss.map(_wpMD).join(', ')+' 못 함)':'')).join(' · ');
-  const rds=new Set(DB.rds().filter(r=>r.sid===sid&&inR(r.date)).map(r=>r.title||r.bookId||r.id));   // 제목 (리딩앤 기록도 함께)
+  const rds=new Set(ppOrigBooks(ppOrigReads(sid,{from:bFrom,to:bTo})).map(r=>r.title));   // 읽은 원서 — ppOrigReads 한 곳 (feat/orig-one)
   const tsts=DB.tsts().filter(t=>t.sid===sid&&inR(t.date)&&(+t.vocabTotal>0));
   const vc=tsts.reduce((n,t)=>n+(+t.vocabCorrect||0),0),vt=tsts.reduce((n,t)=>n+(+t.vocabTotal||0),0);
   const learn=les.map(l=>{
