@@ -4868,3 +4868,16 @@ html.pp-wordapp-off [data-wordapp]{display:none!important;}
 .sp-orig-now-h{margin:4px 0;}
 .sp-rn-more{display:flex;justify-content:center;padding:6px 0;}
 .sp-rn-more .pl-textbtn{min-height:32px;}
+
+/* 원서 DB 에 없는 책도 그 자리에서 (2026-12-06 feat/lib-ensure) */
+.sp-dd-h{padding:6px 10px 2px;font-size:12px;font-weight:600;color:var(--text-muted);border-top:1px solid var(--divider);}
+.sp-dd-i{padding:8px 10px;min-height:32px;cursor:pointer;border-bottom:1px solid var(--border);font-size:var(--fs-md);}
+.sp-dd-i:hover{background:var(--cream);}
+.sp-dd-new{color:var(--tealt,var(--teal));font-weight:600;}
+.elib-lookup{display:flex;flex-direction:column;gap:6px;margin:8px 0;}
+.elib-lookup .btn{align-self:flex-start;min-height:32px;}
+.elib-lookup-res{display:flex;flex-direction:column;gap:4px;}
+.elib-lk-row{display:flex;gap:6px;flex-wrap:wrap;}
+.elib-lk-c{width:48px;height:64px;padding:0;border:1px solid var(--border);border-radius:4px;background:transparent;cursor:pointer;overflow:hidden;}
+.elib-lk-c img{width:100%;height:100%;object-fit:cover;display:block;}
+.lib-nocover{min-height:32px;margin-left:8px;}

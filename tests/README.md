@@ -109,6 +109,7 @@ core 29/29 통과 · 실제 서버 쓰기 0건 · 줄 수 전후 같음(item_ban
 | `verify_isocards` | core | 동형 — 유형 설계 카드 (가짜 AI · 가짜 서버). 기출 원문은 쓰지 않는다. |  |
 | `verify_item` | core | Page & Pencil — 자료실·문제 은행 잇기 점검 (node verify_item.js) |  |
 | `verify_itemid` | core | 문항 id 가 ’행 id’ 로 들어오는지 — data 안에 id 가 없는 문항으로만 확인한다 (가짜 서버) |  |
+| `verify_lib_ensure` | core | 원서 DB 에 없는 책 그 자리에서 — ppLibEnsure 차례(원서 DB · 옛 library 표 legacy · Open Library/Google Books lookup · manual · 6초) · 동시에 두 번 한 줄 · 책 탭 새 원서로 넣기·자료에서 가져오기 · CSV 새로 만든 원서 n권 · 리딩로그 bookId · 수업 원서 줄 · 표지 · 정보 찾기 · 표지 없음 칩 · 리딩앤 합치기와 안 겹침 · 앱 열 때 바깥 요청 0 — 가짜 서버·가짜 사이트만 |  |
 | `verify_library` | core | 라이브러리 (lib_books · lib_text) — 가짜 데이터만. 출판사 원문·학생 데이터는 쓰지 않는다. |  |
 | `verify_limited` | core | 서버 제한(402·읽기만 됨·일시 정지) — 띠·보기 전용·기기 자료로 열기 |  |
 | `verify_link` | core | Page & Pencil — ’다음 교재 하나로 잇기’ 점검 (node verify_link.js) |  |
