@@ -652,7 +652,7 @@ async function loadParent(sid){
     const recentRds=rds.slice(0,3);
     blocks+=`<div class="card" id="pp-bks-card">
       <div class="ch"><span class="ct">${luIcon('book',16)}읽은 책</span><span class="p-dim">누적 ${rds.length}권</span></div>
-      <div class="cb" style="padding:12px 16px">${ppParentWeekBooks(rds)}
+      <div class="cb" style="padding:12px 16px">${ppParentWeekBooks(sid)}
         <div id="pp-bks-inner">
           ${recentRds.map((rd,ri)=>{
             const lib=ppFindLib(rd,allBookSrc);
@@ -897,12 +897,12 @@ async function loadParent(sid){
 }
 // 읽음 기록 → 원서 DB 매칭. bookId 우선, 없으면 제목(기호·대소문자 무시)
 // 이번 주(월~일)에 읽은 책 — 제목 여섯 권까지, 나머지는 '외 n권' · 단어 수 합 (리딩앤 기록에 단어 수가 있을 때)
-function ppParentWeekBooks(rds){
+function ppParentWeekBooks(sid){
   const t=ppToday();const d=new Date(t+'T12:00:00');const mon=ppShiftDate(t,-((d.getDay()+6)%7)),sun=ppShiftDate(mon,6);
-  const wk=(rds||[]).filter(r=>r&&r.date>=mon&&r.date<=sun);
+  const wk=ppOrigReads(sid,{from:mon,to:sun});        // 같은 함수 — 요약 · 리포트 · 플래너와 같은 수
   if(!wk.length)return '';
-  const titles=[];wk.forEach(r=>{if(r.title&&titles.indexOf(r.title)<0)titles.push(r.title);});
-  const words=wk.reduce((n,r)=>n+(+r.words||0),0);
+  const titles=ppOrigBooks(wk).map(r=>r.title);
+  const words=ppOrigCount(wk).words;
   return '<div class="pp-wk-books"><span class="pp-wk-l">이번 주</span> '+titles.slice(0,6).map(x=>escAttr(x)).join(' · ')
     +(titles.length>6?' 외 '+(titles.length-6)+'권':'')+(words?' <span class="p-dim">· '+words.toLocaleString()+'단어</span>':'')+'</div>';
 }
@@ -1086,8 +1086,10 @@ async function printReport(sidArg,month){
   const tstsAll=DB.tsts().filter(t=>t.sid===sid&&inScope(t.date)).sort(byDateDesc);
   const tsts=tstsAll.filter(t=>(typeof ppTestKindOf!=='function')||ppTestKindOf(t)==='inhouse');
   // 같은 원서를 여러 수업에 걸쳐 읽으면 기록이 중복됨 — 제목별 최신 기록 1건으로 정리 (권수·진도 정확화)
-  const rdSeen=new Set();
-  const rds=DB.allRds(sid).filter(r=>inScope(r.date)).filter(r=>{const t=(r.title||'').trim();if(!t||rdSeen.has(t))return false;rdSeen.add(t);return true;});
+  // 읽은 원서 — ppOrigReads 한 곳 (2026-12-06 feat/orig-one): 그 달에 다시 읽은 책도 그 달 권 수에 든다
+  const _orR=scoped?ppOrigReads(sid,{from:month+'-01',to:month+'-31'}):ppOrigReads(sid);
+  const _orC=ppOrigCount(_orR);
+  const rds=ppOrigBooks(_orR).map(r=>({...r,arLevel:r.arLevel||'',progress:r.progress||''}));
   if(scoped&&!les.length&&!rds.length&&!tstsAll.length){toast(`${periodLabel}에는 기록이 없습니다`);return;}
   const badges=getBadges(sid).filter(b=>b.unlocked);
   const today=new Date();
@@ -1160,7 +1162,7 @@ async function printReport(sidArg,month){
     <div class="stat-grid">
       <div class="stat"><div class="stat-n">${les.filter(l=>l.att!=='absent').length}</div><div class="stat-l">${scoped?'이 달 수업':'수업 횟수'}</div></div>
       <div class="stat"><div class="stat-n">${lesAll.filter(l=>l.att!=='absent').length}</div><div class="stat-l">누적 출석</div></div>
-      <div class="stat"><div class="stat-n">${rds.length}</div><div class="stat-l">${scoped?'이 달 원서':'읽은 원서'}</div></div>
+      <div class="stat"><div class="stat-n">${rds.length}</div><div class="stat-l">${scoped?'이 달 원서':'읽은 원서'}</div>${scoped&&rds.length?`<div class="stat-s" style="font-size:11px;color:#888">처음 ${_orC.first}권 · 다시 ${_orC.again}권</div>`:''}</div>
       <div class="stat"><div class="stat-n" style="color:${avgV>=80?'var(--okt)':avgV>=60?'var(--tealt)':'var(--warnt)'}">${avgV!=null?avgV+'%':'—'}</div><div class="stat-l">단어 평균</div></div>
     </div>
   </div>

@@ -551,7 +551,18 @@ const DB={
   // 같은 책을 여러 수업에 걸쳐 읽으면 readings 에 여러 줄이 남는다(나연: 25종 56줄).
   // 그걸 그대로 세면 '완독 권수'가 부풀고 책장에 같은 책이 여러 번 나온다.
   // 가장 최근 기록 한 줄만 남기고, 읽은 횟수는 _times 로 들고 간다(다시 읽기 표시용).
+  // 2026-12-06 feat/orig-one — 읽은 원서는 ppOrigReads 한 곳에서. 여기는 그 위에 '책마다 한 줄(가장 최근)' 로만 묶는다
   allRds(sid){
+    if(typeof ppOrigReads==='function'){
+      const by=new Map(),out=[];
+      ppOrigReads(sid).forEach(r=>{
+        const p=by.get(r.key);
+        if(p){p._times++;return;}
+        const row={...r,id:r.rid||r.key,coverUrl:r.cover,_times:1};delete row.srcs;
+        by.set(r.key,row);out.push(row);
+      });
+      return out;
+    }
     const base=ppLive(_cache.readings).filter(r=>r.sid===sid);
     const tbRds=ppLive(_cache.textbooks).filter(t=>t.sid===sid&&t.type==='원서'&&t.completed).map(t=>({...t,date:t.completedDate||''}));
     // 선생님 입력 completedDate 우선 적용 (readings와 textbooks 둘 다 있을 때)

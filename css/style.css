@@ -4840,7 +4840,7 @@ html.pp-wordapp-off [data-wordapp]{display:none!important;}
 .sp-rn-nv small{font-size:var(--fs-sm);font-weight:400;color:var(--text-muted);margin-left:2px;}
 .sp-rn-list{display:flex;flex-direction:column;}
 .sp-rn-row{display:grid;grid-template-columns:36px minmax(0,1fr) auto auto auto;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--divider);font-size:var(--fs-md);}
-.sp-rn-cv{display:block;width:36px;height:48px;object-fit:cover;border:1px solid var(--border);border-radius:4px;background:var(--bg);}
+.sp-rn-cv{display:block;width:36px;height:48px;object-fit:cover;border:1px solid var(--border);border-radius:4px;background:transparent;}
 .sp-rn-m{display:flex;flex-direction:column;min-width:0;}
 .sp-rn-t{font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .sp-rn-s{font-size:var(--fs-sm);color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
@@ -4856,3 +4856,15 @@ html.pp-wordapp-off [data-wordapp]{display:none!important;}
 .ext-log-t{font-weight:600;color:var(--text);}
 .ext-log-s{color:var(--text);}
 .ext-log-e{color:var(--badt);}
+
+/* 읽은 원서 한 목록 (2026-12-06 feat/orig-one) */
+.sp-rn-src{font-style:normal;font-size:11px;color:var(--text-muted);margin-left:6px;}
+.sp-rn-ph{min-height:32px;font-size:var(--fs-sm);margin-left:4px;}
+.sp-rn-d{display:inline-flex;align-items:center;}
+.sp-orig-row{display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:center;gap:10px;}
+.sp-orig-d{font-size:var(--fs-sm);color:var(--text-muted);white-space:nowrap;font-variant-numeric:tabular-nums;}
+.sp-orig-cvtd{width:44px;padding-right:0;}
+.sp-orig-now{margin:0 0 10px;}
+.sp-orig-now-h{margin:4px 0;}
+.sp-rn-more{display:flex;justify-content:center;padding:6px 0;}
+.sp-rn-more .pl-textbtn{min-height:32px;}

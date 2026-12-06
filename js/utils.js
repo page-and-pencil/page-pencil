@@ -641,6 +641,88 @@ function ppMonthMetrics(stu,month){
     vocab:(vAvg==null)?null:{pct:vAvg,total:vN},
   };
 }
+// ── 읽은 원서 — 화면이 세는 곳은 이 함수 하나 (2026-12-06 feat/orig-one) ──────────────
+// 리딩앤으로 읽은 책과 종이책으로 읽은 책을 나누지 않는다. 읽은 원서가 적히는 곳 넷을 한 줄 목록으로:
+//   readings(리딩앤 via 'readingn' · 손으로 넣은 줄) · 수업 기록의 원서(materials._book — 같은 날 같은 책의 읽기 기록이 없을 때만)
+//   · 끝낸 원서(textbooks type '원서' — 읽기 기록이 하나도 없는 책만, 끝낸 날로)
+// 같은 날 같은 책(bookId, 없으면 느슨한 제목)은 한 줄. 제목·시리즈·레벨·표지·단어 수는 원서 DB 줄에서 읽고,
+// 원서 DB 줄이 없을 때만 줄에 적힌 값을 쓴다(원서 DB 를 고치면 모든 화면이 따라 바뀐다).
+// 돌려주는 줄 {date, key, bookId, title, series, level, words, stagesDone, cover, times, first, src}
+//   src 'readingn' · 'hand' · 'lesson' · 'done' · times 이 기간에 그 책을 읽은 줄 수 · first 그 책의 가장 이른 날이 이 기간 안인가
+// 세는 말: '권' = 서로 다른 책 수(ppOrigCount().books) · '회' = 줄 수(.reads)
+function ppOrigReads(sid,opts){
+  const o=opts||{};const from=o.from||'',to=o.to||'';
+  const C=(typeof _cache!=='undefined')?_cache:{};
+  const live=a=>(a||[]).filter(x=>x&&!x._deleted);
+  const lo=(typeof _extLoose==='function')?_extLoose:(s=>String(s||'').toLowerCase().replace(/[^a-z0-9가-힣]/g,''));
+  const libs=live(C.library);
+  const libBy=new Map(libs.map(b=>[b.id,b]));
+  const libOf=(bookId,title,x)=>{
+    if(bookId&&libBy.has(bookId))return libBy.get(bookId);
+    if(typeof ppLibMatch==='function'&&title)return ppLibMatch({title,series:x&&x.series,rnId:x&&x.rnId},libs);
+    return null;
+  };
+  const all=[],byDay=new Map();
+  const push=(date,src,bookId,title,x)=>{
+    title=String(title||'').trim();
+    const lib=libOf(bookId,title,x);
+    const key=lib?'b:'+lib.id:(bookId?'b:'+bookId:(lo(title)?'t:'+lo(title):''));
+    if(!key)return;
+    const dk=(date||'-')+'|'+key;
+    const ex=byDay.get(dk);
+    if(ex){
+      ex.srcs.add(src);
+      if((+x.words||0)>ex.words&&!(lib&&+lib.wordCount))ex.words=+x.words||0;
+      if(x.stagesDone!==undefined&&x.stagesDone!==null&&x.stagesDone!==''&&(ex.stagesDone===''||+x.stagesDone>+ex.stagesDone))ex.stagesDone=+x.stagesDone;
+      if(!ex.rid&&x.id&&src!=='lesson')ex.rid=x.id;
+      return;
+    }
+    const row={date:date||'',key,bookId:lib?lib.id:(bookId||''),title:(lib&&lib.title)||title,
+      series:(lib&&(lib.series||lib.subSeries))||x.series||'',
+      level:(lib&&(lib.level||lib.arLevel||lib.ar))||x.rnLevel||x.arLevel||x.level||'',
+      arLevel:(lib&&(lib.arLevel||lib.ar))||x.arLevel||'',
+      words:(lib&&+lib.wordCount)||+x.words||0,
+      stagesDone:(x.stagesDone===undefined||x.stagesDone===null||x.stagesDone==='')?'':+x.stagesDone,
+      cover:(lib&&lib.coverUrl)||x.coverUrl||'',progress:x.progress||'',rid:src!=='lesson'?(x.id||''):'',srcs:new Set([src])};
+    byDay.set(dk,row);all.push(row);
+  };
+  live(C.readings).filter(r=>r.sid===sid).forEach(r=>push(String(r.date||'').slice(0,10),r.via==='readingn'?'readingn':'hand',r.bookId,r.title,r));
+  live(C.lessons).filter(l=>l.sid===sid&&l.materials&&l.date).forEach(l=>Object.entries(l.materials).forEach(([k,v])=>{
+    if(!/^_book/.test(k)||!v||!v.book)return;
+    push(l.date,'lesson',v.bookId,v.book,v);
+  }));
+  const have=new Set(all.map(r=>r.key));
+  live(C.textbooks).filter(t=>t.sid===sid&&t.type==='원서'&&t.completed).forEach(t=>{
+    const lib=libOf(t.bookId,t.title,t);
+    const key=lib?'b:'+lib.id:(t.bookId?'b:'+t.bookId:'t:'+lo(t.title));
+    if(have.has(key))return;
+    have.add(key);
+    push(String(t.completedDate||'').slice(0,10),'done',t.bookId,t.title,t);
+  });
+  const firstBy={};all.forEach(r=>{if(r.date&&(!firstBy[r.key]||r.date<firstBy[r.key]))firstBy[r.key]=r.date;});
+  const ranged=!!(from||to);
+  const inR=d=>!ranged||(!!d&&(!from||d>=from)&&(!to||d<=to));
+  const out=all.filter(r=>inR(r.date));
+  const tim={};out.forEach(r=>{tim[r.key]=(tim[r.key]||0)+1;});
+  out.forEach(r=>{
+    r.times=tim[r.key];
+    r.first=!!firstBy[r.key]&&inR(firstBy[r.key]);
+    r.src=r.srcs.has('readingn')?'readingn':r.srcs.has('hand')?'hand':r.srcs.has('lesson')?'lesson':'done';
+  });
+  return out.sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+}
+// 권 · 회 · 단어 · 처음 읽은 책 · 다시 읽은 책
+function ppOrigCount(rows){
+  const keys=new Set(),firsts=new Set();let words=0;
+  (rows||[]).forEach(r=>{keys.add(r.key);if(r.first)firsts.add(r.key);words+=+r.words||0;});
+  return {books:keys.size,reads:(rows||[]).length,words,first:firsts.size,again:keys.size-firsts.size};
+}
+// 책마다 한 줄(가장 최근 줄) — 표·목록용. times 는 이 기간에 읽은 줄 수
+function ppOrigBooks(rows){
+  const by=new Map(),out=[];
+  (rows||[]).forEach(r=>{if(!by.has(r.key)){by.set(r.key,r);out.push(r);}});
+  return out;
+}
 const PP_METRIC_LBL={att:'출석률',hw:'숙제 완료율',vocab:'단어 평균'};
 // 학부모 화면·편집기에 쓰는 3칸. 값이 없는 칸도 '—' 로 자리를 지킨다(빠지면 뭘 못 셌는지 모른다)
 function ppMetricsHtml(mx){

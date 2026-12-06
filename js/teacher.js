@@ -834,35 +834,50 @@ function renderSpRdlog(sid){
       </div>`;}).join('')}
     </div>${logs.length>_spLogShow?`<div class="sp-more-row"><button type="button" class="pl-textbtn" onclick="_spLogShow+=50;renderSpRdlog('${sid}')">더 보기 (${logs.length-_spLogShow}건 남음)</button></div>`:''}`:'<div class="pl-row pl-row-static"><span class="pl-row-main"><span class="pl-row-t pl-muted">리딩로그 없음</span></span></div>'}`;
 }
-// 리딩앤에서 들어온 읽기 기록 (2026-12-06 feat/ext-auto) — 원서 DB 와 이어 표지·단어 수·단계까지
+// 읽은 원서 (2026-12-06 feat/orig-one) — 리딩앤으로 읽은 책 · 종이책 · 수업에서 읽은 책을 한 목록으로 (ppOrigReads)
+// 어디서 읽었는지는 줄 끝의 작은 글로만. 그 책의 리딩로그 사진이 있으면 [사진]
 let _spRnShow=30;
+const PP_ORIG_SRC={readingn:'리딩앤',hand:'종이책',lesson:'수업',done:'종이책'};
+function _origCoverHtml(r,cls){
+  return r.cover?'<img class="'+cls+'" src="'+escAttr(r.cover)+'" loading="lazy" alt="" width="36" height="48" onerror="this.style.visibility=\'hidden\'">':'<i class="'+cls+'" aria-hidden="true"></i>';
+}
 function _spRnHtml(sid){
-  const rows=ppLive(_cache.readings||[]).filter(r=>r&&r.sid===sid&&r.via==='readingn').sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
+  const rows=(typeof ppOrigReads==='function')?ppOrigReads(sid):[];
   if(!rows.length)return '';
   const ym=ppToday().slice(0,7);
   const mon=rows.filter(r=>String(r.date||'').slice(0,7)===ym);
-  const books=new Set(mon.map(r=>_extLoose(r.title)));
-  const words=mon.reduce((n,r)=>n+(+r.words||0),0);
-  const lv={};mon.forEach(r=>{const k=String(r.rnLevel||'').trim();if(k)lv[k]=(lv[k]||0)+1;});
+  const mc=ppOrigCount(mon);
+  const lv={};mon.forEach(r=>{const k=String(r.level||'').trim();if(k)lv[k]=(lv[k]||0)+1;});
   const top=Object.entries(lv).sort((a,b)=>b[1]-a[1])[0];
-  const libOf=id=>id?(_cache.library||[]).find(b=>b&&b.id===id):null;
   const md=d=>d?Number(String(d).slice(5,7))+'/'+Number(String(d).slice(8,10)):'';
+  const lo=(typeof _extLoose==='function')?_extLoose:(x=>String(x||'').toLowerCase());
+  const photos=DB.logs().filter(l=>l.sid===sid&&(typeof logImgs!=='function'||logImgs(l).length));
+  const photoOf=r=>photos.find(l=>(r.bookId&&l.bookId===r.bookId)||(l.bookTitle&&lo(l.bookTitle)===lo(r.title)));
   const cell=(l,v,u)=>'<div class="sp-rn-n"><span class="sp-rn-nl">'+l+'</span><span class="sp-rn-nv">'+escAttr(String(v))+(u?'<small>'+u+'</small>':'')+'</span></div>';
-  return '<div class="sp-rn"><div class="pl-sec-h"><h3 class="pl-sec-t">리딩앤 기록</h3><span class="pl-sec-aux">'+rows.length+'줄</span></div>'
-    +'<div class="sp-rn-nums">'+cell('이번 달',books.size,'권')+cell('읽은 단어',words.toLocaleString(),'')+cell('가장 많이 읽은 레벨',top?top[0]:'-','')+'</div>'
+  return '<div class="sp-rn"><div class="pl-sec-h"><h3 class="pl-sec-t">읽은 원서</h3><span class="pl-sec-aux">'+ppOrigCount(rows).books+'권 · '+rows.length+'회</span></div>'
+    +'<div class="sp-rn-nums">'+cell('이번 달',mc.books,'권')+cell('읽은 단어',mc.words.toLocaleString(),'')+cell('가장 많이 읽은 레벨',top?top[0]:'-','')+'</div>'
     +'<div class="sp-rn-list">'+rows.slice(0,_spRnShow).map(r=>{
-      const L=libOf(r.bookId);const cv=L&&L.coverUrl;
-      const sub=[r.series,r.rnLevel].filter(Boolean).join(' · ');
-      return '<div class="sp-rn-row">'
-        +(cv?'<img class="sp-rn-cv" src="'+escAttr(cv)+'" loading="lazy" alt="" width="36" height="48" onerror="this.style.visibility=\'hidden\'">':'<i class="sp-rn-cv" aria-hidden="true"></i>')
+      const sub=[r.series,r.level].filter(Boolean).join(' · ');
+      const ph=photoOf(r);
+      return '<div class="sp-rn-row">'+_origCoverHtml(r,'sp-rn-cv')
         +'<span class="sp-rn-m"><span class="sp-rn-t">'+escAttr(r.title||'')+'</span>'+(sub?'<span class="sp-rn-s">'+escAttr(sub)+'</span>':'')+'</span>'
         +'<span class="sp-rn-w">'+((+r.words)?(+r.words).toLocaleString()+'단어':'')+'</span>'
-        +'<span class="sp-rn-st">'+((r.stagesDone!==undefined&&r.stagesDone!==''&&r.stagesDone!==null)?(+r.stagesDone)+'/5':'')+'</span>'
-        +'<span class="sp-rn-d">'+md(r.date)+'</span></div>';
+        +'<span class="sp-rn-st">'+((r.stagesDone!=='')?(+r.stagesDone)+'/5':'')+'</span>'
+        +'<span class="sp-rn-d">'+md(r.date)+'<em class="sp-rn-src">'+(PP_ORIG_SRC[r.src]||'')+'</em>'
+        +(ph?'<button type="button" class="pl-textbtn sp-rn-ph" onclick="openLbLog(\''+ph.id+'\')">사진</button>':'')+'</span></div>';
     }).join('')+'</div>'
-    +(rows.length>_spRnShow?'<div class="sp-more-row"><button type="button" class="pl-textbtn" onclick="_spRnShow+=50;renderSpRdlog(\''+sid+'\')">더 보기 ('+(rows.length-_spRnShow)+'줄 남음)</button></div>':'')
+    +(rows.length>_spRnShow?'<div class="sp-rn-more"><button type="button" class="pl-textbtn" onclick="_spRnShow+=50;renderSpRdlog(\''+sid+'\')">더 보기 ('+(rows.length-_spRnShow)+'줄 남음)</button></div>':'')
     +'</div>';
 }
+// 요약 · 책 탭의 원서 목록 한 줄 — 표지 · 제목 · '시리즈 · 레벨' · 읽은 날(여러 번이면 n회)
+function _origBookRowHtml(r){
+  const md=d=>d?Number(String(d).slice(5,7))+'/'+Number(String(d).slice(8,10)):'';
+  const sub=[r.series,r.level].filter(Boolean).join(' · ');
+  return '<div class="pl-row pl-row-static sp-orig-row">'+_origCoverHtml(r,'sp-rn-cv')
+    +'<span class="pl-row-main"><span class="pl-row-t">'+escAttr(r.title||'')+'</span>'+(sub?'<span class="pl-row-sub">'+escAttr(sub)+'</span>':'')+'</span>'
+    +'<span class="sp-orig-d">'+md(r.date)+(r.times>1?' · '+r.times+'회':'')+'</span></div>';
+}
+let _spOrigShow=20;
 function toggleSpLogForm(){
   const f=document.getElementById('sp-log-form');if(!f)return;
   f.style.display=f.style.display==='none'?'block':'none';
@@ -7639,9 +7654,10 @@ function clearColF(key){
 // 새 기능이 어디 있는지 알려 주는 곳이 없었다. 선생님 눈에 보이는 기능을 더하거나 옮기면
 // 여기에 한 줄을 넣는다(공통 규칙). go 는 [함수 이름, 인자…] — 실제로 있는 함수여야 한다.
 const PP_WHATSNEW=[
+ {date:'2026-12-06',title:'원서 — 리딩앤으로 읽은 책과 종이책으로 읽은 책을 한 목록으로 봐요(요약의 원서 진도 · 리딩로그 · 책 탭 · 학습 리포트)',where:'학생 → 요약 · 리딩로그 · 책',tab:'t-stu',go:['swTab','t-stu']},
  {date:'2026-12-06',title:'숙제 줄 — 지난 날로도 옮길 수 있어요(끌어 놓기 · 줄 메뉴의 다른 날로 옮기기)',where:'진도 캘린더 → 숙제 칩',tab:'t-class',go:['swTab','t-class']},
  {date:'2026-12-06',title:'클래스5·리딩앤 — 매일 밤과 아침에 저절로 맞춰져요(앱을 열지 않아도)',where:'숙제 탭 머리의 마지막 맞춤',tab:'t-assign',go:['swTab','t-assign']},
- {date:'2026-12-06',title:'리딩로그 — 리딩앤에서 읽은 책이 제목·레벨·단어 수와 함께 들어와요',where:'학생 → 리딩로그',tab:'t-stu',go:['swTab','t-stu']},
+ {date:'2026-12-06',title:'리딩로그 — 리딩앤으로 읽은 원서가 제목·레벨·단어 수와 함께 들어와요',where:'학생 → 리딩로그',tab:'t-stu',go:['swTab','t-stu']},
  {date:'2026-12-06',title:'숙제 요일 — 방학처럼 기간만 다르게 낼 수 있어요(기간 따로)',where:'숙제 띠 · 숙제 탭 표의 요일 칸 → 요일 창',tab:'t-assign',go:['swTab','t-assign']},
  {date:'2026-12-06',title:'숙제 — 캘린더에서 칩을 끌어 다른 날로 옮겨요',where:'클래스 → 진도 캘린더 → 숙제 칩',tab:'t-class',go:['swTab','t-class']},
  {date:'2026-12-06',title:'숙제 요일 — 월~일 칩을 눌러 바로 바꿔요(숙제 띠 · 숙제 탭 · 숙제 수정)',where:'진도 캘린더 숙제 띠 · 숙제 탭 표의 요일 칸',tab:'t-assign',go:['swTab','t-assign']},
@@ -11670,7 +11686,9 @@ function renderSpSummary(sid,period,from,to){
   const allLes=DB.less().filter(l=>l.sid===sid);
   const les=startDate?allLes.filter(l=>l.date>=startDate&&l.date<=endDate):allLes;
   const tsts=DB.tsts().filter(t=>t.sid===sid&&(!startDate||t.date>=startDate&&t.date<=endDate));
-  const rds=DB.rds().filter(r=>r.sid===sid&&(!startDate||r.date>=startDate&&r.date<=endDate));
+  // 읽은 원서 — ppOrigReads 한 곳 (리딩앤·종이책·수업 · 숫자 띠와 아래 목록이 같은 수)
+  const _or=ppOrigReads(sid,startDate?{from:startDate,to:endDate}:{});
+  const _oc=ppOrigCount(_or),_ob=ppOrigBooks(_or);
   const payments=s.payments||[];
   const lastPay=payments.length?payments[payments.length-1]:null;
 
@@ -11708,7 +11726,9 @@ function renderSpSummary(sid,period,from,to){
       +'<span class="pl-row-main"><span class="pl-row-t">'+escAttr(m.book)+'</span>'
       +'<span class="pl-row-sub" title="'+escAttr(flatU.join(', '))+'">'+escAttr(flatU.join(', ')||'진도 기록 없음')+'</span></span></div>';
   }).join('');
-  const tbRows=progRows(tbMap,false),rdRows=progRows(rdMap,true);
+  const tbRows=progRows(tbMap,false);
+  const rdRows=_ob.slice(0,_spOrigShow).map(_origBookRowHtml).join('')
+    +(_ob.length>_spOrigShow?'<div class="sp-more-row"><button type="button" class="pl-textbtn" onclick="_spOrigShow+=40;renderSpSummary(\''+sid+'\',\''+period+'\',\''+(from||'')+'\',\''+(to||'')+'\')">더 보기 ('+(_ob.length-_spOrigShow)+'권 남음)</button></div>':'');
   // 원내 규칙 현황
   const rules=(()=>{
     const todayY=new Date().getFullYear(),yearStr=String(todayY);
@@ -11745,13 +11765,13 @@ function renderSpSummary(sid,period,from,to){
     <div class="pl-stats sp-period-stats">
       <div class="pl-stat pl-stat-static${attended?'':' zero'}"><span class="pl-stat-l">출석</span><span class="pl-stat-v"><b class="pl-num">${attended}</b><small>회</small></span></div>
       <div class="pl-stat pl-stat-static${total?'':' zero'}"><span class="pl-stat-l">출석률</span><span class="pl-stat-v"><b class="pl-num">${total?att:'—'}</b><small>${total?'%':''}</small></span></div>
-      <div class="pl-stat pl-stat-static${rds.length?'':' zero'}"><span class="pl-stat-l">원서</span><span class="pl-stat-v"><b class="pl-num">${rds.length}</b><small>권</small></span></div>
+      <div class="pl-stat pl-stat-static${_oc.books?'':' zero'}"><span class="pl-stat-l">원서</span><span class="pl-stat-v"><b class="pl-num">${_oc.books}</b><small>권</small></span></div>
       <div class="pl-stat pl-stat-static${avgV!==null?'':' zero'}"><span class="pl-stat-l">단어 평균</span><span class="pl-stat-v"><b class="pl-num">${avgV!==null?avgV:'—'}</b><small>${avgV!==null?'%':''}</small></span></div>
     </div>
     <section class="pl-sec sp-sec"><div class="pl-sec-h"><h3 class="pl-sec-t">교재 진도</h3><span class="pl-sec-aux">이 기간 수업 기록</span></div>
       <div class="pl-list">${tbRows||'<div class="pl-row pl-row-static"><span class="pl-row-main"><span class="pl-row-t pl-muted">교재 진도 기록 없음</span></span></div>'}</div></section>
-    <section class="pl-sec sp-sec"><div class="pl-sec-h"><h3 class="pl-sec-t">원서 진도</h3></div>
-      <div class="pl-list">${rdRows||'<div class="pl-row pl-row-static"><span class="pl-row-main"><span class="pl-row-t pl-muted">원서 진도 기록 없음</span></span></div>'}</div></section>
+    <section class="pl-sec sp-sec"><div class="pl-sec-h"><h3 class="pl-sec-t">원서 진도</h3><span class="pl-sec-aux">${_oc.books}권 · ${_oc.reads}회 · 단어 ${_oc.words.toLocaleString()}</span></div>
+      <div class="pl-list">${rdRows||'<div class="pl-row pl-row-static"><span class="pl-row-main"><span class="pl-row-t pl-muted">이 기간에 읽은 원서가 없어요</span></span></div>'}</div></section>
     ${rules}
     ${(facts.length||s.memo)?`<section class="pl-sec sp-sec"><div class="pl-sec-h"><h3 class="pl-sec-t">수업료 · 메모</h3></div>
       <div class="sp-facts">${facts.map(f=>'<div>'+escAttr(f)+'</div>').join('')}${s.memo?'<div>메모 '+escAttr(s.memo)+'</div>':''}</div></section>`:''}
@@ -14688,6 +14708,17 @@ function renderSpBooks(sid){
       +(rows.length>n?'<div class="sp-more-row"><button type="button" class="pl-textbtn" onclick="_spBooksShow[\''+key+'\]='+(n+50)+';renderSpBooks(\''+sid+'\')">더 보기 ('+(rows.length-n)+'권 남음)</button></div>':''))
       :'<div class="pl-row pl-row-static"><span class="pl-row-main"><span class="pl-row-t pl-muted">없음</span></span></div>';};
   const sortBtn='<button type="button" class="pl-textbtn" onclick="_spDoneSort=_spDoneSort===\'desc\'?\'asc\':\'desc\';renderSpBooks(\''+sid+'\')">'+(_spDoneSort==='desc'?'최신순':'오래된순')+'</button>';
+  // 읽은 원서 한 표 (2026-12-06 feat/orig-one) — 표지 · 제목 · 레벨(원서 DB, 없으면 리딩앤 레벨) · 읽은 횟수 · 마지막으로 읽은 날
+  const _bkOrig=ppOrigBooks(ppOrigReads(sid));
+  const _doneTbOf=r=>doneRds.find(t=>(r.bookId&&t.bookId===r.bookId)||_extLoose(t.title)===_extLoose(r.title));
+  const origTable=rows=>{const n=_spBooksShow.orig||50;
+    return rows.length?('<div class="pl-table-wrap"><table class="pl-table sp-bk-tbl sp-orig-tbl"><thead><tr><th></th><th class="pl-th-l">제목</th><th class="pl-th-l">레벨</th><th class="pl-th-l">읽은 횟수</th><th class="pl-th-l">마지막으로 읽은 날</th><th></th></tr></thead><tbody>'
+      +rows.slice(0,n).map(r=>{const t=_doneTbOf(r);
+        return '<tr><td class="sp-orig-cvtd">'+_origCoverHtml(r,'sp-rn-cv')+'</td><td class="pl-td-l sp-bk-t">'+escAttr(r.title)+'</td><td class="pl-td-l pl-muted-s">'+escAttr(r.level||'')+'</td>'
+          +'<td class="pl-td-l pl-num-s">'+r.times+'회</td><td class="pl-td-l pl-num-s">'+escAttr(r.date||'—')+'</td>'
+          +'<td class="pl-td-act">'+(t?'<button type="button" class="pl-more" aria-label="더 보기" title="완료 날짜 고치기 · 삭제" onclick="spBookDoneMenu(this,\''+sid+'\',\''+t.id+'\')">⋯</button>':'')+'</td></tr>';}).join('')+'</tbody></table></div>'
+      +(rows.length>n?'<div class="sp-more-row"><button type="button" class="pl-textbtn" onclick="_spBooksShow.orig='+(n+50)+';renderSpBooks(\''+sid+'\')">더 보기 ('+(rows.length-n)+'권 남음)</button></div>':''))
+      :'<div class="pl-row pl-row-static"><span class="pl-row-main"><span class="pl-row-t pl-muted">읽은 원서가 없어요</span></span></div>';};
   const nextBanner=_pendingNextBook?'<section class="pl-sec sp-sec"><div class="pl-sec-h"><h3 class="pl-sec-t">다음 교재 추천</h3></div>'
     +'<div class="pl-row pl-row-static"><span class="pl-row-main"><span class="pl-row-t">'+escAttr(_pendingNextBook.title)+(_pendingNextBook.level?' <span class="pl-muted">Lv.'+escAttr(_pendingNextBook.level)+'</span>':'')+'</span></span>'
     +'<button class="btn bt bsm" onclick="addNextBookFromSuggestion(\''+sid+'\')">+ 바로 추가</button><button type="button" class="pl-textbtn" onclick="_pendingNextBook=null;renderSpBooks(\''+sid+'\')">다른 책</button></div></section>':'';
@@ -14699,15 +14730,15 @@ function renderSpBooks(sid){
     +'<div class="pl-form-row"><button class="btn bo bsm" onclick="closeSpTbAdd()">취소</button><button id="sp-tb-save-btn" class="btn bt bsm" onclick="saveTbEntries(\''+sid+'\')">저장</button></div></div>'
   +'</section>'
   +(doneTbs.length?'<section class="pl-sec sp-sec"><div class="pl-sec-h"><h3 class="pl-sec-t">끝낸 교재</h3><span class="pl-sec-aux">'+doneTbs.length+'권 '+sortBtn+'</span></div>'+table(doneTbs.map(doneRow),'tbd')+'</section>':'')
-  +'<section class="pl-sec sp-sec"><div class="pl-sec-h"><h3 class="pl-sec-t">원서</h3><span class="pl-sec-aux">'+activeRds.length+'권 <button type="button" class="pl-textbtn" onclick="openSpRdAdd(\''+sid+'\')">+ 원서 추가</button>'
+  +'<section class="pl-sec sp-sec"><div class="pl-sec-h"><h3 class="pl-sec-t">읽은 원서</h3><span class="pl-sec-aux">'+_bkOrig.length+'권 <button type="button" class="pl-textbtn" onclick="openSpRdAdd(\''+sid+'\')">+ 원서 추가</button>'
     +'<button type="button" class="pl-more" aria-label="원서 파일" title="완료 원서 템플릿 · CSV 넣기" onclick="spRdFileMenu(this,\''+sid+'\')">⋯</button>'
     +'<input type="file" id="sp-rd-csv-file" accept=".csv" style="display:none" onchange="importRdCsv(event,\''+sid+'\')"></span></div>'
-  +table(activeRds.map(nowRow),'rd')
+  +(activeRds.length?'<div class="sp-orig-now"><div class="pl-muted-s sp-orig-now-h">읽는 중</div>'+table(activeRds.map(nowRow),'rd')+'</div>':'')
+  +origTable(_bkOrig)
   +'<div id="sp-rd-add" class="sp-add-form" style="'+formSt+'"><div class="pl-sec-t">원서 추가 <span class="pl-muted">여러 권 고른 뒤 한 번에 저장</span></div>'
     +'<div id="sp-rd-queue-list"></div><div class="f"><label>원서 검색</label><input type="text" id="sp-rd-q" placeholder="제목·저자·시리즈 입력..." oninput="spRdSearch()" autocomplete="off"><div id="sp-rd-dd" class="sp-dd" style="'+ddSt+'"></div></div>'
     +'<div class="pl-form-row"><button class="btn bo bsm" onclick="closeSpRdAdd()">취소</button><button id="sp-rd-save-btn" class="btn bt bsm" onclick="saveRdEntries(\''+sid+'\')">저장</button></div></div>'
-  +'</section>'
-  +(doneRds.length?'<section class="pl-sec sp-sec"><div class="pl-sec-h"><h3 class="pl-sec-t">끝낸 원서</h3><span class="pl-sec-aux">'+doneRds.length+'권 '+sortBtn+'</span></div>'+table(doneRds.map(doneRow),'rdd')+'</section>':'');
+  +'</section>';
 }
 let _spBooksShow={};
 function _spMenu(btn,items){
