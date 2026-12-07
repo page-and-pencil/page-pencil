@@ -160,7 +160,8 @@ const lines = a => a.schedule.map(s => s.date + ' ' + s.unit + (s.done ? ' ✓' 
     const inM = s => s.date < T && s.date >= sh(T, -4).slice(0, 7) + '-01';
     const pastOpen = A1S.filter(s => inM(s) && !s.done).pop(), pastDone = A1S.filter(s => inM(s) && s.done).pop();
     if (pastOpen) { const p = await chipOf(page, pastOpen.date, 'hc-a1'); ok('지난 날의 안 한 줄은 draggable (지난 날로도 옮기기)', p && p.drag, JSON.stringify(p)); }
-    if (pastDone) { const p = await chipOf(page, pastDone.date, 'hc-a1'); ok('지난 날의 한 줄은 draggable 이 아니다', p && !p.drag, JSON.stringify(p)); }
+    // 2026-12-07 feat/hw-drag-all — 완료한 줄도 끌어 옮긴다 (그 줄의 날짜만). 전에는 '한 줄은 draggable 이 아니다'
+    if (pastDone) { const p = await chipOf(page, pastDone.date, 'hc-a1'); ok('지난 날의 한 줄도 draggable (완료 그대로 날짜만 — feat/hw-drag-all)', p && p.drag, JSON.stringify(p)); }
     await cal(page, 'hc-s1', W);
     const strip = await page.evaluate(() => [...document.querySelectorAll('.pg-cal-card .pg-hws')].map(b => b.innerText.replace(/\s+/g, ' ').trim()));
     ok("숙제 띠 — '보기 단어책 일 · 월 수 금' · '클래스5 · 자동' · '단어장 외우기 · ○/○ 까지' · [+ 숙제]", strip.some(x => /단어책 일 월 수 금$/.test(x) || /월 수 금$/.test(x)) && strip.some(x => /클래스5 자동/.test(x)) && strip.some(x => /단어장 외우기 \d+\/\d+ 까지/.test(x))
@@ -173,14 +174,15 @@ const lines = a => a.schedule.map(s => s.date + ' ' + s.unit + (s.done ? ' ✓' 
     judge('숙제 띠', await page.evaluate(MEASURE, { sel: '.pg-cal-card .pg-hws-row' }));
     // 클래스5 칩 — 끌 수 없고 ✕ 없음
     const c5 = await chipOf(page, W, 'hc-a5');
-    ok('클래스5 칩은 draggable 이 아니고 ✕ 가 없다', c5 && !c5.drag && !c5.x, JSON.stringify(c5));
+    // 2026-12-07 feat/hw-drag-all — 클래스5 칩도 끌 수 있게 보이고, 놓으면 쓰지 않고 까닭 + [지금 맞추기]. ✕ 는 여전히 없다
+    ok('클래스5 칩도 draggable(놓으면 까닭 알림) · ✕ 가 없다', c5 && c5.drag && !c5.x, JSON.stringify(c5));
 
     console.log('\n[2] 체크 네모 · 몸통 메뉴');
     resetW();
     await page.evaluate(C => { const el = [...document.querySelectorAll('.pg-cal-card .pg-cell[data-ds="' + C + '"] .pg-hwc')].find(e => (e.getAttribute('onclick') || '').includes('hc-a1')); el.querySelector('.pg-ck').click(); }, C);
     await wait(400);
     const cd = await chipOf(page, C, 'hc-a1');
-    ok("체크 네모 → assignments 쓰기 1건 · 칩이 '한 것' · 한 줄은 draggable 아님", writes.by.assignments === 1 && cd && /\bdone\b/.test(cd.cls) && !cd.drag, JSON.stringify({ w: writes.by, cd }));
+    ok("체크 네모 → assignments 쓰기 1건 · 칩이 '한 것' · 한 줄도 draggable (feat/hw-drag-all)", writes.by.assignments === 1 && cd && /\bdone\b/.test(cd.cls) && cd.drag, JSON.stringify({ w: writes.by, cd }));
     await page.evaluate(W => { const el = [...document.querySelectorAll('.pg-cal-card .pg-cell[data-ds="' + W + '"] .pg-hwc')].find(e => (e.getAttribute('onclick') || '').includes('hc-a1')); el.click(); }, W);
     await wait(200);
     const menu = await page.evaluate(() => [...document.querySelectorAll('.pg-cell-menu .pg-menu-item')].map(b => b.innerText.split('\n')[0]));

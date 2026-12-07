@@ -198,7 +198,8 @@ const move = (aid, from, to) => page.evaluate(async ({ aid, from, to }) => { awa
     return { doneDrag: done && done.getAttribute('draggable'), c5Drag: c5 && c5.getAttribute('draggable'), pastDrag: past && past.getAttribute('draggable'), pastTip: past && past.getAttribute('title'),
       doneMenu: done ? await menuOf(done) : null, c5Menu: c5 ? await menuOf(c5) : null, pastMenu: past ? await menuOf(past) : null };
   });
-  ok('완료한 줄 · 클래스5 줄은 draggable 이 아니고 메뉴에 \'다른 날로 옮기기\' 가 없다', r7.doneDrag !== 'true' && r7.c5Drag !== 'true' && r7.doneMenu && !r7.doneMenu.includes('다른 날로 옮기기') && r7.c5Menu && !r7.c5Menu.includes('다른 날로 옮기기'), JSON.stringify(r7));
+  // 2026-12-07 feat/hw-drag-all — 완료한 줄도 끌고 메뉴로 옮긴다 · 클래스5 줄은 끌 수 있게 보이되 메뉴엔 까닭 한 줄 (전에는 둘 다 draggable 아님)
+  ok('완료한 줄은 draggable · 메뉴에 \'다른 날로 옮기기\' — 클래스5 줄은 draggable · 메뉴엔 \'다른 날로 옮기기\' 대신 까닭', r7.doneDrag === 'true' && r7.c5Drag === 'true' && r7.doneMenu && r7.doneMenu.includes('다른 날로 옮기기') && r7.c5Menu && !r7.c5Menu.includes('다른 날로 옮기기') && r7.c5Menu.some(x => /클래스5/.test(x)), JSON.stringify(r7));
   ok("지난 날의 안 한 줄은 끌 수 있고 title 에 '끌어서 다른 날로' · 메뉴에 '다른 날로 옮기기'", r7.pastDrag === 'true' && /끌어서 다른 날로/.test(r7.pastTip || '') && r7.pastMenu && r7.pastMenu.includes('다른 날로 옮기기') && !r7.pastMenu.includes('이 날 쉬기'), JSON.stringify(r7.pastMenu));
   resetW();
   await move('mv-a1', '2026-12-04', '2026-12-07');
@@ -209,9 +210,12 @@ const move = (aid, from, to) => page.evaluate(async ({ aid, from, to }) => { awa
     const el = [...document.querySelectorAll('.pg-cal-card .pg-cell[data-ds="2026-12-08"] .pg-hwc')].find(e => (e.getAttribute('onclick') || '').includes('mv-a1'));
     el.click(); await new Promise(r => setTimeout(r, 150));
     [...document.querySelectorAll('.pg-cell-menu .pg-menu-item')].find(b => /다른 날로 옮기기/.test(b.innerText)).click(); await new Promise(r => setTimeout(r, 200));
-    const i = document.getElementById('hf-move-d'); return { min: i && i.getAttribute('min'), value: i && i.value };
+    // 2026-12-07 feat/hw-drag-all — '다른 날로 옮기기' 는 날짜 칸 고르기 상태로. 날짜 입력 창은 알림 띠의 [날짜로 입력]
+    const note = __note();
+    [...document.querySelectorAll('#hf-note button')].find(b => /날짜로 입력/.test(b.textContent)).click(); await new Promise(r => setTimeout(r, 200));
+    const i = document.getElementById('hf-move-d'); return { note, min: i && i.getAttribute('min'), value: i && i.value };
   });
-  ok("지난 줄의 날짜 고르기 창 — min 없음 · 처음 값이 오늘", mp.min === null && mp.value === WED, JSON.stringify(mp));
+  ok("지난 줄의 날짜 고르기 — 알림 '옮길 날짜 칸을 누르세요' → [날짜로 입력] 창 min 없음 · 처음 값이 오늘", /옮길 날짜 칸을 누르세요/.test(mp.note) && mp.min === null && mp.value === WED, JSON.stringify(mp));
   const pop = await page.$('#hx-pop'); if (pop) await pop.screenshot({ path: path.join(OUT, 'move_pop.png') });
   judge('날짜 고르기 창', await page.evaluate(MEASURE, { sel: '#hx-pop' }));
   // 창으로 달을 넘겨 지난 달로
@@ -246,7 +250,8 @@ const move = (aid, from, to) => page.evaluate(async ({ aid, from, to }) => { awa
     await new Promise(r => setTimeout(r, 300));
     return 'ok';
   });
-  ok('지난 날 칸에 숙제 띠 칩을 놓으면 쓰기 0건', strip === 'ok' && !writes.n, strip + ' ' + JSON.stringify(writes.by));
+  // 2026-12-07 feat/hw-drag-all — 띠 칩은 지난 날에도 놓인다. 이 날(12/2)엔 앞서 옮긴 줄이 있어 [3] 겹침 알림 — 쓰기 0건 (전에는 '지난 날이면 쓰기 0건')
+  ok("지난 날 칸에 숙제 띠 칩 — 그 날에 줄이 이미 있으면 쓰기 0건 · 알림 '이 숙제가 이미 있어요'", strip === 'ok' && !writes.n && await page.evaluate(() => /12\/2 에 이 숙제가 이미 있어요/.test(__note())), strip + ' ' + JSON.stringify(writes.by));
   // 체험 모드
   resetW();
   await page.evaluate(async () => { const o = window.ppSandbox; window.ppSandbox = () => true; try { await hwMoveLine('mv-a1', '2026-12-08', '2026-12-07'); await hwMoveLine('mv-a1', '2026-12-10', '2026-12-07'); await hwMoveLine('mv-w1', '2026-12-13', '2026-12-03'); } finally { window.ppSandbox = o; } await new Promise(r => setTimeout(r, 200)); });
