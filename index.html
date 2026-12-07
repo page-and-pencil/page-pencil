@@ -17,7 +17,7 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
 <link rel="stylesheet" href="css/tokens.css?v=20261115b">
-<link rel="stylesheet" href="css/style.css?v=20261207d">
+<link rel="stylesheet" href="css/style.css?v=20261207e">
 <!-- lucide 는 luIcon() 이 첫 화면에서 바로 쓰므로 동기 로드. Chart.js 는 로그인 후 차트에서만
      쓰이는데 head 에서 동기 로드하느라 첫 화면 렌더를 막고 있었다 → defer. -->
 <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
@@ -1577,6 +1577,7 @@
     <div class="ah-logo">직결영어</div>
     <button class="ah-ico" onclick="shareParentUpdate()" title="공유" aria-label="공유" style="background:none;border:none;color:rgba(255,255,255,.6);cursor:pointer;padding:4px 8px;font-family:var(--fb)"><i data-lucide="share" width="16" height="16"></i></button>
   </div>
+  <div class="pp-brand"><span class="pp-brand-n">직결영어</span><span class="pp-brand-t">배운 것이 바로 쓰이는 영어</span></div>
   <div class="parent-hero">
     <span class="parent-hero-avatar" id="p-avatar">—</span>
     <div style="flex:1;min-width:0">
@@ -1587,7 +1588,7 @@
   <!-- 공지 배너 (활성 공지 있을 때만 표시) -->
   <div id="parent-notice-banner" style="display:none;background:#FFF8E1;border-bottom:2px solid #F9A825;padding:10px 1.25rem;font-size:var(--fs-base);color:#5D4037;line-height:1.6;cursor:pointer" onclick="closeParentNotice()">
     <span style="font-weight:700;margin-right:6px"><i data-lucide="megaphone" width="15" height="15" style="vertical-align:-3px"></i> 공지</span><span id="parent-notice-text"></span>
-    <span style="float:right;opacity:.5;font-size:var(--fs-sm)">닫기 ✕</span>
+    <span style="float:right;opacity:.5;font-size:var(--fs-sm)">닫기</span>
   </div>
   <!-- 숙제 알림 (서버 푸시) — 로컬 타이머와 달리 앱을 닫아도 옵니다 -->
   <div id="pp-push-row" class="stu-push" style="display:none;margin:12px 1.25rem 0">
@@ -3374,10 +3375,10 @@
 <script src="vocab_ref_data.js?v=20260725g"></script>
 <script src="js/db.js?v=20261206b"></script>
 <script src="js/iso_cards.js?v=20261114f"></script>
-<script src="js/teacher.js?v=20261207d"></script>
+<script src="js/teacher.js?v=20261207e"></script>
 <script src="js/hwchips.js?v=20261207c"></script>
 <script src="js/planner.js?v=20261207d"></script>
 <script src="js/student.js?v=20261206c"></script>
-<script src="js/parent.js?v=20261207d"></script>
+<script src="js/parent.js?v=20261207e"></script>
 </body>
 </html>

@@ -4946,3 +4946,53 @@ html.pp-wordapp-off [data-wordapp]{display:none!important;}
 .cl-wb-slot:empty{display:none;}
 .cl-wb-slot .wb-zero{max-width:140px;line-height:1.3;}
 .wb-nav{min-width:32px;padding-left:8px;padding-right:8px;}
+
+/* ── 학부모 화면 — 학습 리포트와 같은 직결영어 모양 (2026-12-07 feat/parent-brand) ──
+   앱 화면이라 Pretendard 와 짜임은 그대로. 메인 컬러(#00704F)는 '직결영어' · 묶음 제목 · 숫자 · 머리 아래 선에만.
+   카드의 그림자 · 색 바탕 · 둥근 모서리는 빼고 가는 선으로 나눈다. 누르는 자리는 44px 이상. */
+#s-parent{--pc:#00704F;--pserif:'Noto Serif KR','Nanum Myeongjo','Batang',serif;--pnum:'Libre Caslon Text','Noto Serif KR','Nanum Myeongjo','Batang',serif;background:#fff;}
+#s-parent *{box-shadow:none!important;}
+#s-parent .pp-brand{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:12px 1.25rem 8px;border-bottom:1.5px solid var(--pc);background:#fff;}
+#s-parent .pp-brand-n{font-family:var(--pserif);font-weight:600;font-size:var(--fs-lg);color:var(--pc);white-space:nowrap;}
+#s-parent .pp-brand-t{font-size:var(--fs-sm);color:var(--text-muted);text-align:right;}
+#s-parent .parent-hero{background:#fff;border-bottom:1px solid var(--border);}
+#s-parent .card{background:transparent;border:0;border-top:1px solid var(--border);border-radius:0;margin-bottom:6px;}
+#s-parent .card .ch{padding:14px 2px 6px;border-bottom:0;background:transparent;}
+#s-parent .card .cb{padding-left:2px!important;padding-right:2px!important;}
+#s-parent .ct{font-family:var(--pserif);font-weight:600;font-size:var(--fs-lg);color:var(--pc);}
+#s-parent .ct svg,#s-parent .ct i{display:none;}
+#s-parent .pp-sec-t{font-family:var(--pserif);font-weight:600;font-size:var(--fs-lg);color:var(--pc);margin:10px 2px 10px;padding-top:14px;border-top:1px solid var(--border);}
+#s-parent .pp-fold{border:0;border-top:1px solid var(--border);border-radius:0;background:transparent;}
+#s-parent .pp-fold-sum{font-family:var(--pserif);font-weight:600;color:var(--pc);min-height:44px;display:flex;align-items:center;gap:6px;padding:10px 2px;}
+#s-parent .pp-fold-sum svg{display:none;}
+#s-parent .pp-notif{font-size:var(--fs-md);font-weight:600;color:var(--text);padding:10px 2px;border-top:1px solid var(--border);border-bottom:1px solid var(--border);}
+#s-parent .pp-hero2{padding:14px 2px;border-top:1px solid var(--border);}
+#s-parent .pp-hero2-k{font-size:var(--fs-base);color:var(--text-muted);font-weight:600;margin-bottom:3px;}
+#s-parent .pp-hero2-s{font-size:var(--fs-lg);font-weight:600;color:var(--text);line-height:1.55;margin-bottom:12px;}
+#s-parent .pp-nums{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--border);border-bottom:1px solid var(--border);}
+#s-parent .pp-nums>div{padding:10px 0 9px 10px;border-left:1px solid var(--border);min-width:0;text-align:left;}
+#s-parent .pp-nums>div:first-child{border-left:0;padding-left:0;}
+#s-parent .pp-nums b{display:block;font-family:var(--pnum);font-weight:400;font-size:var(--fs-2xl);line-height:1.15;color:var(--pc);}
+#s-parent .pp-nums b small{font-family:var(--fb);font-size:var(--fs-md);color:var(--text-muted);margin-left:2px;}
+#s-parent .pp-nums span{display:block;font-size:var(--fs-md);color:var(--text-muted);margin-top:2px;}
+#s-parent .pp-nums div>div{font-size:var(--fs-sm);color:var(--text-muted);}
+#s-parent .pp-tst-top{display:flex;align-items:center;justify-content:space-between;padding:10px 0;margin-bottom:12px;border-top:1px solid var(--border);border-bottom:1px solid var(--border);}
+#s-parent .pp-num-big{font-family:var(--pnum);font-weight:400;font-size:30px;line-height:1;color:var(--pc);}
+#s-parent .pcmt{background:transparent;border:0;border-top:1px solid var(--border);border-bottom:1px solid var(--border);border-radius:0;padding:10px 0;}
+#s-parent .pcmt-lbl{color:var(--text-muted);letter-spacing:0;text-transform:none;}
+#s-parent .pcmt-txt,#s-parent .pp-tnote{font-family:var(--pserif);font-size:var(--fs-base);line-height:1.8;color:var(--text);}
+#s-parent .pp-tnote{white-space:pre-wrap;padding:10px 0;border-top:1px solid var(--border);border-bottom:1px solid var(--border);}
+#s-parent .pp-pl-box{border-top:1px solid var(--border);padding:2px 0;}
+#s-parent .pp-wk-more{background:none;border:0;padding:0 4px;min-height:44px;min-width:44px;font-family:var(--fb);font-size:inherit;color:var(--text);text-decoration:underline;text-underline-offset:3px;cursor:pointer;}
+#s-parent #parent-notice-banner{background:#fff!important;border-bottom:1px solid var(--border)!important;color:var(--text)!important;}
+#s-parent .stu-push{background:transparent;border:0;border-top:1px solid var(--border);border-bottom:1px solid var(--border);border-radius:0;}
+#s-parent .ah button,#s-parent #pp-body button,#s-parent .stu-push button,#s-parent .pp-push-mini button{min-height:44px;min-width:44px;}
+#s-parent #pp-body details>summary{min-height:44px;display:flex;align-items:center;}
+#s-parent #parent-notice-banner{border:0!important;border-bottom:1px solid var(--border)!important;border-radius:0!important;}
+#s-parent .track-line{background:transparent!important;border:0!important;border-radius:0!important;padding-left:2px;padding-right:2px;}
+/* 숙제 카드가 폰 첫 화면 위쪽에 남게 — 머리 한 줄과 여백을 줄인다 (feat/parent-brand) */
+#s-parent .pp-brand{padding:6px 1.25rem 5px;}
+#s-parent .pp-brand-n{font-size:var(--fs-base);}
+#s-parent #pp-body{padding-top:10px!important;}
+#s-parent .card .ch{padding-top:8px;}
+#s-parent .parent-hero{padding-top:10px;padding-bottom:10px;}

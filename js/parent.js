@@ -199,7 +199,7 @@ function _pPrintOtherScores(sid,s,inScope){
   if(nelt.length)rows.push(['NELT',nelt.map(n=>((n.date||'').slice(0,4)+' '+(n.term||'')).trim()+(n.score!=null?' '+Number(n.score)+'점':'')+(n.level?' · '+n.level:'')).join(' / ')]);
   if(!rows.length)return '';
   return `<div class="section">
-    <div class="section-title">🏫 학교 시험 · 모의고사 · NELT</div>
+    <div class="section-title">학교 시험 · 모의고사 · NELT</div>
     <table style="width:100%;border-collapse:collapse;font-size:var(--fs-md)">
       <tbody>${rows.map(([k,v])=>`<tr style="border-bottom:1px solid #eee"><td style="padding:5px 8px;color:#888;white-space:nowrap;vertical-align:top">${k}</td><td style="padding:5px 8px">${v}</td></tr>`).join('')}</tbody>
     </table>
@@ -210,9 +210,9 @@ function lessonChips(rawCmt){
   if(!rawCmt||typeof getCmtChips!=='function')return '';
   const cfg=getCmtChips();
   const mk=(arr,bg,col,ico)=>(arr||[]).filter(t=>t&&rawCmt.includes(t)).map(t=>`<span style="display:inline-flex;align-items:center;gap:4px;font-size:var(--fs-sm);font-weight:600;background:${bg};color:${col};padding:5px 11px;border-radius:var(--r-chip)">${ico||''}${t}</span>`);
-  const chips=[...mk(cfg.strength,'#D9F6E9','var(--okt)',luIcon('trending-up',12)),...mk(cfg.progress,'#F0F2F5','var(--text-muted)',''),...mk(cfg.improve,'#FEF0D5','var(--warnt)',luIcon('triangle-alert',11))];
+  const chips=[...mk(cfg.strength,'transparent','var(--okt)',luIcon('trending-up',12)),...mk(cfg.progress,'transparent','var(--text-muted)',''),...mk(cfg.improve,'transparent','var(--warnt)',luIcon('triangle-alert',11))];
   if(!chips.length)return '';
-  return `<div style="padding:11px 16px;background:var(--bg);border-top:1px solid rgba(15,48,74,.06);display:flex;gap:8px;flex-wrap:wrap">${chips.join('')}</div>`;
+  return `<div style="padding:11px 16px;border-top:1px solid var(--border);display:flex;gap:8px;flex-wrap:wrap">${chips.join('')}</div>`;
 }
 // 학부모 수업 탭: 이전 수업 기록 — 월별 묶음 컴팩트 타임라인 (모바일 우선)
 function _plRow(l){
@@ -257,12 +257,12 @@ function parentLessonList(les,showAll){
       <span style="font-size:var(--fs-md);font-weight:800;color:var(--text-muted)">${g.m?parseInt(g.m.slice(0,4))+'년 '+parseInt(g.m.slice(5,7))+'월':''}</span>
       <span style="font-size:var(--fs-md);color:var(--neutral)">수업 ${g.items.length}회</span>
     </div>
-    <div style="background:#fff;border:1px solid rgba(15,48,74,.07);border-radius:var(--r-chip);box-shadow:0 1px 4px rgba(15,48,74,.05);padding:2px 14px">
+    <div class="pp-pl-box">
       ${g.items.map(_plRow).join('')}
     </div>
   </div>`).join('');
   const remain=les.length-1-rest.length;
-  return `<div id="pl-wrap"><div style="display:flex;align-items:center;gap:6px;font-size:var(--fs-lg);font-weight:800;color:var(--navy);margin:6px 2px 11px">${luIcon('book-open',16,'color:var(--tealt)')}이전 수업 기록</div>${gs}
+  return `<div id="pl-wrap"><div class="pp-sec-t">이전 수업 기록</div>${gs}
   ${remain>0?`<button onclick="plShowAll()" style="width:100%;padding:11px;border:1.5px solid var(--border);border-radius:var(--r-chip);background:#fff;font-size:var(--fs-base);font-weight:700;color:var(--text-muted);cursor:pointer;font-family:var(--fb)">이전 기록 ${remain}건 더 보기</button>`:''}</div>`;
 }
 function plShowAll(){
@@ -308,8 +308,8 @@ async function ppPushToggle(){
   const s=DB.stus().find(x=>x.id===sid);
   const ok=await ppPushEnable(sid,(s&&s.name)||'','parent',permReq);
   if(ok){
-    toast('숙제 알림을 켰어요 🔔');
-    try{(await navigator.serviceWorker.ready).showNotification('알림이 켜졌어요 🔔',
+    toast('숙제 알림을 켰어요');
+    try{(await navigator.serviceWorker.ready).showNotification('알림이 켜졌어요',
       {body:((s&&s.name)||'아이')+((typeof ppJosa==='function')?ppJosa((s&&s.name)||'아이','이','가'):'이(가)')+' 숙제를 안 한 날 저녁에 알려드릴게요.',icon:'icons/icon-192.png?v=3',tag:'pp-hw'});}catch(e){}
   }
   _ppPushRow();
@@ -402,7 +402,7 @@ async function loadParent(sid){
   if(pendingCount)notifItems.push(`미완료 숙제 ${pendingCount}개`);
   // 줄·카드마다 바로 붙이지 않고 변수에 담았다가 아래에서 순서대로 놓는다 (2026-11-14):
   // 공지 → 새 업데이트 → 숙제 → 최근 수업 → 한 달 요약 → 단계 안내 → 이번 달 현황 → 이전 기록
-  const notifHtml=notifItems.length?`<div style="background:var(--bg),rgba(27,94,74,.15));border:1px solid rgba(27,94,74,.3);border-radius:var(--r-card);padding:10px 14px;margin-bottom:10px;display:flex;align-items:center;gap:8px;font-size:var(--fs-md);font-weight:600;color:var(--tealt)">${luIcon('sparkles',14)||''} 새 업데이트: ${notifItems.join(' · ')}</div>`:'';
+  const notifHtml=notifItems.length?`<div class="pp-notif">새 업데이트: ${notifItems.join(' · ')}</div>`:'';
   localStorage.setItem(lastVisitKey,todayIso);
 
   // ── 숙제 (수업 탭 맨 위) ─────────────────────────────────────
@@ -439,14 +439,14 @@ async function loadParent(sid){
     const tDone=td.filter(x=>x.done).length;
     const allDone=td.length>0&&tDone>=td.length;
     const head=td.length
-      ?(allDone?'<span style="font-size:var(--fs-sm);color:var(--okt);font-weight:700">오늘 몫 완료 ✓</span>'
+      ?(allDone?'<span style="font-size:var(--fs-sm);color:var(--okt);font-weight:700">오늘 몫 완료</span>'
                :`<span style="font-size:var(--fs-md);color:var(--badt);font-weight:700">오늘 숙제 ${tDone}/${td.length}</span>`)
       :(assigns.length?`<span style="font-size:var(--fs-sm);color:var(--badt);font-weight:700">남은 숙제 ${assigns.length}개</span>`
                       :'<span style="font-size:var(--fs-sm);color:var(--slate);font-weight:700">오늘 숙제 없어요</span>');
     const tdRow=x=>{
       const sub=_hwSub(_hwLbl(x.a),[x.sc&&x.sc.book,x.sc&&(((typeof ppRnText==='function')&&ppRnText(x.a,x.sc,'unit'))||x.sc.unit),!x.sc&&x.a.range]);
       return `<div style="display:flex;align-items:baseline;gap:7px;padding:5px 0;border-bottom:1px solid var(--border);font-size:var(--fs-base);line-height:1.5">
-        <span style="flex-shrink:0;font-size:var(--fs-md);color:${x.done?'var(--okt)':'var(--badt)'};font-weight:700">${x.done?'✓':'·'}</span>
+        <span style="flex-shrink:0;font-size:var(--fs-md);color:${x.done?'var(--okt)':'var(--badt)'};font-weight:700">${x.done?(luIcon('check',14)||'완료'):'·'}</span>
         <span style="min-width:0;color:${x.done?'var(--slate)':'var(--navy)'};${x.done?'text-decoration:line-through':''}">${escAttr(_hwLbl(x.a))}${sub?` <span class="p-dim">${escAttr(sub)}</span>`:''}</span>
       </div>`;
     };
@@ -467,7 +467,7 @@ async function loadParent(sid){
       <div class="ch"><span class="ct">${luIcon('clipboard-list',16)}숙제</span><span style="margin-left:auto">${head}</span></div>
       <div class="cb" style="padding:12px 16px">
         ${td.length?td.map(tdRow).join(''):`<div style="font-size:var(--fs-base);color:var(--slate);line-height:1.7">오늘 낼 숙제가 없어요.</div>`}
-        ${allDone?`<div style="font-size:var(--fs-base);color:var(--okt);font-weight:700;margin-top:8px">오늘 할 숙제는 다 했어요 👏</div>`:''}
+        ${allDone?`<div style="font-size:var(--fs-base);color:var(--okt);font-weight:700;margin-top:8px">오늘 할 숙제는 다 했어요</div>`:''}
         ${odHtml}
         ${restHtml}
       </div>
@@ -496,13 +496,14 @@ async function loadParent(sid){
     else if(lesChange>0)summary='꾸준히 나오며 잘 성장하고 있어요.';
     else if(avgScore!=null&&avgScore>=80)summary='이번 달도 안정적으로 잘 해주고 있어요.';
     else summary='이번 달도 성실하게 함께하고 있어요.';
-    heroHtml=`<div style="background:var(--bg);border:1px solid rgba(27,94,74,.18);border-radius:var(--r-card-lg);padding:18px;margin-bottom:14px">
-      <div style="font-size:var(--fs-base);color:var(--tealt);font-weight:700;margin-bottom:3px">${today.getMonth()+1}월 한 달, ${givenName}${josa(givenName)}</div>
-      <div style="font-size:var(--fs-lg);font-weight:700;color:var(--text);line-height:1.55;margin-bottom:14px">${summary}</div>
-      <div style="display:flex;gap:10px">
-        <div style="flex:1;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-card);padding:14px 10px;text-align:left"><div class="mono" style="font-size:var(--fs-2xl);font-weight:700;color:var(--navy)">${thisMonthLes.length}<span style="font-size:var(--fs-md);color:var(--neutral);font-weight:600">회</span></div><div style="font-size:var(--fs-md);color:var(--neutral);margin-top:2px">수업</div></div>
-        <div style="flex:1;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-card);padding:14px 10px;text-align:left"><div class="mono" style="font-size:var(--fs-2xl);font-weight:700;color:var(--tealt)">${avgScore!=null?avgScore+'<span style="font-size:var(--fs-md);color:var(--neutral);font-weight:600">점</span>':'—'}</div><div style="font-size:var(--fs-md);color:var(--neutral);margin-top:2px">평균 점수</div></div>
-        <div style="flex:1;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-card);padding:14px 10px;text-align:left"><div class="mono" style="font-size:var(--fs-2xl);font-weight:700;color:var(--okt)">${readBooks}<span style="font-size:var(--fs-md);color:var(--neutral);font-weight:600">권</span></div><div style="font-size:var(--fs-md);color:var(--neutral);margin-top:2px">읽은 책 누적</div></div>
+    // 학습 리포트의 숫자 띠 꼴 — 세로 가는 선으로 나눔 · 숫자는 Libre Caslon Text · 상자 없음 (feat/parent-brand)
+    heroHtml=`<div class="pp-hero2">
+      <div class="pp-hero2-k">${today.getMonth()+1}월 한 달, ${givenName}${josa(givenName)}</div>
+      <div class="pp-hero2-s">${summary}</div>
+      <div class="pp-nums">
+        <div><b>${thisMonthLes.length}<small>회</small></b><span>수업</span></div>
+        <div><b>${avgScore!=null?avgScore+'<small>점</small>':'—'}</b><span>평균 점수</span></div>
+        <div><b>${readBooks}<small>권</small></b><span>읽은 책 누적</span></div>
       </div>
     </div>`;
   }
@@ -514,7 +515,7 @@ async function loadParent(sid){
     skipHtml=`<div class="card">
       <div class="ch"><span class="ct">${luIcon('megaphone',16)}휴강 안내</span></div>
       <div class="cb" style="padding:12px 16px">
-        <div style="font-size:var(--fs-base);color:var(--navy);line-height:1.85"><b>${skipDatesLbl(upSkips)}</b>은 수업이 없습니다. 숙제는 평소처럼 챙겨봐 주시면 감사하겠습니다 🙏</div>
+        <div style="font-size:var(--fs-base);color:var(--navy);line-height:1.85"><b>${skipDatesLbl(upSkips)}</b>은 수업이 없습니다. 숙제는 평소처럼 챙겨봐 주시면 감사하겠습니다.</div>
       </div>
     </div>`;
   }
@@ -550,8 +551,8 @@ async function loadParent(sid){
           :''}`}
         <div style="margin-top:10px;display:flex;justify-content:flex-end">
           <button id="p-ack-btn" class="p-ack" onclick="parentAckLesson('${sid}','${latLes.id}')"
-            style="background:none;border:1.5px solid ${isAcked?'var(--okt)':'var(--border)'};border-radius:var(--r-card-lg);padding:4px 12px;font-size:var(--fs-md);cursor:pointer;color:${isAcked?'var(--okt)':'var(--slate)'};font-family:var(--fb);display:flex;align-items:center;gap:4px">
-            ${isAcked?'✓ 확인했습니다':'👍 확인했습니다'}
+            style="background:none;border:1.5px solid ${isAcked?'var(--okt)':'var(--border)'};border-radius:var(--r-card-lg);padding:4px 14px;min-height:44px;font-size:var(--fs-md);cursor:pointer;color:${isAcked?'var(--okt)':'var(--slate)'};font-family:var(--fb);display:flex;align-items:center;gap:4px">
+            ${isAcked?(luIcon('check',14)||'')+' 확인했습니다':'확인했습니다'}
           </button>
         </div>
       </div>
@@ -620,9 +621,9 @@ async function loadParent(sid){
         return (latTst.date||'')+' · '+kind+(st&&st.k!=='none'?' · '+(st.labelP||st.label):'');
       })()}</span></div>
       <div class="cb" style="padding:14px 18px">
-        <div style="background:var(--bg);border:1px solid rgba(27,94,74,.18);border-radius:var(--r-chip);padding:15px 16px;margin-bottom:15px;display:flex;align-items:center;justify-content:space-between">
-          <div><div style="font-size:var(--fs-base);color:var(--tealt);font-weight:700">최근 단어 테스트</div><div style="font-size:var(--fs-sm);color:var(--text-muted);margin-top:2px">${latTst.date||''}</div></div>
-          <div style="text-align:right"><div style="font-size:30px;font-weight:800;color:var(--tealt);line-height:1;font-family:var(--fd)">${vp}<span style="font-size:var(--fs-lg)">%</span></div>${vChange!=null?`<div style="font-size:var(--fs-md);font-weight:700;color:${vChange>=0?'var(--okt)':'var(--warnt)'};margin-top:3px">${vChange>=0?'▲':'▼'} ${Math.abs(vChange)}</div>`:''}</div>
+        <div class="pp-tst-top">
+          <div><div style="font-size:var(--fs-base);color:var(--text);font-weight:600">최근 단어 테스트</div><div style="font-size:var(--fs-sm);color:var(--text-muted);margin-top:2px">${latTst.date||''}</div></div>
+          <div style="text-align:right"><div class="pp-num-big">${vp}<span style="font-size:var(--fs-lg)">%</span></div>${vChange!=null?`<div style="font-size:var(--fs-md);font-weight:700;color:${vChange>=0?'var(--okt)':'var(--warnt)'};margin-top:3px">${vChange>=0?'▲':'▼'} ${Math.abs(vChange)}</div>`:''}</div>
         </div>
         ${scoreBar('단어',vp,vChange)}
         ${(latTst.grammarTotal||0)>0?scoreBar('어법',gp,null):''}
@@ -700,12 +701,12 @@ async function loadParent(sid){
     let statsRow='';
     if(showStats){
       // 작은 글이 rgba(0,0,0,.3)(2.2:1) 이라 읽히지 않았다 — 토큰 색으로 올렸다 (2026-11-14)
-      const statItem=(val,lbl,sub)=>`<div style="flex:1;text-align:center;padding:8px 6px;background:rgba(27,94,74,.06);border-radius:var(--r-card)"><div style="font-size:var(--fs-2xl);font-weight:700;color:var(--teal)">${val}</div><div style="font-size:var(--fs-sm);color:var(--text-muted);margin-top:2px">${lbl}</div>${sub?`<div style="font-size:var(--fs-xs);color:var(--text-muted);margin-top:1px;line-height:1.35">${sub}</div>`:''}</div>`;
+      const statItem=(val,lbl,sub)=>`<div><b>${val}</b><div style="font-size:var(--fs-sm);color:var(--text-muted);margin-top:2px">${lbl}</div>${sub?`<div style="font-size:var(--fs-xs);color:var(--text-muted);margin-top:1px;line-height:1.35">${sub}</div>`:''}</div>`;
       const items=[];
       if(totalVocab>0)items.push(statItem(masteredVocab,'단어 마스터',totalVocab+'개 중 · 세 번 맞힌 단어'));
       if(rds.length>0)items.push(statItem(booksThisMonth,'이번 달 독서',rds.filter(r=>(r.date||'').startsWith(lastMonthStr)&&(r.date||'').slice(8,10)<=_dayNow).length+'권 · 지난달 이맘때'));
       if(rds.length>0)items.push(statItem(rds.length,'누적 독서',''));
-      statsRow=`<div style="display:flex;gap:10px;${showChart?'margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid var(--border)':''}">${items.join('')}</div>`;
+      statsRow=`<div class="pp-nums pp-nums-c" style="${showChart?'margin-bottom:12px;':''}">${items.join('')}</div>`;
     }
     secScore+=`<div class="card">
       <div class="ch"><span class="ct">${luIcon('chart-line',16)}성장 기록</span></div>
@@ -731,11 +732,11 @@ async function loadParent(sid){
         <div class="ig-strip">
           ${logs.map(l=>{const imgs=logImgs(l);const first=imgs[0]||'';return `<div class="ig-card">
             <div class="ig-ph" onclick="openLbLog('${l.id}')">
-              ${first?`<img src="${first}" loading="lazy" onerror="this.style.display='none'">`:`<div style="display:flex;align-items:center;justify-content:center;height:100%;font-size:28px">📷</div>`}
+              ${first?`<img src="${first}" loading="lazy" onerror="this.style.display='none'">`:`<div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--text-muted)">${luIcon('camera',24)||''}</div>`}
               ${imgs.length>1?`<div class="rdlog-multi">${luIcon('file-text',15)||''} 1/${imgs.length}</div>`:''}
             </div>
             <div class="ig-body">
-              ${l.read?`<div class="ig-like on">❤️ 완독</div>`:''}
+              ${l.read?`<div class="ig-like on">완독</div>`:''}
               ${l.bookTitle?`<div class="ig-title">${l.bookTitle}</div>`:''}
               <div class="ig-date">${l.date||''}</div>
             </div>
@@ -752,12 +753,12 @@ async function loadParent(sid){
     blocks+=`<div class="card">
       <div class="ch"><span class="ct">${luIcon('award',16)}획득 뱃지</span><span class="p-dim">${unlocked.length}개</span></div>
       <div class="cb" style="padding:12px 16px">
-        <div class="badge-row">${unlocked.map(b=>`<div class="achv-badge" style="padding:6px 8px;min-width:50px"><div class="icon" style="font-size:var(--fs-lg)">${b.icon}</div><div class="name" style="font-size:var(--fs-xs)">${b.name}</div></div>`).join('')}</div>
+        <div class="badge-row">${unlocked.map(b=>`<div class="achv-badge" style="padding:6px 8px;min-width:50px"><div class="icon" style="color:var(--text-muted)">${luIcon('award',18)||''}</div><div class="name" style="font-size:var(--fs-xs)">${b.name}</div></div>`).join('')}</div>
       </div>
     </div>`;
   }
   // 권유 줄을 닫아도 켜고 끄는 자리는 남는다 — 접히는 묶음이 없을 때는 맨 아래 한 줄로 (2026-11-14)
-  const _pushMini=`<div class="pp-push-mini" id="pp-push-mini"><span>${luIcon('bell',14)||'🔔'} 숙제 알림</span><span class="pp-push-mini-s">확인 중…</span><button class="btn bo bxxs" onclick="ppPushToggle()">켜기</button></div>`;
+  const _pushMini=`<div class="pp-push-mini" id="pp-push-mini"><span>${luIcon('bell',14)||''} 숙제 알림</span><span class="pp-push-mini-s">확인 중…</span><button class="btn bo bxxs" onclick="ppPushToggle()">켜기</button></div>`;
   if(blocks.length>_archFrom){
     blocks=blocks.slice(0,_archFrom)
       +`<details class="pp-fold"><summary class="pp-fold-sum">${luIcon('book-open',15)||''} 학습 기록 모아보기 <span style="font-weight:400;color:var(--slate)">읽은 책 · 리딩로그 · 뱃지</span></summary><div class="pp-fold-body">`
@@ -780,11 +781,11 @@ async function loadParent(sid){
       <div><div class="cb" style="padding:12px 16px">
         <div>
           <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border)"><span class="pay-label">월 수업료</span><span class="pay-value">${fee?fee.toLocaleString()+'원':'미설정'}</span></div>
-          <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border)"><span class="pay-label">정기 결제일</span><span class="pay-value${isOverdue?' pay-due':''}">${nextPayDate}${isOverdue?' ⚠️':''}</span></div>
+          <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border)"><span class="pay-label">정기 결제일</span><span class="pay-value${isOverdue?' pay-due':''}">${nextPayDate}${isOverdue?' · 지남':''}</span></div>
           <div style="display:flex;justify-content:space-between;padding:6px 0${acct.bank||acct.number||payments.length?';border-bottom:1px solid var(--border)':''}"><span class="pay-label">최근 결제</span><span class="pay-value pay-ok" style="font-size:var(--fs-md)">${lastPay?lastPay.date+' · '+Number(lastPay.amt).toLocaleString()+'원':'기록 없음'}</span></div>
         </div>
         ${acct.bank||acct.number?`<div class="acct-box" style="margin-top:10px;margin-bottom:0">
-          <h3>🏦 납부 계좌</h3>
+          <h3>납부 계좌</h3>
           ${acct.bank?`<div class="acct-row"><span class="acct-label">은행</span><span class="acct-value">${acct.bank}</span></div>`:''}
           ${acct.number?`<div class="acct-row"><span class="acct-label">계좌번호</span><span class="acct-value" style="font-family:var(--fm)">${acct.number}</span></div>`:''}
           ${acct.name?`<div class="acct-row"><span class="acct-label">예금주</span><span class="acct-value">${acct.name}</span></div>`:''}
@@ -823,7 +824,7 @@ async function loadParent(sid){
             </summary>
             <div style="padding:12px 16px;padding-top:0">
               ${(r.metrics&&typeof ppMetricsHtml==='function')?ppMetricsHtml(r.metrics):''}
-              <div style="font-size:var(--fs-base);line-height:1.85;color:var(--navy);white-space:pre-wrap">${r.final||r.draft||''}</div>
+              <div class="pp-tnote">${r.final||r.draft||''}</div>
               <div style="display:flex;justify-content:flex-end;margin-top:12px">
                 <button onclick="printReport('${sid}','${r.month}')" style="display:inline-flex;align-items:center;gap:5px;padding:8px 14px;background:var(--surface);border:1.5px solid var(--border);border-radius:var(--rs);font-family:var(--fb);font-size:var(--fs-md);font-weight:700;color:var(--navy);cursor:pointer">${luIcon('printer',14)||''} 이 달 리포트 인쇄</button>
               </div>
@@ -839,7 +840,7 @@ async function loadParent(sid){
       <div style="font-size:34px;margin-bottom:10px">${luIcon('message-circle',15)||''}</div>
       <div style="font-size:var(--fs-lg);font-weight:800;color:var(--navy);margin-bottom:6px">선생님께 문의하기</div>
       <div style="font-size:var(--fs-base);color:var(--slate);line-height:1.7;margin-bottom:18px">${(DB.kakao().openchat||DB.kakao().phone)?"수업·숙제·결제 등 궁금한 점이 있으면<br>카카오톡으로 편하게 물어보세요.":"카카오톡 문의가 아직 준비되지 않았습니다.<br>선생님에게 연락처를 확인해 주세요."}</div>
-      ${(DB.kakao().openchat||DB.kakao().phone)?`<button onclick="openParentMsgModal('${sid}')" style="width:100%;padding:13px;background:#FEE500;border:none;border-radius:var(--r-chip);font-family:var(--fb);font-size:var(--fs-lg);font-weight:800;cursor:pointer;color:#3C1E1E">💬 카카오톡으로 질문하기</button>`:""}
+      ${(DB.kakao().openchat||DB.kakao().phone)?`<button onclick="openParentMsgModal('${sid}')" style="width:100%;padding:13px;background:#FEE500;border:none;border-radius:var(--r-chip);font-family:var(--fb);font-size:var(--fs-lg);font-weight:800;cursor:pointer;color:#3C1E1E">카카오톡으로 질문하기</button>`:""}
     </div></div>`;
 
   // 점수 탭 빈 상태 — 네 블록(자체·내신·모의고사·NELT)이 모두 비었을 때만 (PARENT_SCORES_PLAN 3-4)
@@ -879,7 +880,7 @@ async function loadParent(sid){
       const recHtml=`<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">
         <div style="font-size:var(--fs-sm);font-weight:700;color:var(--slate);margin-bottom:8px">${luIcon('book',15)||''} 다음에 읽으면 좋을 책</div>
         ${recs.map(b=>`<div style="display:flex;align-items:center;gap:8px;padding:6px 0">
-          <span style="font-size:var(--fs-lg)">📚</span>
+          <span style="color:var(--text-muted)">${luIcon('book',16)||''}</span>
           <div>
             <div style="font-size:var(--fs-md);font-weight:600">${b.title}</div>
             <div class="p-dim">${b.series||''}${b.ar||b.arLevel?' · AR '+(b.ar||b.arLevel):''}</div>
@@ -916,7 +917,17 @@ function ppParentWeekBooks(sid){
   const titles=ppOrigBooks(wk).map(r=>r.title);
   const words=ppOrigCount(wk).words;
   return '<div class="pp-wk-books"><span class="pp-wk-l">이번 주</span> '+titles.slice(0,6).map(x=>escAttr(x)).join(' · ')
-    +(titles.length>6?' 외 '+(titles.length-6)+'권':'')+(words?' <span class="p-dim">· '+words.toLocaleString()+'단어</span>':'')+'</div>';
+    +(titles.length>6?'<span class="pp-wk-rest" hidden> · '+titles.slice(6).map(x=>escAttr(x)).join(' · ')+'</span>'
+      +' <button type="button" class="pp-wk-more" aria-expanded="false" data-more="외 '+(titles.length-6)+'권" onclick="ppWkMore(this)">외 '+(titles.length-6)+'권</button>':'')
+    +(words?' <span class="p-dim">· '+words.toLocaleString()+'단어</span>':'')+'</div>';
+}
+// '외 n권' ↔ '접기' — 나머지 제목을 펼친다 (feat/parent-brand)
+function ppWkMore(btn){
+  const box=btn&&btn.closest('.pp-wk-books');const r=box&&box.querySelector('.pp-wk-rest');if(!r)return;
+  const open=r.hasAttribute('hidden');
+  if(open)r.removeAttribute('hidden');else r.setAttribute('hidden','');
+  btn.setAttribute('aria-expanded',String(open));
+  btn.textContent=open?'접기':(btn.dataset.more||'더 보기');
 }
 function ppFindLib(rd,src){
   if(!rd)return null;
@@ -930,8 +941,8 @@ function ppBookCover(lib){
   const box='width:36px;height:48px;border-radius:var(--r-ctl);overflow:hidden;flex-shrink:0;background:var(--cream2);display:flex;align-items:center;justify-content:center;font-size:var(--fs-xl)';
   const url=lib&&lib.coverUrl;
   return `<div style="${box}">${url
-    ?`<img src="${url}" style="width:100%;height:100%;object-fit:cover" loading="lazy" onerror="this.replaceWith(document.createTextNode('📗'))">`
-    :'📖'}</div>`;
+    ?`<img src="${url}" style="width:100%;height:100%;object-fit:cover" loading="lazy" onerror="this.remove()">`
+    :(luIcon('book',18)||'')}</div>`;
 }
 function toggleAllBooks(){
   const el=document.getElementById('pp-bks-inner');if(!el)return;
@@ -967,11 +978,11 @@ function toggleAllLogs(){
   el.innerHTML=`<div class="ig-grid">${logs.map(l=>{const imgs=logImgs(l);const first=imgs[0]||'';return `
     <div class="ig-card">
       <div class="ig-ph" onclick="openLbLog('${l.id}')">
-        ${first?`<img src="${first}" alt="리딩로그" loading="lazy">`:'<div style="display:flex;align-items:center;justify-content:center;height:100%;font-size:28px">📝</div>'}
+        ${first?`<img src="${first}" alt="리딩로그" loading="lazy">`:'<div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--text-muted)">'+(luIcon('camera',24)||'')+'</div>'}
         ${imgs.length>1?`<div class="rdlog-multi">${luIcon('file-text',15)||''} 1/${imgs.length}</div>`:''}
       </div>
       <div class="ig-body">
-        ${l.read?`<div class="ig-like on">❤️ 완독</div>`:''}
+        ${l.read?`<div class="ig-like on">완독</div>`:''}
         ${l.bookTitle?`<div class="ig-title">${l.bookTitle}</div>`:''}
         <div class="ig-date">${l.date||''}</div>
       </div>
@@ -1051,11 +1062,11 @@ function renderArBadge(arData){
   let context='';
   const speed=Math.abs(diff)/months;
   if(diff>0){
-    if(speed>=0.3)context='🚀 매우 빠른 성장 속도';
-    else if(speed>=0.15)context='📈 꾸준한 성장 중';
-    else context='📖 안정적으로 수준 향상 중';
-  }else if(diff<0){context='💪 난이도 조정 필요할 수 있음';}
-  else{context='✅ 현재 수준 유지 중';}
+    if(speed>=0.3)context='매우 빠른 성장 속도';
+    else if(speed>=0.15)context='꾸준한 성장 중';
+    else context='안정적으로 수준 향상 중';
+  }else if(diff<0){context='난이도 조정 필요할 수 있음';}
+  else{context='현재 수준 유지 중';}
   let peer='';
   if(last>=5.0)peer=' · 초등 상위권';
   else if(last>=3.5)peer=' · 초등 중상';
@@ -1293,13 +1304,13 @@ async function parentAckLesson(sid,lesId){
   if(localStorage.getItem(ackKey))return;
   localStorage.setItem(ackKey,new Date().toISOString());
   const btn=document.getElementById('p-ack-btn');
-  if(btn){btn.style.borderColor='#047857';btn.style.color='#047857';btn.innerHTML='✓ 확인했습니다';}
+  if(btn){btn.style.borderColor='#047857';btn.style.color='#047857';btn.innerHTML=(luIcon('check',14)||'')+' 확인했습니다';}
   try{
     const msg={id:uid(),sid,from:'parent',text:'수업 내용을 확인했습니다 👍',lesId,date:ppToday(),type:'ack'};
     await supaUpsert('messages',msg.id,msg,sid);
     if(!_cache.messages)_cache.messages=[];
     _cache.messages.push(msg);
-    toast('확인 완료! 선생님께 전달됩니다 ✓');
+    toast('확인 완료! 선생님께 전달됩니다');
   }catch(e){console.warn('ack 저장 실패',e);}
 }
 
@@ -1371,7 +1382,7 @@ async function ppPaperCard(sid){
   const last=rows[0];
   const sk=Object.keys(last.bySkill||{}).filter(k=>(last.bySkill[k]||[0,0])[1]>0);
   el.innerHTML='<div class="pp-card" style="margin-bottom:14px">'+
-    '<div style="font-size:var(--fs-lg);font-weight:700;color:var(--navy);margin-bottom:2px">📄 시험지 결과</div>'+
+    '<div class="ct" style="margin-bottom:2px">시험지 결과</div>'+
     '<div style="font-size:var(--fs-md);color:var(--text-muted);margin-bottom:12px">'+esc(last.title||'')+' · '+esc(last.date||'')+'</div>'+
     '<div style="display:flex;align-items:baseline;gap:8px;margin-bottom:12px">'+
       '<span style="font-size:30px;font-weight:800;color:var(--navy);font-family:var(--fd)">'+pc(last.score,last.total)+'%</span>'+
@@ -1388,3 +1399,16 @@ async function ppPaperCard(sid){
       Math.round(rows.reduce((a,x)=>a+pc(x.score,x.total),0)/rows.length)+'%</div>'):'')+
   '</div>';
 }
+
+// ── 학부모 화면을 직결영어 모양으로 (2026-12-07 feat/parent-brand) ──
+// 공지 배너 글은 student.js 의 showParentNoticeBanner 가 그린다 — 그 함수는 고치지 않고, 그린 뒤 그림 문자만 뺀다(공지 자료는 그대로).
+(function(){
+  if(typeof showParentNoticeBanner!=='function'||typeof ppNoEmoji!=='function')return;
+  const _o=showParentNoticeBanner;
+  showParentNoticeBanner=function(){
+    const r=_o.apply(this,arguments);
+    const t=document.getElementById('parent-notice-text');
+    if(t&&t.textContent)t.textContent=ppNoEmoji(t.textContent);
+    return r;
+  };
+})();
