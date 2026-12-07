@@ -317,9 +317,10 @@ const NOBREAK = (sel) => {
     });
     ok('[3] 묶음 셋 단추', r.btns === 3, r.btns + '개');
     // 2026-11-28 수업 운영에 '앱 단어 학습' 카드가 하나 늘었다 (12 → 13)
-    ok('[3] 카드 13개가 어느 한 묶음에 꼭 한 번', r.cards === 13 && r.inOne === 13 && r.groups.reduce((a, b) => a + b, 0) === 14,
+    // 2026-12-07 수업 운영에 '종이 글' 카드가 하나 늘었다 (13 → 14, feat/paper-edit)
+    ok('[3] 카드 14개가 어느 한 묶음에 꼭 한 번', r.cards === 14 && r.inOne === 14 && r.groups.reduce((a, b) => a + b, 0) === 15,
       '카드 ' + r.cards + '개 · 묶음 안 ' + r.inOne + '개 · 묶음별 ' + r.groups.join('/') + ' (로그인 방식 줄 포함)');
-    ok('[3] 고른 묶음만 보인다', r.h.ops.vis === 4 && r.h.face.vis === 3 && r.h.adv.vis === 6,
+    ok('[3] 고른 묶음만 보인다', r.h.ops.vis === 5 && r.h.face.vis === 3 && r.h.adv.vis === 6,
       '수업 운영 ' + r.h.ops.vis + ' · 보이는 것 ' + r.h.face.vis + ' · 연결·고급 ' + r.h.adv.vis);
     ok("[3] 'auth_teacher_setup' 글이 화면에 없다", r.auth === false, '"' + r.authTxt.replace(/\n/g, ' ').slice(0, 70) + '"');
     ok("[3] '새로 생긴 것' 카드에 목록이 그려진다", r.wnRows > 0, r.wnRows + '줄');

@@ -1145,6 +1145,8 @@ async function loadAllData(bg,force){
     try{const jp=await supaGetSetting('jgPrepDays');if(jp!=null)_cache.settings.jgPrepDays=jp;}catch(e){}
     // 어휘 테스트 통과 기준 (없으면 기본 90% — ppVocabPassPct 가 판단)
     try{const vp=await supaGetSetting('vocabPassPct');if(vp!=null)_cache.settings.vocabPassPct=vp;}catch(e){}
+    // 종이 글의 기본값(앞으로 계속) — 없으면 PP_PAPER_TEXT 의 기본 글 (feat/paper-edit)
+    try{const pt=await supaGetSetting('paperText');if(pt&&typeof pt==='object')_cache.settings.paperText=pt;}catch(e){}
     // 앱 단어 학습 켜기/끄기 (없으면 'off' — ppWordAppOn 이 판단). 값이 바뀌면 화면을 다시 그린다.
     try{const wa=await supaGetSetting('wordApp');const was=_cache.settings.wordApp;
       if(wa==='on'||wa==='off')_cache.settings.wordApp=wa;   // 못 받으면(null) 기기에 있던 값을 그대로 쓴다

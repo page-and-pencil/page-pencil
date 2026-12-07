@@ -1180,15 +1180,27 @@ async function printReport(sidArg,month,opts){
   if(scoped&&!teacherComment)toast(`${periodLabel} 월간 리포트가 없어 선생님 글은 빼고 싣습니다`);
   // 숫자 띠 — ppMonthMetrics · ppOrigReads
   const mx=scoped?ppMonthMetrics(s,month):_prMetricsAll(s);
-  const cell=(v,unit,lbl,em)=>`<div><b>${v==null?'—':E(v)+(unit?`<small>${unit}</small>`:'')}</b><span>${lbl}</span><em>${v==null?'기록 없음':E(em)}</em></div>`;
-  const nums=[
-    cell(mx&&mx.att?mx.att.total:null,'회','수업',mx&&mx.att?'출석 '+mx.att.done+'회':''),
-    cell(mx&&mx.att?mx.att.pct:null,'%','출석률',mx&&mx.att?mx.att.total+'회 가운데 '+mx.att.done+'회':''),
-    cell(mx&&mx.hw?mx.hw.pct:null,'%','숙제',mx&&mx.hw?mx.hw.total+'개 가운데 '+mx.hw.done+'개':''),
-    cell(_orC.books||null,'권','읽은 원서','처음 '+_orC.first+'권, 다시 '+_orC.again+'권'),
-    (mx&&mx.vocab)?cell(mx.vocab.pct,'%','단어 테스트','시험 '+mx.vocab.total+'회')
-      :cell(_orC.words?_orC.words.toLocaleString('en-US'):null,'','읽은 단어','원서 본문 기준'),
-  ].join('');
+  // 종이의 글 — 이번 장만(그 달 리포트 줄의 paperTxt · 선생님이 미리 보기에서 고친 기기의 초안) > 앞으로 계속 > 기본 글 (feat/paper-edit)
+  // 학부모 · 학생이 여는 리포트는 리포트 줄의 글만 읽고, 고칠 수 없다(contenteditable 0).
+  const _rpKey='rp_'+sid+'_'+month;
+  const isT=!!document.getElementById('s-teacher')?.classList.contains('active');
+  const canEdit=!!(o.preview&&isT&&typeof ppPaperView==='function');
+  const _dr=(isT&&typeof ppeDraftGet==='function')?ppeDraftGet(_rpKey):null;
+  let _cleared=!!(_dr&&_dr._clear);
+  const sheet=Object.assign({},_cleared?{}:((_rpt&&_rpt.paperTxt)||{}),_dr||{});
+  delete sheet._clear;
+  const numsOf=O=>{
+    const P=(k,v)=>ppPT(k,v,O);
+    const cell=(v,unit,lk,emK,emV)=>`<div><b${O.ui?' data-pv="1"':''}>${v==null?'—':E(v)+(unit?`<small>${unit}</small>`:'')}</b><span>${P(lk)}</span><em>${v==null?P('rp.none'):(emK?P(emK,emV):'')}</em></div>`;
+    return [
+      cell(mx&&mx.att?mx.att.total:null,'회','rp.n1','rp.n1s',mx&&mx.att?{n:mx.att.done}:null),
+      cell(mx&&mx.att?mx.att.pct:null,'%','rp.n2','rp.n2s',mx&&mx.att?{n:mx.att.total,m:mx.att.done}:null),
+      cell(mx&&mx.hw?mx.hw.pct:null,'%','rp.n3','rp.n3s',mx&&mx.hw?{n:mx.hw.total,m:mx.hw.done}:null),
+      cell(_orC.books||null,'권','rp.n4','rp.n4s',{n:_orC.first,m:_orC.again}),
+      (mx&&mx.vocab)?cell(mx.vocab.pct,'%','rp.n5','rp.n5s',{n:mx.vocab.total})
+        :cell(_orC.words?_orC.words.toLocaleString('en-US'):null,'','rp.n5b','rp.n5bs',null),
+    ].join('');
+  };
   // 교재 진도 — 원서(_book)는 빼고 '읽은 원서' 에서. 단원은 교재 단원 순서로 이어지면 '부터 … 까지'
   const matMap={};
   les.slice().reverse().forEach(l=>{Object.entries(l.materials||{}).forEach(([k,v])=>{
@@ -1212,14 +1224,16 @@ async function printReport(sidArg,month,opts){
   const lvOf=r=>(typeof ppOrigStage==='function')?ppOrigStage(r):'';   // 단계 하나 — 리딩앤 단계 · AR · 시리즈 머리글자+숫자 level (묶음 이름은 쓰지 않는다)
   const firstKeys=new Set(_orR.filter(r=>r.first).map(r=>r.key));
   const bkCell=r=>`<div>${r.cover?`<img class="cv" src="${E(r.cover)}" alt="">`:'<i class="cv"></i>'}<span>${E(r.title)}<i>${E([lvOf(r),firstKeys.has(r.key)?'처음 읽음':'다시 읽음'].filter(Boolean).join(' '))}</i></span></div>`;
-  let moreLine='';
-  if(rds.length>12){
-    // 열두 권 밖의 책도 제목을 모두 — 네 칸 격자의 작은 글 (2026-12-07 feat/paper-brand [1-2c])
+  // 열두 권 밖의 책도 제목을 모두 — 네 칸 격자의 작은 글 (feat/paper-brand [1-2c]) · 글은 글 자리 (feat/paper-edit)
+  const moreLineOf=O=>{
+    if(rds.length<=12)return '';
     const cnt={};rds.forEach(r=>{const k=lvOf(r);if(k)cnt[k]=(cnt[k]||0)+1;});
     const top=Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0];
-    moreLine=`<p class="more-h">이 밖에 읽은 책</p><div class="bk2">${rds.slice(12).map(r=>`<span>${E(r.title)}</span>`).join('')}</div>`
-      +(top?`<p class="more">가장 많이 읽은 단계는 ${E(top[0])} 입니다.</p>`:'');
-  }
+    const mh=ppPaperT('rp.more',null,O.sheet),st=top?ppPaperT('rp.stage',{단계:top[0]},O.sheet):'';
+    return ((mh||O.ui)?`<p class="more-h">${ppPT('rp.more',null,O)}</p>`:'')
+      +`<div class="bk2">${rds.slice(12).map(r=>`<span>${E(r.title)}</span>`).join('')}</div>`
+      +(top&&(st||O.ui)?`<p class="more">${ppPT('rp.stage',{단계:top[0]},O)}</p>`:'');
+  };
   // 수업에서 본 모습 — 최근 세 번
   const cmtLes=les.filter(l=>(l.polishedCmt||l.cmt||'').trim()).slice(0,3);
   const dotDate=d=>{const p=String(d||'').split('-');return p.length===3?`${+p[1]}. ${+p[2]}.`:E(d);};
@@ -1228,13 +1242,16 @@ async function printReport(sidArg,month,opts){
   // 이번 달에 새로 이룬 것 — 그 달에 새로 받은 배지만 (날짜를 모르는 배지는 세지 않는다)
   const badgeN=(typeof getBadges==='function')?getBadges(sid).filter(b=>b.unlocked).length:0;
   const newB=scoped?_prNewBadges(sid,month):[];
-  const newLine=newB.length?newB.map(n=>`<b>${E(n)}</b>`).join(', ')+_prJosa(newB[newB.length-1])+' 이번 달에 넘었습니다. ':'';
   const cls=(DB.classes?DB.classes():[]).find(c=>c.active!==false&&(c.studentIds||[]).includes(sid));
   const t=ppToday().split('-');
   const pubDate=`${t[0]}. ${+t[1]}. ${+t[2]}.`;
   const whoR=[[s.grade||s.lv||'',s.school||''].filter(Boolean).join(' '),cls?[cls.name||'',(cls.days||[]).join(' ')].filter(Boolean).join(' '):'','펴낸 날 '+pubDate].filter(Boolean).map(E).join('<br>');
   // 공통 틀(PP_PAPER_CSS · 머리 · 이름 줄 · 꼬리)에 이 종이만의 크기를 얹는다 (2026-12-07 feat/paper-brand)
-  const html=`<!DOCTYPE html><html lang="ko"><head>
+  // 정해진 글은 글 자리(PP_PAPER_TEXT 의 rp.*) — 미리 보기(ui)에서는 눌러 고친다 (feat/paper-edit)
+  const build=ui=>{
+  const O={ui:!!ui,sheet},P=(k,v)=>ppPT(k,v,O);
+  const newLine=newB.length?ppPTH('rp.badgeNew',null,{배지:{text:newB.join(', '),html:newB.map(n=>`<b>${E(n)}</b>`).join(', ')}},O)+' ':'';
+  return `<!DOCTYPE html><html lang="ko"><head>
 ${ppPaperDocHead(s.name+' 학습 리포트',`
 :root{--paper:#F1EFEA}
 *{margin:0;padding:0;box-sizing:border-box}
@@ -1279,23 +1296,42 @@ td.k{width:15%;color:var(--sub)}td.b{width:37%;font-weight:600}td.u{color:var(--
 .pp-paper .foot{margin-top:22pt;padding-top:8pt}
 section{break-inside:avoid}
 `)}</head><body class="pp-paper"><div class="sheet">
-${ppPaperHead('학습 리포트')}
+${ppPaperHead('',Object.assign({dk:'rp.doc'},O))}
 ${ppPaperWho({small:periodLabel,title:s.name,rightHtml:whoR})}
-<div class="nums">${nums}</div>
-${teacherComment?`<section class="pr-note"><h2>선생님 글</h2><div class="note">${teacherComment.split(/\n{2,}/).map(p=>`<p>${E(p).replace(/\n/g,'<br>')}</p>`).join('')}</div><div class="sign">직결영어 선생님</div></section>`:''}
-${matRows?`<section class="pr-mat"><h2>교재 진도<small>${scoped?'이번 달':'지금까지'} 수업에서 나간 범위</small></h2><table><thead><tr><th>영역</th><th>교재</th><th>범위</th><th style="text-align:right">단원 수</th></tr></thead><tbody>${matRows}</tbody></table></section>`:''}
-${rds.length?`<section class="pr-books"><h2>읽은 원서<small>${rds.length}권, 최근에 읽은 순서</small></h2><div class="bk">${rds.slice(0,12).map(bkCell).join('')}</div>${moreLine}</section>`:''}
-${cmtLes.length?`<section class="pr-cm"><h2>수업에서 본 모습<small>최근 ${['','한','두','세'][cmtLes.length]} 번</small></h2><div class="cm">${cmtLes.map(l=>`<div><time>${dotDate(l.date)}</time><p>${E(l.polishedCmt||l.cmt).replace(/\n/g,'<br>')}</p></div>`).join('')}</div></section>`:''}
-${other.length?`<section class="pr-school"><h2>학교 시험</h2><table><tbody>${other.map(([k,v])=>`<tr><td class="k">${E(k)}</td><td class="u">${E(v)}</td></tr>`).join('')}</tbody></table></section>`:''}
-${badgeN?`<section class="pr-new"><h2>${scoped?'이번 달에 새로 이룬 것':'지금까지 이룬 것'}</h2><div class="new">${newLine}지금까지 받은 배지는 모두 ${badgeN}개입니다.</div></section>`:''}
-${ppPaperFoot('직결영어 '+periodLabel+' 학습 리포트')}
+<div class="nums">${numsOf(O)}</div>
+${teacherComment?`<section class="pr-note"><h2>${P('rp.h1')}</h2><div class="note"${ui?' data-act="rpEdit" title="누르면 리포트 편집기에서 고쳐요"':''}>${teacherComment.split(/\n{2,}/).map(p=>`<p>${E(p).replace(/\n/g,'<br>')}</p>`).join('')}</div>${(ppPaperT('rp.sign',null,sheet)||ui)?`<div class="sign">${P('rp.sign')}</div>`:''}</section>`:''}
+${matRows?`<section class="pr-mat"><h2>${P('rp.h2')}<small>${scoped?'이번 달':'지금까지'} 수업에서 나간 범위</small></h2><table><thead><tr><th>영역</th><th>교재</th><th>범위</th><th style="text-align:right">단원 수</th></tr></thead><tbody>${matRows}</tbody></table></section>`:''}
+${rds.length?`<section class="pr-books"><h2>${P('rp.h3')}<small>${rds.length}권, 최근에 읽은 순서</small></h2><div class="bk">${rds.slice(0,12).map(bkCell).join('')}</div>${moreLineOf(O)}</section>`:''}
+${cmtLes.length?`<section class="pr-cm"><h2>${P('rp.h4')}<small>최근 ${['','한','두','세'][cmtLes.length]} 번</small></h2><div class="cm">${cmtLes.map(l=>`<div${ui&&l.classId?` data-act="lesEdit" data-cid="${E(l.classId)}" data-ds="${E(l.date)}" title="누르면 수업 기록에서 고쳐요"`:''}><time>${dotDate(l.date)}</time><p>${E(l.polishedCmt||l.cmt).replace(/\n/g,'<br>')}</p></div>`).join('')}</div></section>`:''}
+${other.length?`<section class="pr-school"><h2>${P('rp.h5')}</h2><table><tbody>${other.map(([k,v])=>`<tr><td class="k">${E(k)}</td><td class="u">${E(v)}</td></tr>`).join('')}</tbody></table></section>`:''}
+${badgeN?`<section class="pr-new"><h2>${scoped?P('rp.h6'):P('rp.h6all')}</h2><div class="new">${newLine}${P('rp.badgeN',{n:badgeN})}</div></section>`:''}
+${ppPaperFoot('',Object.assign({fk:'rp.foot',vals:{기간:periodLabel}},O))}
 </div></body></html>`;
+  };
+  // 선생님의 [미리 보기] — 앱 안 창에서 글을 고친다. 선생님 글 · 수업 코멘트는 누르면 그 글을 고치는 지금의 창이 열린다
+  if(canEdit){
+    const save=()=>ppeDraftSet(_rpKey,_cleared?Object.assign({_clear:1},sheet):sheet);
+    ppPaperView({title:s.name+' 학습 리포트 미리 보기',build,
+      ctxOf:()=>({sheet,save,repaint:ppvPaint}),
+      onAct:el=>{const a=el.dataset.act;ppvClose();
+        if(a==='rpEdit'&&typeof openReportEditor==='function')openReportEditor(sid,month);
+        else if(a==='lesEdit'&&typeof openClassLessonEdit==='function')openClassLessonEdit(el.dataset.cid,el.dataset.ds);},
+      onPrint:()=>{ppvClose();printReport(sid,month,{});},
+      onReset:()=>{Object.keys(sheet).forEach(k=>{delete sheet[k];});_cleared=!!(_rpt&&_rpt.paperTxt);save();},
+      count:()=>ppeCount(sheet),maxPages:2,pageSel:'.sheet'});
+    return;
+  }
+  const html=build(false);
   const w=o.preview?window.open('','_blank'):window.open('','_blank','width=820,height=960');
   if(!w){toast('새 창이 막혔어요 — 팝업을 허용해 주세요');return;}
   w.document.write(html);
   w.document.close();
   if(o.preview)return;
   await ppPaperPrint(w);   // 글꼴이 다 온 뒤에 인쇄 (최대 3초)
+  // 선생님이 고친 '이번 장만' 글은 그 달 리포트 줄에 — 리포트 줄이 없으면 초안만 (리포트 줄을 새로 만들지 않는다)
+  if(isT&&_rpt&&_dr&&typeof saveReportToDB==='function'){
+    try{await saveReportToDB(sid,month,{paperTxt:sheet});ppeDraftSet(_rpKey,null);}catch(e){console.warn('paperTxt:',e);}
+  }
 }
 
 // ── PARENT ACK (수업 확인) ──
