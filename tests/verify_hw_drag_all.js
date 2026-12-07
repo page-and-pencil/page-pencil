@@ -47,6 +47,23 @@ const D = {
   lessons: [{ id: 'dg-l1', sid: 'dg-s1', classId: 'dg-c1', date: '2026-12-09', att: 'normal', materials: { grammar: { book: '지어낸 문법책', bookId: '', unit: 'U3' } } }],
   tests: [], readings: [], logs: [], vocab_cards: [], library: [], notices: [], homeworks: [], textbooks: [], messages: [], counsels: [],
 };
+// ── fix/hw-drag-polish — 둘째 학생 · 반 (앞 검사와 섞이지 않게) ──
+const A3D = ['2026-12-10', '2026-12-15', '2026-12-17', '2026-12-22', '2026-12-24', '2026-12-29', '2026-12-31', '2027-01-05'];
+const A4D = ['2026-11-04', '2026-11-09', '2026-11-11', '2026-11-16', '2026-11-18', '2026-11-23', '2026-11-25', '2026-11-30', '2026-12-02', '2026-12-07'];
+const S2 = {
+  students: [{ id: 'dg-s2', name: '지어낸둘째', grade: '초3', pin: '0002', fee: 0 }],
+  classes: [{ id: 'dg-c2', name: '보기반 손질', active: true, days: ['월', '수'], studentIds: ['dg-s2'], crossSkip: false, commonMaterials: { vocab: { book: '지어낸 그림 단어책', bookId: 'dg-tb1', unit: 'U1' } } }],
+  global_textbooks: [book('dg-tb3', '지어낸 달 단어책'), book('dg-tb4', '지어낸 해 단어책')],
+  assignments: [
+    { id: 'dg-a3', sid: 'dg-s2', category: 'recur', type: 'textbook', bookId: 'dg-tb3', bookTitle: '지어낸 달 단어책', recurRule: 'custom', recurDays: ['화', '목'], flex: true, classId: 'dg-c2', date: '2026-12-10', due: '2027-01-05', schedule: A3D.map((d, i) => ({ date: d, book: '지어낸 달 단어책', unit: U[i] })) },
+    { id: 'dg-a4', sid: 'dg-s2', category: 'recur', type: 'textbook', bookId: 'dg-tb4', bookTitle: '지어낸 해 단어책', recurRule: 'custom', recurDays: ['월', '수'], classId: 'dg-c2', date: '2026-11-04', due: '2026-12-07', schedule: A4D.map((d, i) => ({ date: d, book: '지어낸 해 단어책', unit: U[i], done: true, doneBy: 'student', doneAt: d + 'T10:00:00.000Z' })) },
+    { id: 'dg-r1', sid: 'dg-s2', category: 'recur', type: 'recur', bookTitle: '리딩앤 원서 읽기', recurRule: 'weekend', rnCount: 2, classId: 'dg-c2', date: '2026-12-12', due: '2026-12-13', schedule: [{ date: '2026-12-12', book: '리딩앤', unit: '', n: 2 }, { date: '2026-12-13', book: '리딩앤', unit: '', n: 2 }] },
+    { id: 'dg-r2', sid: 'dg-s2', category: 'recur', type: 'recur', bookTitle: '리딩앤 주말 원서', recurRule: 'custom', recurDays: ['토'], classId: 'dg-c2', date: '2026-12-12', due: '2026-12-12', schedule: [{ date: '2026-12-12', book: '리딩앤', unit: '', n: 1 }] },
+    { id: 'dg-x4', sid: 'dg-s2', category: 'vocab', type: 'textbook', bookTitle: '지어낸 하루 숙제', range: 'p.9', date: '2026-11-19', due: '2026-11-19' },
+    { id: 'dg-y1', sid: 'dg-s2', category: 'vocab', type: 'textbook', bookTitle: '지어낸 나눠 숙제', date: '2026-12-14', due: '2026-12-16', schedule: [{ date: '2026-12-14', book: '지어낸 나눠 숙제', unit: 'p.1' }, { date: '2026-12-16', book: '지어낸 나눠 숙제', unit: 'p.2' }] },
+  ],
+};
+Object.keys(S2).forEach(k => { D[k] = D[k].concat(S2[k]); });
 const writes = { by: {}, n: 0 };
 function serve(route) {
   const req = route.request(); const u = new URL(req.url());
@@ -451,6 +468,228 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
     await p2.evaluate(() => __undo());
     ok('390px [되돌리기] → 전과 같다', await p2.evaluate(d => __deep(__a('dg-w1')) === d, b2), '');
   }
+
+  console.log('\n[15] 달을 넘겨도 끌기가 끊기지 않는다 — 끌던 요소를 화면 밖 자리에 (fix/hw-drag-polish)');
+  const { page: p3 } = await mk();
+  await p3.evaluate(() => {
+    window.__calC = async (cid, sid, ym) => { swTab('t-class'); await new Promise(r => setTimeout(r, 200)); openClsDetail(cid); await new Promise(r => setTimeout(r, 300)); _pgHwStuId = sid; _pgCalMonth = ym; renderClsLessons(cid); await new Promise(r => setTimeout(r, 300)); };
+    window.__acal = async (sid, off) => { swTab('t-assign'); await new Promise(r => setTimeout(r, 300)); _hwCalStuId = sid; _assignCalOffset = off || 0; renderAssignCal(); await new Promise(r => setTimeout(r, 200)); };
+    // 끌기 시작 → nav() 로 달을 다시 그림 → 새 달 칸에 놓기 → dragend
+    window.__navDrag = async (src, nav, cellOf) => {
+      if (!src) return { no: 'src' };
+      const dt = new DataTransfer();
+      src.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }));
+      await nav(); await new Promise(r => setTimeout(r, 300));
+      const st = { conn: src.isConnected, kept: !!(src.closest && src.closest('#pp-drag-keep')), hw: !!_pgHwDrag, pg: !!_pgDrag };
+      const box = document.getElementById('pp-drag-keep'); st.box = box ? { w: box.offsetWidth, pe: getComputedStyle(box).pointerEvents, left: box.getBoundingClientRect().left } : null;
+      const cell = cellOf(); if (!cell) return Object.assign(st, { no: 'cell' });
+      const over = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }); cell.dispatchEvent(over); st.over = over.defaultPrevented;
+      cell.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+      await new Promise(r => setTimeout(r, 600));
+      st.connAfterDrop = src.isConnected;
+      src.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }));
+      await new Promise(r => setTimeout(r, 100));
+      st.gone = !src.isConnected && !document.getElementById('pp-drag-keep');
+      return st;
+    };
+  });
+  resetW();
+  let b3 = await p3.evaluate(() => __deep(__a('dg-y1')));
+  r = await p3.evaluate(async () => {
+    await __calC('dg-c2', 'dg-s2', '2026-12');
+    const st = await __navDrag(__row('dg-y1', '2026-12-16'), () => pgCalNav(1), () => __cell('2027-01-06'));
+    st.ln = __ln('dg-y1'); st.month = _pgCalMonth;
+    return st;
+  });
+  ok('진도 캘린더 — 숙제 줄을 끈 채 pgCalNav(1) → 끌던 줄이 문서 안(화면 밖 자리 · 폭 있음 · pointer-events 없음) · 끌기 값 그대로',
+    r.conn && r.kept && r.hw && r.box && r.box.w > 0 && r.box.pe === 'none' && r.box.left < -1000, JSON.stringify(r));
+  ok('  새 달 칸(1/6)에 놓으면 그 날짜로 · 쓰기 1건 · dragend 뒤 옮겨 둔 요소가 문서에 없다',
+    r.over && r.ln.includes('2027-01-06 p.2') && !r.ln.includes('2026-12-16 p.2') && writes.by.assignments === 1 && r.connAfterDrop && r.gone, JSON.stringify({ ln: r.ln, w: writes.by, gone: r.gone }));
+  await p3.evaluate(() => __undo());
+  ok('  [되돌리기] → 전과 같다', await p3.evaluate(d => __deep(__a('dg-y1')) === d, b3), '');
+
+  resetW();
+  r = await p3.evaluate(async () => {
+    await __calC('dg-c2', 'dg-s2', '2026-12');
+    const chip = document.querySelector('.pg-cal-card .pg-chip.ghost[ondragstart^="pgDragStart"]');
+    if (!chip) return { no: 'chip' };
+    const m = (chip.getAttribute('ondragstart') || '').match(/pgDragStart\(event,'([^']*)','([^']*)','([^']*)'/);
+    const st = await __navDrag(chip, () => pgCalNav(1), () => __cell('2027-01-13'));
+    const c = DB.classes().find(x => x.id === 'dg-c2');
+    st.pins = JSON.stringify(((c.progressAnchors || {})[m[2]] || {}).pins || []); st.unit = m[3];
+    return st;
+  });
+  ok('진도 칩(수업 예정)도 같은 도우미 — 달을 넘겨도 문서 안 · 1/13 에 놓으면 그 날로 옮겨지고(반 쓰기) dragend 뒤 사라짐',
+    r.conn && r.kept && r.pg && r.over && /2027-01-13/.test(r.pins || '') && (writes.by.classes || 0) >= 1 && r.gone, JSON.stringify(r));
+
+  resetW();
+  b3 = await p3.evaluate(() => __deep(__a('dg-y1')));
+  r = await p3.evaluate(async () => {
+    await __acal('dg-s2', 0);
+    const st = await __navDrag(__row('dg-y1', '2026-12-16', '#assign-cal'), () => assignCalMonth(1), () => __cell('2027-01-07', '#assign-cal'));
+    st.ln = __ln('dg-y1');
+    return st;
+  });
+  ok('숙제 탭 캘린더 — assignCalMonth(1) 뒤에도 끌던 줄이 문서 안 · 1/7 에 놓으면 옮겨지고 dragend 뒤 사라짐 · 쓰기 1건',
+    r.conn && r.kept && r.ln.includes('2027-01-07 p.2') && writes.by.assignments === 1 && r.gone, JSON.stringify({ ...r, ln: r.ln }));
+  await p3.evaluate(() => __undo());
+  ok('  [되돌리기] → 전과 같다', await p3.evaluate(d => __deep(__a('dg-y1')) === d, b3), '');
+  ok('mousedown 의 남은 값 지우기는 안전망으로 남아 있다', await p3.evaluate(() => { _pgHwDrag = { kind: 'line' }; document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); return _pgHwDrag === null; }));
+
+  console.log('\n[16] 하루짜리 단건은 옮겨도 하루짜리');
+  resetW();
+  b3 = await p3.evaluate(() => __deep(__a('dg-x4')));
+  r = await p3.evaluate(async () => {
+    await hwPlace({ kind: 'single', classId: 'dg-c2', aid: 'dg-x4', ds: '2026-11-19' }, '2026-11-24');
+    const a = __a('dg-x4');
+    return { days: hwDaysOf(a), date: a.date, date0: a.date0, due: a.due, note: __note() };
+  });
+  ok('낸 날 = 마감 11/19(20일 전)인 단건을 닷새 뒤 11/24 로 → hwDaysOf 는 그 날 하나 · date0 11/19 · 쓰기 1건',
+    JSON.stringify(r.days) === '["2026-11-24"]' && r.date === '2026-11-24' && r.date0 === '2026-11-19' && r.due === '2026-11-24' && writes.by.assignments === 1, JSON.stringify(r));
+  await p3.evaluate(() => __undo());
+  ok('  [되돌리기] → date · due · date0 전과 같다', await p3.evaluate(d => __deep(__a('dg-x4')) === d, b3), '');
+  r = await p3.evaluate(async () => {
+    await hwPlace({ kind: 'single', classId: 'dg-c2', aid: 'dg-x4', ds: '2026-11-19' }, '2026-11-24');
+    const mid = __deep(__a('dg-x4'));
+    await hwPlace({ kind: 'single', classId: 'dg-c2', aid: 'dg-x4', ds: '2026-11-24' }, '2026-11-28');
+    const a = __a('dg-x4');
+    const st = { days: hwDaysOf(a), date0: a.date0 };
+    await __undo();
+    st.back = __deep(__a('dg-x4')) === mid;
+    return st;
+  });
+  ok('  다시 옮겨도 date0 그대로(11/19) · 하루짜리 · [되돌리기] 는 바로 앞 상태로', JSON.stringify(r.days) === '["2026-11-28"]' && r.date0 === '2026-11-19' && r.back, JSON.stringify(r));
+
+  console.log('\n[17] 교재형 — 이미 세 단원인 날');
+  r = await p3.evaluate(async () => {
+    await hwCascade('dg-a3', { kind: 'more', date: '2026-12-17' }); await hwCascade('dg-a3', { kind: 'more', date: '2026-12-17' });
+    return __read('dg-a3').filter(x => x.startsWith('2026-12-17')).length;
+  });
+  ok('준비 — 12/17 에 세 단원', r === 3, String(r));
+  resetW();
+  r = await p3.evaluate(async () => {
+    document.getElementById('hf-note')?.remove();
+    const res = await hwPlace({ kind: 'line', classId: 'dg-c2', aid: 'dg-a3', ds: '2026-12-15', unit: 'U2' }, '2026-12-17');
+    return { res, note: __note(), btns: __btns() };
+  });
+  ok("세 단원인 12/17 에 U2 를 놓으면 쓰기 0건 · 알림 '12/17 은 이미 세 단원이에요' + [다음 낼 날에 놓기]",
+    !writes.n && /12\/17 은 이미 세 단원이에요/.test(r.note) && r.btns.includes('다음 낼 날에 놓기'), JSON.stringify({ ...r, w: writes.by }));
+  r = await p3.evaluate(async () => {
+    [...document.querySelectorAll('#hf-note button')].find(b => /다음 낼 날에 놓기/.test(b.textContent)).click();
+    await new Promise(r => setTimeout(r, 700));
+    return { read: __read('dg-a3'), note: __note() };
+  });
+  const dOf = (ln, u) => (ln.find(x => x.split(' ')[1] === u) || '').slice(0, 10);
+  ok('  [다음 낼 날에 놓기] → 다음 낼 요일(화 12/22)에 U2 · 뒤(U3)가 그 뒤로 이어진다 · 쓰기 1건',
+    dOf(r.read, 'U2') === '2026-12-22' && dOf(r.read, 'U3') > '2026-12-22' && writes.by.assignments === 1, JSON.stringify({ read: r.read.slice(0, 6), w: writes.by }));
+
+  console.log('\n[18] 남은 단원이 없는 교재형의 띠 칩을 지난 날에');
+  resetW();
+  r = await p3.evaluate(async () => {
+    document.getElementById('hf-note')?.remove();
+    await hwPlace({ kind: 'strip', classId: 'dg-c2', aid: 'dg-a4' }, '2026-12-03');
+    return { note: __note(), btns: __btns() };
+  });
+  ok("알림 띠 '남은 단원이 없어요' + [다음 교재 이어서 내기] · 쓰기 0건", /남은 단원이 없어요/.test(r.note) && r.btns.includes('다음 교재 이어서 내기') && !writes.n, JSON.stringify(r));
+
+  console.log('\n[19] 숙제 캘린더 — 앞 · 뒤 달 날짜 칸 · 묶인 앱 숙제 칩');
+  r = await p3.evaluate(async () => {
+    await __acal('dg-s2', 0);
+    const cells = [...document.querySelectorAll('#assign-cal .pg-cal-grid > .pg-cell')];
+    const om = __cell('2026-11-30', '#assign-cal');
+    return { n: cells.length, first: cells[0] && cells[0].dataset.ds, last: cells[cells.length - 1] && cells[cells.length - 1].dataset.ds,
+      blank: document.querySelectorAll('#assign-cal .pg-cal-grid > div:not(.pg-cell):not(.pg-cal-dow)').length,
+      om: om ? { cls: om.classList.contains('om'), lbl: om.querySelector('.pg-dnum').textContent } : null };
+  });
+  ok("12월 첫 주에 앞 달 칸(11/29 · 11/30 흐린 '11/30') · 마지막 주는 다음 달 칸(1/2)까지 · 빈 자리 0",
+    r.first === '2026-11-29' && r.last === '2027-01-02' && r.n % 7 === 0 && !r.blank && r.om && r.om.cls && r.om.lbl === '11/30', JSON.stringify(r));
+  resetW();
+  b3 = await p3.evaluate(() => __deep(__a('dg-y1')));
+  r = await p3.evaluate(async () => { const x = await __drag(__row('dg-y1', '2026-12-14', '#assign-cal'), __cell('2026-11-30', '#assign-cal')); return { x, ln: __ln('dg-y1'), there: !!__row('dg-y1', '2026-11-30', '#assign-cal') }; });
+  ok('  앞 달 칸(11/30)에 놓으면 그 날짜로 옮겨지고 그 칸에 보인다 · 쓰기 1건', r.ln.includes('2026-11-30 p.1') && r.there && writes.by.assignments === 1, JSON.stringify({ ...r, w: writes.by }));
+  await p3.evaluate(() => __undo());
+  ok('  [되돌리기] → 전과 같다', await p3.evaluate(d => __deep(__a('dg-y1')) === d, b3), '');
+  const g0 = await p3.evaluate(() => [__deep(__a('dg-r1')), __deep(__a('dg-r2'))]);
+  r = await p3.evaluate(async () => {
+    await __acal('dg-s2', 0);
+    const rows = [...document.querySelectorAll('#assign-cal .pg-cell[data-ds="2026-12-12"] .pg-hw-row')];
+    const row = rows.find(x => /hwGroupDragStart/.test(x.getAttribute('ondragstart') || ''));
+    if (!row) return { no: 'row', rows: rows.map(x => x.getAttribute('ondragstart')) };
+    row.click(); await new Promise(r => setTimeout(r, 150));
+    const menu = [...document.querySelectorAll('.pg-cell-menu .pg-menu-item')].map(b => b.innerText.replace(/\s+/g, ' ')); pgMenuClose();
+    return { n: rows.length, menu };
+  });
+  ok('묶인 칩 한 줄 · 줄 메뉴에 묶인 숙제 이름이 작은 글로', r.n === 1 && r.menu.some(t => /함께 옮겨요/.test(t) && /리딩앤 주말 원서/.test(t)), JSON.stringify(r));
+  resetW();
+  r = await p3.evaluate(async () => {
+    const row = [...document.querySelectorAll('#assign-cal .pg-cell[data-ds="2026-12-12"] .pg-hw-row')][0];
+    await __drag(row, __cell('2026-12-19', '#assign-cal'));
+    return { r1: __ln('dg-r1'), r2: __ln('dg-r2'), note: __note() };
+  });
+  ok("묶인 칩을 12/19 로 → 두 숙제의 12/12 줄이 함께 · 알림 '2줄' · 쓰기 2건",
+    r.r1.some(x => x.startsWith('2026-12-19')) && !r.r1.some(x => x.startsWith('2026-12-12')) && r.r2.some(x => x.startsWith('2026-12-19')) && /2줄/.test(r.note) && writes.by.assignments === 2, JSON.stringify({ ...r, w: writes.by }));
+  await p3.evaluate(() => __undo());
+  ok('  [되돌리기] 한 번에 둘 다 전과 같다', await p3.evaluate(g => __deep(__a('dg-r1')) === g[0] && __deep(__a('dg-r2')) === g[1], g0), '');
+  resetW();
+  r = await p3.evaluate(async () => {
+    await __acal('dg-s2', 0);
+    const row = [...document.querySelectorAll('#assign-cal .pg-cell[data-ds="2026-12-12"] .pg-hw-row')][0];
+    row.click(); await new Promise(r => setTimeout(r, 150));
+    [...document.querySelectorAll('.pg-cell-menu .pg-menu-item')].find(b => /다른 날로 옮기기/.test(b.innerText)).click(); await new Promise(r => setTimeout(r, 200));
+    const pick = !!_hwPick;
+    __cell('2026-12-13', '#assign-cal').click(); await new Promise(r => setTimeout(r, 600));
+    return { pick, r1: __ln('dg-r1'), r2: __ln('dg-r2'), note: __note() };
+  });
+  ok('  고르기(줄 메뉴 → 날짜 칸)도 같은 길 — 12/13 칸은 리딩앤 원서 읽기 줄이 있어 그 숙제는 그대로 · 다른 하나는 옮겨짐',
+    r.pick && r.r2.some(x => x.startsWith('2026-12-13')) && /1줄/.test(r.note) && /이미 있어/.test(r.note), JSON.stringify({ ...r, w: writes.by }));
+  await p3.evaluate(() => __undo());
+  ok('  [되돌리기] → 전과 같다', await p3.evaluate(g => __deep(__a('dg-r1')) === g[0] && __deep(__a('dg-r2')) === g[1], g0), '');
+
+  console.log('\n[20] 일정이 있는 그 밖의 종류 — 그 줄의 날짜만');
+  resetW();
+  b3 = await p3.evaluate(() => __deep(__a('dg-y1')));
+  r = await p3.evaluate(async () => {
+    document.getElementById('hf-note')?.remove();
+    await hwPlace({ kind: 'line', classId: 'dg-c2', aid: 'dg-y1', ds: '2026-12-14', unit: 'p.1' }, '2026-12-18');
+    const a = __a('dg-y1');
+    const st = { ln: __ln('dg-y1'), due: a.due, note: __note(), btns: __btns() };
+    await __undo();
+    await hwPlace({ kind: 'line', classId: 'dg-c2', aid: 'dg-y1', ds: '2026-12-14', unit: 'p.1' }, '2026-12-16');
+    st.dup = __note(); st.dupBtns = __btns();
+    return st;
+  });
+  ok("단원 숙제(일정 있음)의 줄 12/14 → 12/18 · 그 줄만 · 마감 12/18 · [되돌리기] · 쓰기 1건 ('숙제 고치기에서' 로 끝나지 않음)",
+    r.ln.join('|') === '2026-12-16 p.2|2026-12-18 p.1' && r.due === '2026-12-18' && r.btns.includes('되돌리기') && !r.btns.includes('앞으로 매주 이렇게') && writes.by.assignments === 2, JSON.stringify({ ...r, w: writes.by }));   // 옮기기 1 + 되돌리기 1
+  ok('  [되돌리기] → 전과 같다 · 줄이 있는 날(12/16)에 놓으면 겹침 알림', await p3.evaluate(d => __deep(__a('dg-y1')) === d, b3) && /이미 있어요/.test(r.dup) && r.dupBtns.includes('두 날 맞바꾸기'), JSON.stringify({ dup: r.dup, b: r.dupBtns }));
+
+  console.log('\n[21] 진도 칩 고르기 안내 — 알림 띠 + [취소] · Esc');
+  resetW();
+  r = await p3.evaluate(async () => {
+    await __calC('dg-c2', 'dg-s2', '2026-12');
+    const pick = () => [...document.querySelectorAll('.pg-cal-card .pg-chip.ghost[ondragstart^="pgDragStart"]')].find(x => (x.closest('.pg-cell') || {}).dataset.ds > '2026-12-09');
+    let chip = pick(); if (!chip) return { no: 'chip' };
+    const m = (chip.getAttribute('ondragstart') || '').match(/pgDragStart\(event,'([^']*)','([^']*)','([^']*)'/);
+    chip.click(); await new Promise(r => setTimeout(r, 450));
+    const st = { sel: !!_pgMoveSel, note: __note(), btns: __btns() };
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await new Promise(r => setTimeout(r, 50));
+    st.esc = !_pgMoveSel && !document.getElementById('hf-note');
+    chip = pick(); chip.click(); await new Promise(r => setTimeout(r, 450));
+    [...document.querySelectorAll('#hf-note button')].find(b => b.textContent.trim() === '취소').click(); await new Promise(r => setTimeout(r, 50));
+    st.cancel = !_pgMoveSel && !document.getElementById('hf-note') && !document.querySelector('.pg-chip.sel');
+    chip = pick(); chip.click(); await new Promise(r => setTimeout(r, 450));
+    pgCalNav(1); await new Promise(r => setTimeout(r, 200));
+    st.nav = !!_pgMoveSel && /옮길 날짜 칸을 누르세요/.test(__note());
+    __cell('2027-01-20').click(); await new Promise(r => setTimeout(r, 600));
+    const c = DB.classes().find(x => x.id === 'dg-c2');
+    st.pins = JSON.stringify(((c.progressAnchors || {})[m[2]] || {}).pins || []);
+    st.after = !_pgMoveSel && !document.getElementById('hf-note');
+    return st;
+  });
+  ok("진도 칩을 누르면 알림 띠 '옮길 날짜 칸을 누르세요' · '그 날 수업으로 기록' 한 줄 · [취소]",
+    r.sel && /옮길 날짜 칸을 누르세요/.test(r.note) && /그 날 수업으로 기록/.test(r.note) && r.btns.includes('취소'), JSON.stringify(r));
+  ok('  Esc 로 풀린다 · [취소] 로 풀린다', r.esc && r.cancel, JSON.stringify(r));
+  ok('  달을 넘겨도 고르기가 이어지고 날짜 칸(1/20)을 누르면 지금과 같은 결과(그 날로 옮김) · 띠가 닫힌다',
+    r.nav && /2027-01-20/.test(r.pins || '') && r.after && (writes.by.classes || 0) >= 1, JSON.stringify(r));
 
   console.log('\n콘솔 오류 ' + errs.length + '건' + (errs.length ? '\n  ' + errs.slice(0, 5).join('\n  ') : ''));
   ok('콘솔 오류 없음', errs.length === 0);

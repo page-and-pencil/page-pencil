@@ -269,9 +269,40 @@ function _hwNote(text,btns){
 //        strip  숙제 띠 칩                    → hwStripPlace (그 날 한 번 더 · 지난 날도)
 // 끌기(dragstart → drop)와 고르기(줄 메뉴 → 날짜 칸 누르기)가 같은 hwPlace 로 간다.
 let _pgHwDrag=null;
+// ── 끄는 동안 캘린더를 다시 그려도 끌던 요소가 문서에 남게 (2026-12-07 fix/hw-drag-polish) ──
+// 끌던 요소가 문서에서 빠지면 크롬은 drop · dragend 를 보내지 않는다(달을 넘긴 뒤 놓아도 안 옮겨지던 까닭).
+//  잡기   ppDragGrab(ev)  — dragstart 때 (숙제 줄 · 띠 칩 · 제안 줄 · 진도 칩 모두)
+//  옮겨 두기 ppDragKeep()  — 다시 그리기 직전 (renderClsLessons · renderAssignCal 맨 앞) — body 아래 화면 밖 자리로
+//  지우기 ppDragRelease() — dragend 때 · drop 뒤 1.5초 · 다음 누름(안전망)
+let _ppDragEl=null,_ppDragDropT=0;
+function ppDragGrab(ev){
+  ppDragRelease();
+  const el=ev&&((ev.currentTarget&&ev.currentTarget.nodeType===1)?ev.currentTarget:ev.target);
+  _ppDragEl=(el&&el.nodeType===1)?el:null;
+}
+function ppDragKeep(){
+  const el=_ppDragEl;if(!el||!el.isConnected)return;
+  let h=document.getElementById('pp-drag-keep');
+  if(h&&h.contains(el))return;
+  if(!h){
+    h=document.createElement('div');h.id='pp-drag-keep';h.setAttribute('aria-hidden','true');
+    h.style.cssText='position:fixed;left:-10000px;top:0;width:240px;pointer-events:none';   // 크기 0 이 아니라 화면 밖
+    document.body.appendChild(h);
+  }
+  h.appendChild(el);
+}
+function ppDragRelease(){
+  clearTimeout(_ppDragDropT);
+  _ppDragEl=null;
+  document.getElementById('pp-drag-keep')?.remove();
+}
+document.addEventListener('dragend',ppDragRelease);
+document.addEventListener('drop',()=>{clearTimeout(_ppDragDropT);_ppDragDropT=setTimeout(ppDragRelease,1500);},true);
+document.addEventListener('mousedown',()=>{if(document.getElementById('pp-drag-keep'))ppDragRelease();},true);
 function _hwDragBegin(ev,d,eff){
   if(ev&&ev.stopPropagation)ev.stopPropagation();
   try{if(typeof _pgDrag!=='undefined')_pgDrag=null;}catch(e){}   // 진도 칩 끌기와 섞이지 않게
+  ppDragGrab(ev);
   _pgHwDrag=d;
   try{ev.dataTransfer.setData('text/plain','hw');ev.dataTransfer.effectAllowed=eff||'move';}catch(e){}
 }
@@ -279,6 +310,8 @@ function hwRowDragStart(ev,classId,aid,ds,kind,unit){_hwDragBegin(ev,{kind:kind|
 function hwChipDragStart(ev,classId,aid,ds){_hwDragBegin(ev,{kind:'line',classId,aid,ds,unit:''});}   // 옛 이름
 function hwStripDragStart(ev,classId,aid){_hwDragBegin(ev,{kind:'strip',classId,aid,ds:''},'copy');}
 function hwSugDragStart(ev,classId,subject,book,bookId,unit,ds){_hwDragBegin(ev,{kind:'sug',classId,ds,aid:'',unit,sug:{subject,book,bookId,unit}},'copy');}
+// 숙제 캘린더에서 한 칩으로 묶인 앱 숙제 — 묶인 숙제의 그 날 줄을 모두 (fix/hw-drag-polish)
+function hwGroupDragStart(ev,classId,sid,ds,aids){_hwDragBegin(ev,{kind:'group',group:String(aids||'').split(',').filter(Boolean),classId,sid,ds});}
 function _hwOverClear(){document.querySelectorAll('.pg-cell.hw-over').forEach(x=>x.classList.remove('hw-over'));}
 // 끄는 동안 올린 칸에 테두리 (1px 진한 선 · 채움 없음)
 function hwCellOver(ev){
@@ -286,7 +319,7 @@ function hwCellOver(ev){
   if(el.classList.contains('hw-over'))return;
   _hwOverClear();el.classList.add('hw-over');
 }
-// 달을 넘겨 끌던 칩이 그려진 자리에서 사라지면 dragend 가 오지 않는다 — 남은 값은 다음 누름에서 지운다
+// 끌던 요소는 ppDragKeep 이 문서에 남겨 두므로 dragend 가 온다 — 다음 누름에서 지우기는 안전망으로만
 document.addEventListener('dragend',()=>{_hwOverClear();setTimeout(()=>{_pgHwDrag=null;},0);});
 document.addEventListener('mousedown',()=>{if(_pgHwDrag){_pgHwDrag=null;_hwOverClear();}},true);
 document.addEventListener('drop',()=>{setTimeout(_hwOverClear,0);},true);
@@ -315,6 +348,7 @@ function hwAssignNavOver(ev,dir){
 function hwPlace(d,to){
   if(!d||!to)return;
   if(d.multi)return hwMoveDay(d.sid,d.ds,to,d.classId);
+  if(d.group)return to===d.ds?null:hwMoveDay(d.sid,d.ds,to,d.classId,d.group);
   switch(d.kind){
     case 'strip':return hwStripPlace(d.aid,to);
     case 'sug':return hwSugPlace(d,to);
@@ -384,25 +418,26 @@ function _hwSortDue(a){
   if(a.auto&&!a.flex)a.auto=false;   // 자동 진행은 읽을 때 규칙대로 다시 깐다 — 손으로 옮기면 끈다 (hwMoveLine 과 같다)
 }
 // [1-2] 완료한 줄 — 그 줄의 date 만. done · doneBy · doneAt · read · n 그대로, 다른 줄의 날짜 · 단원도 그대로
-async function hwMoveDone(aid,from,to,unit){
+async function hwMoveDone(aid,from,to,unit,opts){
+  const q=!!(opts&&opts.quiet);
   const a=_hwFind(aid);if(!a||!to||to===from)return false;
-  if(a.category==='class5'){hwC5Note();return false;}
+  if(a.category==='class5'){if(!q)hwC5Note();return false;}
   if(_hwSb())return false;
   const sch=a.schedule||[];
   const line=sch.find(s=>s&&s.date===from&&s.done&&(!unit||String(s.unit||'')===String(unit)))||sch.find(s=>s&&s.date===from&&s.done)
     ||sch.find(s=>s&&s.date===from&&(!unit||String(s.unit||'')===String(unit)));   // 읽을 때만 완료(수업으로 확인)인 줄
-  if(!line){toast('옮길 수 있는 줄이 아니에요');return false;}
+  if(!line){if(!q)toast('옮길 수 있는 줄이 아니에요');return false;}
   const book=hwIsBookFlow(a),T=ppToday();
   if(!book){
     const other=sch.find(s=>s&&s!==line&&s.date===to&&ppHwStatusOf(a,s)!=='defer');
-    if(other){hwDupNote(a,line,other,from,to);return false;}
+    if(other){if(!q)hwDupNote(a,line,other,from,to);return 'dup';}
   }
   const full=_hwDeep(a);
   if(book&&a.flex){
     // 앞날의 줄 수는 그 날 몫(dayN)으로 지킨다 — 완료한 줄이 빠진 날을 다른 단원이 메우지 않게
     const cur=(_hwSchedOf(a)||[]).filter(s=>s&&!ppIsFlexDefer(s));
     const cnt=ds=>cur.filter(s=>s.date===ds).length;
-    if(to>=T&&cnt(to)>=3){toast('하루 세 단원까지 낼 수 있어요');return false;}
+    if(to>=T&&cnt(to)>=3){if(!q)_hwFullNote(a,'done',from,to,line.unit);return 'full';}
     a.dayN=Object.assign({},a.dayN||{});
     if(from>=T)a.dayN[from]=Math.max(0,cnt(from)-1);
     if(to>=T)a.dayN[to]=cnt(to)+1;
@@ -410,7 +445,28 @@ async function hwMoveDone(aid,from,to,unit){
   line.date=to;
   _hwSortDue(a);
   const nm=_hdpName(a)+(line.unit?' '+line.unit:'');
-  return _hwSaveFull(a,full,nm+' 완료한 줄 '+_hdpMD(from)+' → '+_hdpMD(to));
+  return _hwSaveFull(a,full,q?null:nm+' 완료한 줄 '+_hdpMD(from)+' → '+_hdpMD(to));
+}
+// [3] 교재형 — 놓은 날이 이미 세 단원이면 쓰지 않고 까닭 + [다음 낼 날에 놓기] (fix/hw-drag-polish)
+//  다음 낼 날 = 놓은 날 다음의 낼 요일 가운데 세 단원이 아닌 첫 날
+function _hwNextOpenDay(a,to){
+  const c=_hdpCls(a.sid);
+  const rc={days:(c&&c.days)||[],skipSet:new Set((c&&c.skipDates)||[]),extraSet:new Set((c&&c.extraDates)||[])};
+  const cur=(_hwSchedOf(a)||[]).filter(s=>s&&s.date&&!ppIsFlexDefer(s));
+  for(let ds=_ppAddDay(to),g=0;g<400;ds=_ppAddDay(ds),g++){
+    if(!ppHwDayHit(a,ds,rc))continue;
+    if(cur.filter(s=>s.date===ds).length<3)return ds;
+  }
+  return '';
+}
+function _hwFullNote(a,kind,from,to,unit){
+  const nx=_hwNextOpenDay(a,to);
+  const u=escJsA(String(unit||''));
+  const go=kind==='done'
+    ?"hwMoveDone('"+a.id+"','"+from+"','"+nx+"','"+u+"')"
+    :"hwMoveLine('"+a.id+"','"+from+"','"+nx+"',{unit:'"+u+"'})";
+  _hwNote(_hdpMD(to)+' 은 이미 세 단원이에요'+(nx?' · 다음 낼 날 '+_hdpMD(nx):''),
+    nx?[['다음 낼 날에 놓기',"document.getElementById('hf-note')?.remove();"+go]]:[]);
 }
 function _hwDayDiff(a,b){return Math.round((new Date(b+'T12:00:00')-new Date(a+'T12:00:00'))/864e5);}
 // [1-3] 일정 없는 숙제 — 하루에만 보이면 마감일을, 여러 날에 걸쳐 보이면 시작 · 마감을 같은 날 수만큼
@@ -429,8 +485,13 @@ async function hwMoveSingle(aid,grab,to){
     if(a.date)a.date=ppShiftDate(a.date,k);
     if(a.due)a.due=ppShiftDate(a.due,k);
   }else{
+    // 하루에만 보이던 단건은 옮긴 뒤에도 놓은 날 하루에만 — 낸 날이 새 마감일과 14일 안이면 낸 날을 마감일로,
+    // 처음 낸 날은 date0 에 한 번만 (fix/hw-drag-polish)
     a.due=to;
-    if(a.date&&a.date>to)a.date=to;
+    if(a.date&&a.date!==to&&(a.date>to||_hwDayDiff(a.date,to)<=PP_HW_SPAN_DAYS)){
+      if(a.date0===undefined)a.date0=a.date;
+      a.date=to;
+    }
   }
   const btns=(!a.completedAt&&a.due<ppToday())?[['완료로 표시',"hwMarkDoneSingle('"+a.id+"')"]]:[];
   return _hwSaveFull(a,full,_hdpName(a)+' 마감 '+_hdpMD(due0)+' → '+_hdpMD(a.due),btns);
@@ -479,13 +540,24 @@ async function hwStripPlace(aid,to){
   if(hwIsBookFlow(a)){
     // 다음 안 한 단원(앞날의 첫 안 한 줄)을 그 지난 날에 — 뒤는 한 칸씩 당겨진다
     const sc=(_hwSchedOf(a)||[]).find(s=>s&&s.date>=T&&hwMovable(s));
-    if(!sc){toast('앞날에 남은 단원이 없어요');return false;}
+    if(!sc){   // 토스트 대신 알림 띠 + [다음 교재 이어서 내기] (fix/hw-drag-polish)
+      _hwNote('남은 단원이 없어요 — '+_hdpName(a)+' 앞날 단원을 다 냈어요',
+        [['다음 교재 이어서 내기',"document.getElementById('hf-note')?.remove();hwNextBookOpen('"+a.sid+"','"+a.id+"')"]]);
+      return false;
+    }
     const r=await hwMoveLine(aid,sc.date,to,{unit:sc.unit});
     if(r===true)_hwNote(_hdpName(a)+' '+(sc.unit?sc.unit+' ':'')+_hdpMD(to)+' 에 넣었어요 · 지난 날이라 안 한 숙제로 보여요',
       [['되돌리기','hfUndo()'],['완료로 표시',"hwMarkDoneLine('"+a.id+"','"+to+"','"+escJsA(String(sc.unit||''))+"')"]]);
     return r;
   }
   return _hwAddLine(a,to);
+}
+// [다음 교재 이어서 내기] — 숙제 캘린더 띠의 [숙제 이어서 내기] 와 같은 hwContinueOpen
+function hwNextBookOpen(sid,aid){
+  const bn=((typeof ppHwBanner==='function')?ppHwBanner(sid):[]).find(b=>b&&b.kind!=='pick-next'&&b.tbId);
+  if(bn&&typeof hwContinueOpen==='function')return hwContinueOpen(sid,bn.tbId,bn.unit||'');
+  const a=_hwFind(aid);
+  if(typeof hwContinueOpen==='function')return hwContinueOpen(sid,(a&&a.bookId)||'','');
 }
 // 교재형이 아닌 반복 숙제에 줄 하나 더 (리딩앤이면 그 요일의 권수 n)
 async function _hwAddLine(a,ds){
@@ -554,13 +626,25 @@ function hwDayBulkLines(sid,ds){
   });
   return out;
 }
-async function hwMoveDay(sid,from,to,classId){
+// 묶인 숙제(aids)의 그 날 줄 — 안 한 줄 · 완료한 줄 (클래스5 · 연기 흔적은 빼고)
+function _hwGroupLines(aids,ds){
+  const out=[];
+  (aids||[]).forEach(id=>{
+    const a=_hwFind(id);if(!a||a._deleted||a.category==='class5')return;
+    (_hwSchedOf(a)||[]).forEach(s=>{if(s&&s.date===ds&&ppHwStatusOf(a,s)!=='defer')out.push({a,s});});
+  });
+  return out;
+}
+//  only: 묶인 숙제 id 목록 — 있으면 그 숙제들의 그 날 줄만 (숙제 캘린더의 묶인 앱 숙제 칩)
+async function hwMoveDay(sid,from,to,classId,only){
   if(!to||to===from)return false;
   if(_hwSb())return false;
-  const lines=hwDayBulkLines(sid,from);if(!lines.length){toast('옮길 숙제 줄이 없어요');return false;}
+  const grp=Array.isArray(only)&&only.length;
+  const linesOf=()=>grp?_hwGroupLines(only,from):hwDayBulkLines(sid,from);
+  const lines=linesOf();if(!lines.length){toast('옮길 숙제 줄이 없어요');return false;}
   const aids=[...new Set(lines.map(x=>x.a.id))];
   const snap=aids.map(id=>{const a=_hwFind(id);return {a,full:_hwDeep(a)};});
-  let dup=0;
+  let dup=0,full=0;
   for(const id of aids){
     for(let g=0;g<4;g++){
       const a=_hwFind(id);
@@ -568,18 +652,31 @@ async function hwMoveDay(sid,from,to,classId){
       if(!cur.length)break;
       const r=await hwMoveLine(id,from,to,{unit:cur[0].unit,quiet:true});
       if(r==='dup'){dup+=cur.length;break;}
+      if(r==='full'){full+=cur.length;break;}
       if(r!==true)break;
     }
+    if(grp){   // 묶인 칩은 완료한 줄도 함께 (완료 그대로)
+      for(let g=0;g<4;g++){
+        const a=_hwFind(id);
+        const dn=(_hwSchedOf(a)||[]).filter(s=>s&&s.date===from&&s.done&&ppHwStatusOf(a,s)!=='defer');
+        if(!dn.length)break;
+        const r=await hwMoveDone(id,from,to,dn[0].unit,{quiet:true});
+        if(r==='dup'){dup+=dn.length;break;}
+        if(r==='full'){full+=dn.length;break;}
+        if(r!==true)break;
+      }
+    }
   }
-  const left=hwDayBulkLines(sid,from).length;
+  const left=linesOf().length;
   const moved=lines.length-left;
   const ch=snap.filter(x=>JSON.stringify(x.a)!==JSON.stringify(x.full));
+  const why=(dup?' · '+dup+'줄은 그 날에 이미 있어 그대로 두었어요':'')+(full?' · '+full+'줄은 그 날이 세 단원이라 그대로 두었어요':'');
   document.getElementById('hf-note')?.remove();
-  if(!ch.length){_hfLast=null;_hwNote(_hdpMD(from)+' 숙제를 옮기지 못했어요'+(dup?' — '+dup+'줄은 그 날에 이미 있어 그대로 두었어요':''),[]);return false;}
+  if(!ch.length){_hfLast=null;_hwNote(_hdpMD(from)+' 숙제를 옮기지 못했어요'+why,[]);return false;}
   const c=classId||(_hdpCls(sid)||{}).id;
   _hfLast={items:ch.map(x=>({classId:c,a:x.a,full:x.full})),at:Date.now()};
   _hfAfter(c);
-  _hwNote(_hdpMD(from)+' 숙제 '+moved+'줄 → '+_hdpMD(to)+(dup?' · '+dup+'줄은 그 날에 이미 있어 그대로 두었어요':''),[['되돌리기','hfUndo()']]);
+  _hwNote(_hdpMD(from)+' 숙제 '+moved+'줄 → '+_hdpMD(to)+why,[['되돌리기','hfUndo()']]);
   return true;
 }
 // ── [5] 끌지 않고 옮기기 — 줄 메뉴 '다른 날로 옮기기' → 날짜 칸 누르기 (진도 칩의 pgChipTap 과 같은 꼴) ──
@@ -660,16 +757,17 @@ async function hwMoveLine(aid,from,to,opts){
   const a=(_cache.assignments||[]).find(x=>x.id===aid);if(!a||!to||to===from)return false;
   const say=m=>{if(!o.quiet)toast(m);};
   if(a.category==='class5'){if(!o.quiet)hwC5Note();return false;}
-  if(a.category!=='recur'||!(a.schedule||[]).length){
-    if(!(a.schedule||[]).length&&!o.quiet)return hwMoveSingle(aid,from,to);   // 일정 없는 숙제는 마감일을 (feat/hw-drag-all)
+  if(!(a.schedule||[]).length){
+    if(!o.quiet)return hwMoveSingle(aid,from,to);   // 일정 없는 숙제는 마감일을 (feat/hw-drag-all)
     say('날짜는 숙제 고치기에서 바꿔요');return false;
   }
+  // 일정이 있는 반복 · 클래스5 가 아닌 종류도 반복 숙제처럼 '그 줄의 날짜만' (fix/hw-drag-polish)
   if(typeof ppSandbox==='function'&&ppSandbox()){say('체험 모드에서는 저장하지 않아요');return false;}
   const T=ppToday();
   if(hwIsBookFlow(a)){
     const cur=_hwSchedOf(a)||[];
     const sc=cur.find(s=>s&&s.date===from&&hwMovable(s)&&(!o.unit||String(s.unit||'')===String(o.unit)));if(!sc){say('옮길 수 있는 줄이 아니에요');return false;}
-    if(cur.filter(s=>s&&s.date===to&&!ppIsFlexDefer(s)).length>=3){say('하루 세 단원까지 낼 수 있어요');return 'full';}
+    if(cur.filter(s=>s&&s.date===to&&!ppIsFlexDefer(s)).length>=3){if(!o.quiet)_hwFullNote(a,'line',from,to,sc.unit);return 'full';}
     // 기본은 이 줄부터 뒤까지 함께 — 낸 요일대로 차례로 (2026-12-06 feat/hw-cascade)
     if(typeof ppHwCascadePlan==='function')return await hwCascade(aid,{kind:'move',unit:sc.unit,from,to,only:!!o.only,quiet:!!o.quiet});
     const unit=sc.unit,book=sc.book||a.bookTitle||'';
@@ -768,7 +866,7 @@ function _hwMoveNote(a,from,to,unit){
       [['되돌리기','hfUndo()'],['완료로 표시','hwMarkDoneLine(\''+a.id+'\',\''+to+'\',\''+escJsA(String(unit||''))+'\')']]);
     return;
   }
-  if(from<T){_hwNote(head,[['되돌리기','hfUndo()']]);return;}
+  if(from<T||a.category!=='recur'){_hwNote(head,[['되돌리기','hfUndo()']]);return;}   // 요일 규칙은 반복 숙제만
   _hwNote(head,[['되돌리기','hfUndo()'],['앞으로 매주 이렇게','hwWeekly(\''+a.id+'\',\''+from+'\',\''+to+'\')']]);
 }
 // 지난 날로 옮긴 줄을 완료로 — 선생님이 네모를 누를 때와 같다 (done · doneBy 'teacher' · doneAt 지금)

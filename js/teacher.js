@@ -13374,6 +13374,7 @@ function pgChkSeen(k,classId){
   toast('확인했어요');
 }
 function renderAssignCal(){
+  if(typeof ppDragKeep==='function')ppDragKeep();   // 끄는 중이면 끌던 요소를 화면 밖 자리로 (fix/hw-drag-polish)
   const el=document.getElementById('assign-cal');if(!el)return;
   recurAutoMaintain(); // 밀린 자동 진행 숙제를 먼저 재배치
   const stus=DB.stus().filter(s=>!s.inactive);
@@ -13389,7 +13390,9 @@ function renderAssignCal(){
   const todayStr=ppToday();
   // ① 이 학생의 실제 과제 → 날짜별 칩
   // [A2] 진도 캘린더와 **같은 칩**(_pgHwChips)을 쓴다 — 이름·색·모양이 두 화면에서 같다
-  const byDate=_pgHwChips(sid,ym);
+  // 앞 · 뒤 달의 날짜 칸도 그린다 (진도 캘린더처럼 흐린 '11/30' 칸 — fix/hw-drag-polish)
+  const _ymOf=dt=>dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0');
+  const byDate=Object.assign({},_pgHwChips(sid,_ymOf(new Date(year,month-1,1))),_pgHwChips(sid,ym),_pgHwChips(sid,_ymOf(new Date(year,month+1,1))));
   // 같은 날 같은 앱 숙제가 둘 이상이면 한 칩으로 묶는다.
   // (예: '리딩앤' 반복 숙제와 '주말 원서 읽기' 반복 숙제 — 아이는 같은 앱에서 한 번 하는 일이다)
   Object.keys(byDate).forEach(d=>{
@@ -13397,8 +13400,9 @@ function renderAssignCal(){
     byDate[d].forEach(x=>{
       if(!x.app){keep.push(x);return;}
       const p=first[x.app];
-      if(!p){first[x.app]=x;x.srcN=1;keep.push(x);return;}
+      if(!p){first[x.app]=x;x.srcN=1;x.srcAids=[x.aid];keep.push(x);return;}
       p.srcN++;p.tip+='\n'+x.tip;
+      if(x.aid&&p.srcAids.indexOf(x.aid)<0)p.srcAids.push(x.aid);   // 끌기 · 고르기는 묶인 숙제를 모두 (fix/hw-drag-polish)
       p.done=p.done&&x.done;          // 묶인 것이 다 끝나야 완료로 본다
     });
     keep.forEach(x=>{if(x.srcN>1)x.tip=`같은 앱 숙제 ${x.srcN}건을 한 칩으로 묶었습니다\n`+x.tip;});
@@ -13417,11 +13421,10 @@ function renderAssignCal(){
   const _bnStyle='display:flex;align-items:center;gap:8px;flex-wrap:wrap;border:1.5px dashed var(--teal);border-radius:var(--rs);padding:8px 10px;margin-bottom:8px;font-size:var(--fs-md);color:var(--navy)';
   const stuOpts=stus.map(s=>`<option value="${s.id}"${s.id===sid?' selected':''}>${escAttr(s.name)}</option>`).join('');
   let cells='';
-  for(let i=0;i<firstDay;i++)cells+='<div></div>';
-  for(let d=1;d<=daysInMonth;d++){
-    const ds=`${ym}-${String(d).padStart(2,'0')}`;
+  const _cellOf=(dt,inMonth)=>{
+    const ds=_pgYmd(dt),d=dt.getDate();
     const isToday=ds===todayStr;
-    const dow=_PG_DOW[new Date(year,month,d).getDay()];
+    const dow=_PG_DOW[dt.getDay()];
     const isClassDay=!!stCls&&(((stCls.days||[]).includes(dow))||_hcExtra.has(ds))&&!_hcSkip.has(ds);
     // 숙제만 있는 달력이라 '숙제 줄' 꼴만 쓴다 (진도 캘린더와 같은 _pgHwLayerHtml)
     const hwList=[];
@@ -13429,12 +13432,14 @@ function renderAssignCal(){
     (byDate[ds]||[]).slice().sort((a,b)=>a.ord-b.ord).forEach(x=>{
       // 진도 캘린더와 같은 끌기 · 놓기 · 줄 메뉴 (feat/hw-drag-all) — 날짜 숫자 · 빈 자리를 누르면 그날 목록
       const dk=_pgHwDragKind(x);
+      const _grp=(x.srcAids||[]).length>1?x.srcAids.join(','):'';   // 묶인 앱 숙제 칩
       hwList.push({label:x.label,color:x.color,done:!!x.done,aid:x.aid,ds,unit:x.unit||'',
         dim:!!(_alFocus&&x.aid!==_alFocus),                  // [A3] 목록에서 고른 숙제만 진하게
-        tip:x.tip+(x.done?' · '+((typeof ppDoneWord==='function')?ppDoneWord(x.by):'제출완료'):'')+' · 네모=완료 · 누르면 메뉴 · '+_pgHwDragTip(dk),
+        tip:x.tip+(x.done?' · '+((typeof ppDoneWord==='function')?ppDoneWord(x.by):'제출완료'):'')+' · 네모=완료 · 누르면 메뉴 · '+(_grp?'끌면 묶인 숙제 '+x.srcAids.length+'건을 함께 옮겨요':_pgHwDragTip(dk)),
         click:`pgHwToggle('${_cid}','${x.aid}','${ds}',${x.sched},'${escJsA(x.unit||'')}')`,
-        menu:`pgHwRowMenu(event,'${_cid}','${x.aid}','${ds}','${escJsA(x.unit||'')}')`,
-        drag:`hwRowDragStart(event,'${_cid}','${x.aid}','${ds}','${dk}','${escJsA(x.unit||'')}')`});
+        menu:`pgHwRowMenu(event,'${_cid}','${x.aid}','${ds}','${escJsA(x.unit||'')}'${_grp?`,'${_grp}'`:''})`,
+        drag:_grp?`hwGroupDragStart(event,'${_cid}','${sid}','${ds}','${_grp}')`
+          :`hwRowDragStart(event,'${_cid}','${x.aid}','${ds}','${dk}','${escJsA(x.unit||'')}')`});
     });
     // 아직 내기 전 수업 연계 숙제 제안 (점선 줄, 진도 캘린더와 동일)
     (hwBy[ds]||[]).filter(h=>!h.assigned).forEach(hw=>{
@@ -13443,9 +13448,13 @@ function renderAssignCal(){
         drag:`hwSugDragStart(event,'${_cid}','${hw.subject}','${escJsA(hw.book)}','${escAttr(hw.bookId)}','${escJsA(hw.unit)}','${ds}')`,
         click:`hwChipMenu(event,'${_cid}','${hw.subject}','${escJsA(hw.book)}','${escAttr(hw.bookId)}','${escJsA(hw.unit)}','${ds}')`});
     });
-    cells+=`<div class="pg-cell${isClassDay?' cd':''}${isToday?' today':''}${ds<todayStr?' past':''}" data-ds="${ds}" ondragover="pgCellOver(event,'${ds}')" ondrop="hwAssignDrop(event,'${ds}')" onclick="showAssignDateDetail('${ds}')"><div class="pg-dnum">${d}</div>`
+    cells+=`<div class="pg-cell${isClassDay?' cd':''}${isToday?' today':''}${ds<todayStr?' past':''}${inMonth?'':' om'}" data-ds="${ds}" ondragover="pgCellOver(event,'${ds}')" ondrop="hwAssignDrop(event,'${ds}')" onclick="showAssignDateDetail('${ds}')"><div class="pg-dnum">${inMonth?d:(dt.getMonth()+1)+'/'+d}</div>`
       +_pgHwLayerHtml(hwList,ds<todayStr,`showAssignDateDetail('${ds}')`)+`</div>`;
-  }
+  };
+  for(let i=firstDay;i>0;i--)_cellOf(new Date(year,month,1-i),false);          // 앞 달 꼬리
+  for(let d=1;d<=daysInMonth;d++)_cellOf(new Date(year,month,d),true);
+  const _tail=(7-((firstDay+daysInMonth)%7))%7;
+  for(let i=1;i<=_tail;i++)_cellOf(new Date(year,month,daysInMonth+i),false);  // 다음 달 머리
   el.innerHTML=`<div class="pg-cal-head" style="margin-bottom:8px">
       <select class="filter-sel" style="font-size:var(--fs-md);min-width:100px" onchange="_hwCalStuId=this.value;renderAssignCal()">${stuOpts}</select>
       <button class="btn bo bxxs" onclick="assignCalMonth(-1)" ondragover="hwAssignNavOver(event,-1)" title="숙제 칩을 끈 채 올리면 이전 달로 넘어가요">◀</button>
@@ -15756,6 +15765,7 @@ function cmtToPills(cmt){
     .map(p=>`<span class="cls-cmt-pill">${p}</span>`).join('');
 }
 function renderClsLessons(classId){
+  if(typeof ppDragKeep==='function')ppDragKeep();   // 끄는 중이면 끌던 요소를 화면 밖 자리로 (fix/hw-drag-polish)
   const el=document.getElementById('cls-lessons-body');if(!el)return;
   if(_pgCalClsId!==classId){_pgCalClsId=classId;_pgCalMonth='';}
   pgMoveCancel();
@@ -16773,8 +16783,9 @@ function pgCalNav(d){
   const cur=_pgCalMonth||ppToday().slice(0,7);
   let[y,m]=cur.split('-').map(Number);m+=d;if(m<1){m=12;y--;}if(m>12){m=1;y++;}
   _pgCalMonth=`${y}-${String(m).padStart(2,'0')}`;
+  const keep=_pgMoveSel;   // 진도 칩 고르기는 달을 넘겨도 이어진다 (다시 그리기가 풀기 때문에 되살린다)
   if(_pgCalClsId)renderClsLessons(_pgCalClsId);
-  if(_pgMoveSel)setTimeout(()=>toast('이동 중 — 옮길 날짜를 눌러주세요 (다른 달도 가능)'),80);
+  if(keep){_pgMoveSel=keep;document.querySelector('.pg-cal-card')?.classList.add('pg-moving');_pgMoveNote(keep);}
 }
 // 드래그 중 ◀▶ 위에 올리면 달이 넘어감 — 다음·이전 달 날짜로도 진도를 끌어올 수 있게 (월 경계 드래그)
 let _pgNavFlipAt=0;
@@ -17742,6 +17753,7 @@ function _pgCalHtml(classId){
 }
 function pgDragStart(ev,classId,tbId,unit,s){
   if(typeof _pgHwDrag!=='undefined')_pgHwDrag=null;   // 숙제 칩 끌기와 섞이지 않게
+  if(typeof ppDragGrab==='function')ppDragGrab(ev);   // 달을 넘겨 다시 그려도 끌던 칩이 문서에 남게 (fix/hw-drag-polish)
   _pgDrag={classId,tbId,unit,s:s||''};
   try{ev.dataTransfer.setData('text/plain',unit);ev.dataTransfer.effectAllowed='move';}catch(e){}
 }
@@ -17997,10 +18009,19 @@ function pgChipTap(el,classId,tbId,unit,s){
   _pgMoveSel={classId,tbId,unit,s:s||''};
   el.classList.add('sel');
   el.closest('.pg-cal-card')?.classList.add('pg-moving');
-  toast('옮길 날짜를 눌러주세요 — 오늘·지난 날짜면 그날 수업으로 기록돼요 (다시 누르면 취소)');
+  _pgMoveNote(_pgMoveSel);
 }
+// 진도 칩 고르기 안내 — 숙제 고르기와 같은 알림 띠 + [취소] · Esc (fix/hw-drag-polish)
+function _pgMoveNote(sel){
+  const nm=String(sel&&sel.tbId||'').startsWith('sing:')?'Sing Together':((sel&&sel.unit)||'진도');
+  if(typeof _hwNote!=='function'){toast('옮길 날짜를 눌러주세요 — 오늘·지난 날짜면 그날 수업으로 기록돼요');return;}
+  _hwNote(nm+' — 옮길 날짜 칸을 누르세요 (다른 달도 돼요) · 오늘 · 지난 날짜에 놓으면 그 날 수업으로 기록돼요',[['취소','pgMoveCancel()']]);
+  const n=document.getElementById('hf-note');if(n)n.dataset.k='pgmove';
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&_pgMoveSel)pgMoveCancel();});
 function pgMoveCancel(){
   _pgMoveSel=null;
+  {const n=document.getElementById('hf-note');if(n&&n.dataset.k==='pgmove')n.remove();}
   document.querySelectorAll('.pg-chip.sel').forEach(x=>x.classList.remove('sel'));
   document.querySelectorAll('.pg-cal-card.pg-moving').forEach(x=>x.classList.remove('pg-moving'));
 }
@@ -31441,9 +31462,10 @@ function _hfNOf(a,c,ds){
   const cnt=(_hwSchedOf(a)||[]).filter(s=>s&&s.date===ds&&!ppIsFlexDefer(s)).length;
   return cnt||ppHwDayHit(a,ds,rc);
 }
-function pgHwRowMenu(ev,classId,aid,ds,unit){
+function pgHwRowMenu(ev,classId,aid,ds,unit,grp){
   if(ev){ev.stopPropagation();ev.preventDefault();}
   const a=(_cache.assignments||[]).find(x=>x.id===aid);if(!a)return;
+  const _gids=String(grp||'').split(',').filter(Boolean);   // 숙제 캘린더에서 한 칩으로 묶인 앱 숙제 (fix/hw-drag-polish)
   const rect=(ev&&ev.currentTarget&&ev.currentTarget.getBoundingClientRect)?ev.currentTarget.getBoundingClientRect():null;
   const _nm=(typeof _hdpName==='function')?_hdpName(a):(a.bookTitle||'숙제');
   if(!(a.schedule||[]).length){   // 단건 숙제
@@ -31474,7 +31496,11 @@ function pgHwRowMenu(ev,classId,aid,ds,unit){
   if(ds<ppToday()&&hwIsBookFlow(a)&&sc&&(typeof hwMovable!=='function'||hwMovable(sc)))   // 지난 안 한 줄 (feat/hw-cascade)
     items.push({ico:'',label:'오늘부터 이어서',sub:'이 단원을 오늘에 놓고 뒤를 한 칸씩 밀어요',run:()=>hwFromToday(aid,ds,sc.unit)});
   // 다른 날로 옮기기 — 완료한 줄 · 지난 날의 안 한 줄도. 날짜 칸을 누르면 옮긴다 (feat/hw-drag-all)
-  if(a.category==='recur'&&sc&&!isDefer){
+  if(_gids.length>1){   // 묶인 칩 — 묶인 숙제의 그 날 줄을 모두 (이름은 작은 글로)
+    const nms=_gids.map(id=>{const x=(_cache.assignments||[]).find(y=>y.id===id);return x?((typeof _hdpName==='function')?_hdpName(x):(x.bookTitle||'숙제')):'';}).filter(Boolean);
+    const lb=_hdpMD(ds)+' 묶인 숙제 '+_gids.length+'건';
+    items.push({ico:'',label:'다른 날로 옮기기',sub:'함께 옮겨요 — '+nms.join(' · '),run:()=>hwPickStart({kind:'group',group:_gids,classId,sid:a.sid,ds,label:lb},lb)});
+  }else if(sc&&!isDefer){   // 반복 숙제 · 일정이 있는 그 밖의 종류 (클래스5 는 위에서 끝)
     const lb=_nm+(sc.unit?' '+sc.unit:'');
     items.push({ico:'',label:'다른 날로 옮기기',sub:done?'완료 그대로 — 날짜 칸 누르기':'날짜 칸 누르기 (끌어 놓아도 돼요)',run:()=>hwPickStart({kind:done?'done':'line',classId,aid,ds,unit:String(sc.unit||''),label:lb},lb)});
   }
