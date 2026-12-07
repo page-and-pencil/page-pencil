@@ -90,7 +90,9 @@ function serve(route) {
   ok('둥근 모서리 0 · 그림자 0 · 바탕색 상자 0', !/border-radius/.test(H) && !/box-shadow/.test(H) && !/style="[^"]*background/.test(body), '');
   ok("본문 글에 '·' 0", !/·/.test(text), (text.match(/.{0,12}·.{0,12}/g) || []).slice(0, 3).join(' | '));
   ok("'Noto Serif KR' · 'Libre Caslon Text' · #00704F · A4 14mm 15mm", /Noto Serif KR/.test(H) && /Libre Caslon Text/.test(H) && /#00704F/i.test(H) && /size:A4 portrait;margin:14mm 15mm/.test(H), '');
-  ok('초록(#00704F)은 굵은 \'새로 이룬 것\' 한 곳에만', (H.match(/var\(--c\)/g) || []).length === 1 && /\.new b\{font-weight:600;color:var\(--c\)\}/.test(H), (H.match(/var\(--c\)/g) || []).length + '곳');
+  const PP_CSS_SRC = await page.evaluate(() => PP_PAPER_CSS);
+  // 2026-12-07 feat/paper-brand [1-1b] — 메인 컬러는 공통 틀의 정해진 자리에만 (값은 한 곳 · '새로 이룬 것' 굵은 글은 검정)
+  ok("초록(#00704F)은 공통 틀 한 곳에서 · '새로 이룬 것' 굵은 글은 --ink", (H.match(/#00704F/gi) || []).length === 1 && /\.new b\{font-weight:600;color:var\(--ink\)\}/.test(H) && H.includes(PP_CSS_SRC), (H.match(/#00704F/gi) || []).length + '곳');
   const want = await page.evaluate(SID => { const s = DB.stus().find(x => x.id === SID); const mx = ppMonthMetrics(s, '2026-11'); const oc = ppOrigCount(ppOrigReads(SID, { from: '2026-11-01', to: '2026-11-31' })); return { mx, oc }; }, SID);
   // 숫자 띠를 읽는다
   const cells = await page.evaluate(h => { const d = new DOMParser().parseFromString(h, 'text/html'); return [...d.querySelectorAll('.nums > div')].map(x => ({ b: x.querySelector('b').textContent.trim(), l: x.querySelector('span').textContent.trim(), em: x.querySelector('em').textContent.trim() })); }, H);
@@ -121,8 +123,10 @@ function serve(route) {
   ok("한 군데 빠진 달 → 'Unit 23 부터 Unit 24 까지, Unit 26 부터 Unit 30 까지' · 7 · 'Day 1 부터 Day 4 까지' · 4", uo.gap.text === 'Unit 23 부터 Unit 24 까지, Unit 26 부터 Unit 30 까지' && uo.gap.count === 7 && uo.day.text === 'Day 1 부터 Day 4 까지' && uo.day.count === 4, JSON.stringify([uo.gap, uo.day]));
   ok("읽은 원서 단계 — 'ORT 2' · 'AR 2.6' 이 보이고 'More Stories' 같은 묶음 이름은 0곳", /ORT 2/.test(H) && /AR 2\.6/.test(H) && !/More Stories/.test(H), (H.match(/More Stories/g) || []).length + '곳');
   ok('교재 진도에 알약(둥근 칩) 없음', !/<span style=/.test(body), '');
-  const bk = await page.evaluate(h => { const d = new DOMParser().parseFromString(h, 'text/html'); return { h: (d.querySelector('.pr-books h2') || {}).textContent || '', n: d.querySelectorAll('.pr-books .bk > div').length, first: ((d.querySelector('.pr-books .bk > div') || {}).textContent || '').trim(), more: (d.querySelector('.pr-books .more') || {}).textContent || '', cv: d.querySelectorAll('.pr-books .cv').length }; }, H);
-  ok("읽은 원서 — '30권, 최근에 읽은 순서' · 12칸 · 맨 앞이 가장 최근(11/30) · '이 밖에 18권'", /30권, 최근에 읽은 순서/.test(bk.h) && bk.n === 12 && /지어낸 원서 45/.test(bk.first) && /처음 읽음/.test(bk.first) && /이 밖에 18권을 더 읽었습니다\. 가장 많이 읽은 단계는 .+ 입니다\./.test(bk.more) && bk.cv === 12, JSON.stringify(bk));
+  const bk = await page.evaluate(h => { const d = new DOMParser().parseFromString(h, 'text/html'); return { h: (d.querySelector('.pr-books h2') || {}).textContent || '', n: d.querySelectorAll('.pr-books .bk > div').length, first: ((d.querySelector('.pr-books .bk > div') || {}).textContent || '').trim(), more: (d.querySelector('.pr-books .more') || {}).textContent || '', cv: d.querySelectorAll('.pr-books .cv').length,
+    mh: (d.querySelector('.pr-books .more-h') || {}).textContent || '', rest: d.querySelectorAll('.pr-books .bk2 > span').length }; }, H);
+  // 2026-12-07 feat/paper-brand [1-2c] — '이 밖에 n권' 대신 '이 밖에 읽은 책' 과 나머지 제목 모두
+  ok("읽은 원서 — '30권, 최근에 읽은 순서' · 12칸 · 맨 앞이 가장 최근(11/30) · '이 밖에 읽은 책' 18개 · 단계 문장", /30권, 최근에 읽은 순서/.test(bk.h) && bk.n === 12 && /지어낸 원서 45/.test(bk.first) && /처음 읽음/.test(bk.first) && bk.mh === '이 밖에 읽은 책' && bk.rest === 18 && /^가장 많이 읽은 단계는 .+ 입니다\.$/.test(bk.more) && bk.cv === 12, JSON.stringify(bk));
   const cm = await page.evaluate(h => { const d = new DOMParser().parseFromString(h, 'text/html'); return [...d.querySelectorAll('.pr-cm .cm > div')].map(x => x.querySelector('time').textContent + ' ' + x.querySelector('p').textContent.slice(0, 14)); }, H);
   ok('수업에서 본 모습 — 최근 세 번 (날짜 · 글, 상자 없음)', cm.length === 3 && /^11\. 20\./.test(cm[0]) && /^11\. 16\./.test(cm[2]), JSON.stringify(cm));
   const nw = await page.evaluate(h => { const d = new DOMParser().parseFromString(h, 'text/html'); const e = d.querySelector('.pr-new'); return e ? { t: e.textContent, b: [...e.querySelectorAll('b')].map(x => x.textContent) } : null; }, H);
@@ -145,8 +149,8 @@ function serve(route) {
 
   console.log('\n[3] 10월 — 원서 15권 · 본문 없음');
   const oct = await rep('2026-10');
-  const ob = await page.evaluate(h => { const d = new DOMParser().parseFromString(h, 'text/html'); return { n: d.querySelectorAll('.pr-books .bk > div').length, more: (d.querySelector('.pr-books .more') || {}).textContent || '', note: !!d.querySelector('.pr-note'), h2: [...d.querySelectorAll('h2')].map(x => x.textContent) }; }, oct.html);
-  ok("15권 → 12칸 + '이 밖에 3권'", ob.n === 12 && /^이 밖에 3권을 더 읽었습니다\./.test(ob.more), JSON.stringify(ob));
+  const ob = await page.evaluate(h => { const d = new DOMParser().parseFromString(h, 'text/html'); return { n: d.querySelectorAll('.pr-books .bk > div').length, rest: d.querySelectorAll('.pr-books .bk2 > span').length, mh: (d.querySelector('.pr-books .more-h') || {}).textContent || '', note: !!d.querySelector('.pr-note'), h2: [...d.querySelectorAll('h2')].map(x => x.textContent) }; }, oct.html);
+  ok("15권 → 12칸 + '이 밖에 읽은 책' 3개", ob.n === 12 && ob.rest === 3 && ob.mh === '이 밖에 읽은 책', JSON.stringify(ob));
   ok('본문이 없으면 선생님 글 구역이 없다 · AI 요청 0', !ob.note && !ob.h2.some(x => /선생님 글/.test(x)) && oct.ai === 0, ob.h2.join(','));
   const oc = await page.evaluate(h => { const d = new DOMParser().parseFromString(h, 'text/html'); return [...d.querySelectorAll('.nums > div')].map(x => x.querySelector('b').textContent.trim() + '/' + x.querySelector('em').textContent.trim()); }, oct.html);
   ok("수업이 없는 달 — 수업·출석률 '—' '기록 없음'", /^—\/기록 없음$/.test(oc[0]) && /^—\/기록 없음$/.test(oc[1]) && /^15권/.test(oc[3]), JSON.stringify(oc));

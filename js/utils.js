@@ -5229,3 +5229,102 @@ function ppHwCascadePlan(a,op,cls,today){
   }catch(e){ok=false;}
   return {t,unit,from,to,moved,dir,endFrom:lastOf(cur),endTo:lastOf(sched),ok};
 }
+
+// ── 종이의 공통 틀 — 직결영어 모양 하나 (2026-12-07 feat/paper-brand) ──
+// 학습 리포트 · 주간 플래너 · 그날 단어장 · 단어 시험지 · 시험지 · 워크북 · 문장 분석이 이 한 곳의 CSS 와 도우미를 쓴다.
+// 색 규칙(Todd 2026-12-07): 메인 컬러(--c)는 '직결영어' 글자 · 머리 아래 선 · 꼬리 위 선과 한 줄 소개 · 표의 위/머리/아래 선과 머리 칸 글자 ·
+//   묶음 제목 · 숫자 띠의 숫자 · 플래너의 요일 · 동그라미 · 부모님 확인 밑줄 · 이름 줄 오른쪽 강조 한 줄에만. 그 밖은 --ink · --sub · --mute 와 가는 회색 선.
+//   색 바탕 · 색 상자 · 그림자 0. 체크 네모의 테두리는 --ink (흑백으로 뽑아도 또렷하게).
+// CSS 는 .pp-paper 안에만 걸린다 — 앱 화면의 미리 보기(주간 플래너)에 넣어도 앱의 글자 · 제목을 건드리지 않는다.
+const PP_PAPER_ACAD='직결영어';
+const PP_PAPER_TAG='배운 것이 바로 쓰이는 영어';
+const PP_PAPER_SANS="'Pretendard Variable','Pretendard','Malgun Gothic',sans-serif";
+const PP_PAPER_SERIF="'Noto Serif KR','Nanum Myeongjo','Batang',serif";
+const PP_PAPER_NUM="'Libre Caslon Text','Noto Serif KR','Nanum Myeongjo','Batang',serif";
+const PP_PAPER_CSS=''
+  +'.pp-paper{--c:#00704F;--cd:#0C241B;--ink:#151B23;--sub:#4A4F57;--mute:#8A8D92;--line:#D9D6CF;color:var(--ink);font-family:'+PP_PAPER_SANS+';}'
+  +'.pp-paper .serif{font-family:'+PP_PAPER_SERIF+';}'
+  +'.pp-paper .top{display:flex;justify-content:space-between;align-items:baseline;gap:8pt;padding-bottom:6pt;border-bottom:1.5px solid var(--c);}'
+  +'.pp-paper .brand{font-family:'+PP_PAPER_SERIF+';font-weight:600;font-size:12pt;line-height:1.3;color:var(--c);white-space:nowrap;}'
+  +'.pp-paper .brand small{font-family:'+PP_PAPER_SANS+';font-weight:400;font-size:8pt;color:var(--sub);margin-left:7pt;}'
+  +'.pp-paper .doc{font-size:8.5pt;color:var(--sub);white-space:nowrap;}'
+  +'.pp-paper .who{display:flex;justify-content:space-between;align-items:flex-end;gap:10pt;margin:13pt 0 10pt;}'
+  +'.pp-paper .who h1{font-family:'+PP_PAPER_SERIF+';font-weight:600;font-size:21pt;line-height:1.15;margin:0;color:var(--ink);}'
+  +'.pp-paper .who h1 span{display:block;font-family:'+PP_PAPER_SANS+';font-weight:400;font-size:9.5pt;line-height:1.4;color:var(--sub);margin-bottom:4pt;}'
+  +'.pp-paper .who p{font-size:9pt;color:var(--sub);text-align:right;line-height:1.5;margin:0;}'
+  +'.pp-paper .who p b{display:block;font-weight:600;font-size:11pt;color:var(--c);}'
+  +'.pp-paper .foot{margin-top:12pt;padding-top:6pt;border-top:1px solid var(--c);display:flex;justify-content:space-between;gap:8pt;font-size:8pt;color:var(--sub);break-inside:avoid;page-break-inside:avoid;}'
+  +'.pp-paper .foot .serif{font-family:'+PP_PAPER_SERIF+';color:var(--c);}'
+  +'.pp-paper .nums{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);border-bottom:1px solid var(--line);break-inside:avoid;}'
+  +'.pp-paper .nums>div{padding:8pt 0 7pt 9pt;border-left:1px solid var(--line);min-width:0;}'
+  +'.pp-paper .nums>div:first-child{border-left:0;padding-left:0;}'
+  +'.pp-paper .nums b{display:block;font-family:'+PP_PAPER_NUM+';font-weight:400;font-size:17pt;line-height:1.1;color:var(--c);}'
+  +'.pp-paper .nums b small{font-family:'+PP_PAPER_SANS+';font-size:9pt;color:var(--sub);margin-left:2pt;}'
+  +'.pp-paper .nums span{display:block;font-size:8.5pt;color:var(--sub);margin-top:2pt;}'
+  +'.pp-paper .nums em{display:block;font-style:normal;font-size:8pt;color:var(--mute);}'
+  +'.pp-paper h2{font-family:'+PP_PAPER_SERIF+';font-weight:600;font-size:11pt;color:var(--c);margin:14pt 0 5pt;display:flex;justify-content:space-between;align-items:baseline;gap:8pt;break-after:avoid;page-break-after:avoid;}'
+  +'.pp-paper h2 small{font-family:'+PP_PAPER_SANS+';font-weight:400;font-size:8.5pt;color:var(--sub);}'
+  +'.pp-paper .tip{font-size:8.5pt;color:var(--sub);margin-top:6pt;}'
+  +'.pp-paper .bx{display:inline-block;flex:0 0 5mm;width:5mm;height:5mm;border:1.2px solid var(--ink);background:#fff;}'
+  +'.pp-paper .fields{display:flex;gap:12pt;font-size:9.5pt;color:var(--ink);white-space:nowrap;}';
+// 글꼴 — 명조(Noto Serif KR) · 숫자(Libre Caslon Text) · 본문(Pretendard). 못 받으면 나눔명조 · 바탕 · 맑은 고딕
+function ppPaperFonts(){
+  return '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
+    +'<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Text:ital,wght@0,400;0,700;1,400&family=Noto+Serif+KR:wght@400;600&display=swap" rel="stylesheet">'
+    +'<link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" rel="stylesheet">';
+}
+// 앱 안 미리 보기에도 같은 글꼴 · 같은 틀 (한 번만 넣는다)
+function ppPaperUse(){
+  if(typeof document==='undefined')return;
+  if(!document.getElementById('pp-paper-css')){
+    const st=document.createElement('style');st.id='pp-paper-css';st.textContent=PP_PAPER_CSS;document.head.appendChild(st);
+  }
+  if(!document.getElementById('pp-paper-fonts')){
+    const d=document.createElement('div');d.innerHTML=ppPaperFonts();
+    [...d.children].forEach((el,i)=>{if(i===0)el.id='pp-paper-fonts';document.head.appendChild(el);});
+  }
+}
+function _ppPE(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+// 머리 — 왼쪽 '직결영어' + 한 줄 소개, 오른쪽 문서 이름
+function ppPaperHead(doc){
+  return '<div class="top"><div class="brand">'+PP_PAPER_ACAD+'<small>'+PP_PAPER_TAG+'</small></div><div class="doc">'+_ppPE(doc||'')+'</div></div>';
+}
+// 이름 줄 — {small:작은 글, title:큰 제목, right:[오른쪽 줄…], em:오른쪽 강조 한 줄, rightHtml:이미 만든 오른쪽 HTML}
+function ppPaperWho(o){
+  o=o||{};
+  const right=o.rightHtml!=null?o.rightHtml:((o.right||[]).filter(Boolean).map(_ppPE).join('<br>')+(o.em?'<b>'+_ppPE(o.em)+'</b>':''));
+  return '<div class="who"><h1>'+(o.small?'<span>'+_ppPE(o.small)+'</span>':'')+_ppPE(o.title||'')+'</h1>'
+    +(right?'<p>'+right+'</p>':'')+'</div>';
+}
+// 꼬리 — 왼쪽 글 · 오른쪽 한 줄 소개
+function ppPaperFoot(left){
+  return '<div class="foot"><span>'+_ppPE(left||PP_PAPER_ACAD)+'</span><span class="serif">'+PP_PAPER_TAG+'</span></div>';
+}
+// 새 창에 쓰는 종이의 <head> 안쪽 — 글꼴 + 공통 틀 + 그 종이만의 CSS
+function ppPaperDocHead(title,css){
+  return '<meta charset="utf-8"><title>'+_ppPE(title||PP_PAPER_ACAD)+'</title>'+ppPaperFonts()+'<style>'+PP_PAPER_CSS+(css||'')+'</style>';
+}
+// 글꼴이 다 불린 뒤 인쇄 창 (3초까지만 기다린다)
+async function ppPaperPrint(w){
+  if(!w)return;
+  try{const f=w.document&&w.document.fonts;if(f&&f.ready)await Promise.race([f.ready,new Promise(r=>setTimeout(r,3000))]);}catch(e){}
+  try{w.focus&&w.focus();}catch(e){}
+  try{w.print();}catch(e){}
+}
+// 그림 문자 빼기 — 종이에 찍을 때만 (자료는 그대로)
+function ppNoEmoji(s){
+  return String(s==null?'':s)
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{2300}-\u{23FF}\u{FE0E}\u{FE0F}\u{200D}\u{20E3}\u{E0020}-\u{E007F}]/gu,'')
+    .replace(/[ \t]{2,}/g,' ').replace(/^\s+|\s+$/g,'');
+}
+// '12월 8일 화요일' · dow:false 면 '12월 8일'
+function ppKoDate(ds,dow){
+  if(!ds)return '';
+  const d=new Date(String(ds).slice(0,10)+'T12:00:00');if(isNaN(d))return String(ds);
+  return (d.getMonth()+1)+'월 '+d.getDate()+'일'+(dow===false?'':' '+['일','월','화','수','목','금','토'][d.getDay()]+'요일');
+}
+// 날짜 여럿 — 같은 달은 줄여서 '12월 2일, 3일'
+function ppKoDates(list){
+  let last='';
+  return (list||[]).map(ds=>{const m=+String(ds).slice(5,7),d=+String(ds).slice(8,10);const t=(m===last?'':m+'월 ')+d+'일';last=m;return t;}).join(', ');
+}

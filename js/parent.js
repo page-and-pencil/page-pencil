@@ -1203,9 +1203,11 @@ async function printReport(sidArg,month,opts){
   const bkCell=r=>`<div>${r.cover?`<img class="cv" src="${E(r.cover)}" alt="">`:'<i class="cv"></i>'}<span>${E(r.title)}<i>${E([lvOf(r),firstKeys.has(r.key)?'처음 읽음':'다시 읽음'].filter(Boolean).join(' '))}</i></span></div>`;
   let moreLine='';
   if(rds.length>12){
+    // 열두 권 밖의 책도 제목을 모두 — 네 칸 격자의 작은 글 (2026-12-07 feat/paper-brand [1-2c])
     const cnt={};rds.forEach(r=>{const k=lvOf(r);if(k)cnt[k]=(cnt[k]||0)+1;});
     const top=Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0];
-    moreLine=`<p class="more">이 밖에 ${rds.length-12}권을 더 읽었습니다.${top?` 가장 많이 읽은 단계는 ${E(top[0])} 입니다.`:''}</p>`;
+    moreLine=`<p class="more-h">이 밖에 읽은 책</p><div class="bk2">${rds.slice(12).map(r=>`<span>${E(r.title)}</span>`).join('')}</div>`
+      +(top?`<p class="more">가장 많이 읽은 단계는 ${E(top[0])} 입니다.</p>`:'');
   }
   // 수업에서 본 모습 — 최근 세 번
   const cmtLes=les.filter(l=>(l.polishedCmt||l.cmt||'').trim()).slice(0,3);
@@ -1220,60 +1222,54 @@ async function printReport(sidArg,month,opts){
   const t=ppToday().split('-');
   const pubDate=`${t[0]}. ${+t[1]}. ${+t[2]}.`;
   const whoR=[[s.grade||s.lv||'',s.school||''].filter(Boolean).join(' '),cls?[cls.name||'',(cls.days||[]).join(' ')].filter(Boolean).join(' '):'','펴낸 날 '+pubDate].filter(Boolean).map(E).join('<br>');
+  // 공통 틀(PP_PAPER_CSS · 머리 · 이름 줄 · 꼬리)에 이 종이만의 크기를 얹는다 (2026-12-07 feat/paper-brand)
   const html=`<!DOCTYPE html><html lang="ko"><head>
-<meta charset="UTF-8"><title>${E(s.name)} 학습 리포트</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Text:ital,wght@0,400;0,700;1,400&family=Noto+Serif+KR:wght@400;600&display=swap" rel="stylesheet">
-<link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" rel="stylesheet">
-<style>
-:root{--c:#00704F;--cd:#0C241B;--ink:#151B23;--sub:#4A4F57;--mute:#8A8D92;--paper:#F1EFEA;--tile:#F6F6F3;--line:#E2E0DB}
+${ppPaperDocHead(s.name+' 학습 리포트',`
+:root{--paper:#F1EFEA}
 *{margin:0;padding:0;box-sizing:border-box}
 @page{size:A4 portrait;margin:14mm 15mm}
-body{font-family:'Pretendard Variable','Pretendard','Malgun Gothic',sans-serif;color:var(--ink);font-size:10.5pt;line-height:1.65;-webkit-print-color-adjust:exact;print-color-adjust:exact;background:#fff}
+body{font-size:10.5pt;line-height:1.65;-webkit-print-color-adjust:exact;print-color-adjust:exact;background:#fff}
 .sheet{width:180mm;margin:0 auto}
 @media screen{body{background:var(--paper);padding:20px}.sheet{background:#fff;padding:14mm 15mm;width:210mm;max-width:100%;border:1px solid var(--line)}}
-.serif{font-family:'Libre Caslon Text','Noto Serif KR','Nanum Myeongjo','Batang',serif}
-.top{display:flex;justify-content:space-between;align-items:baseline;padding-bottom:9pt;border-bottom:1px solid var(--ink)}
-.brand{font-family:'Noto Serif KR','Nanum Myeongjo','Batang',serif;font-weight:600;font-size:12pt;letter-spacing:.02em;color:var(--cd)}
-.brand small{font-family:'Pretendard Variable','Pretendard','Malgun Gothic',sans-serif;font-weight:400;font-size:8.5pt;color:var(--sub);margin-left:8pt;letter-spacing:0}
-.doc{font-size:8.5pt;color:var(--sub)}
-.who{display:flex;justify-content:space-between;align-items:flex-end;margin:20pt 0 16pt}
-.who h1{font-family:'Noto Serif KR','Nanum Myeongjo','Batang',serif;font-weight:600;font-size:25pt;line-height:1.15;letter-spacing:-.01em}
-.who h1 span{display:block;font-family:'Pretendard Variable','Pretendard','Malgun Gothic',sans-serif;font-weight:400;font-size:9.5pt;color:var(--sub);letter-spacing:0;margin-bottom:5pt}
-.who p{font-size:8.5pt;color:var(--sub);text-align:right;line-height:1.5}
-.nums{display:grid;grid-template-columns:repeat(5,1fr);border-top:1px solid var(--line);border-bottom:1px solid var(--line);break-inside:avoid}
-.nums div{padding:10pt 0 9pt 10pt;border-left:1px solid var(--line)}
-.nums div:first-child{border-left:0;padding-left:0}
-.nums b{display:block;font-family:'Libre Caslon Text','Noto Serif KR','Nanum Myeongjo','Batang',serif;font-weight:400;font-size:19pt;line-height:1.1;color:var(--cd)}
-.nums b small{font-family:'Pretendard Variable','Pretendard','Malgun Gothic',sans-serif;font-size:9pt;color:var(--sub);margin-left:2pt}
-.nums span{display:block;font-size:8.5pt;color:var(--sub);margin-top:3pt}
-.nums em{display:block;font-style:normal;font-size:7.5pt;color:var(--mute)}
-h2{font-family:'Noto Serif KR','Nanum Myeongjo','Batang',serif;font-weight:600;font-size:11.5pt;margin:20pt 0 7pt;display:flex;justify-content:space-between;align-items:baseline}
-h2 small{font-family:'Pretendard Variable','Pretendard','Malgun Gothic',sans-serif;font-weight:400;font-size:8.5pt;color:var(--sub)}
-.note{font-family:'Noto Serif KR','Nanum Myeongjo','Batang',serif;font-size:10.5pt;line-height:1.85;color:var(--ink);border-top:1px solid var(--line);padding-top:9pt}
+.pp-paper .top{padding-bottom:9pt}
+.pp-paper .brand{letter-spacing:.02em}
+.pp-paper .who{margin:20pt 0 16pt}
+.pp-paper .who h1{font-size:25pt;letter-spacing:-.01em}
+.pp-paper .who h1 span{margin-bottom:5pt}
+.pp-paper .who p{font-size:8.5pt}
+.pp-paper .nums{grid-template-columns:repeat(5,1fr)}
+.pp-paper .nums>div{padding:10pt 0 9pt 10pt}
+.pp-paper .nums b{font-size:19pt}
+.pp-paper .nums span{margin-top:3pt}
+.pp-paper .nums em{font-size:7.5pt}
+.pp-paper h2{font-size:11.5pt;margin:20pt 0 7pt}
+.note{font-family:${PP_PAPER_SERIF};font-size:10.5pt;line-height:1.85;color:var(--ink);border-top:1px solid var(--line);padding-top:9pt}
 .note p+p{margin-top:7pt}
 .sign{margin-top:8pt;font-size:8.5pt;color:var(--sub);text-align:right}
 table{width:100%;border-collapse:collapse;font-size:9.5pt}
-th{font-weight:400;font-size:8pt;color:var(--sub);text-align:left;padding:5pt 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+th{font-weight:600;font-size:8pt;color:var(--c);text-align:left;padding:5pt 0;border-top:1px solid var(--c);border-bottom:1px solid var(--c)}
 td{padding:6pt 0;border-bottom:1px solid var(--line);vertical-align:top}
+tbody tr:last-child td{border-bottom:1px solid var(--c)}
 td.k{width:15%;color:var(--sub)}td.b{width:37%;font-weight:600}td.u{color:var(--ink)}td.n{width:11%;text-align:right;color:var(--sub);font-variant-numeric:tabular-nums}
 .bk{display:grid;grid-template-columns:repeat(4,1fr);gap:7pt 12pt;border-top:1px solid var(--line);padding-top:9pt}
 .bk div{display:flex;gap:6pt;align-items:center;min-width:0}
 .cv{flex:0 0 18pt;width:18pt;height:24pt;border:1px solid var(--line);object-fit:cover;display:block}
 .bk span{min-width:0;font-size:9pt;line-height:1.3;overflow:hidden}
 .bk span i{display:block;font-style:normal;font-size:7.5pt;color:var(--mute)}
+.more-h{font-size:8.5pt;color:var(--sub);margin-top:9pt;padding-top:6pt;border-top:1px solid var(--line)}
+.bk2{display:grid;grid-template-columns:repeat(4,1fr);gap:1pt 12pt;font-size:8pt;line-height:1.45;margin-top:3pt}
+.bk2 span{min-width:0;overflow:hidden}
 .more{font-size:8.5pt;color:var(--sub);margin-top:7pt}
 .cm{border-top:1px solid var(--line)}
 .cm div{display:grid;grid-template-columns:15% 1fr;padding:7pt 0;border-bottom:1px solid var(--line);font-size:9.5pt;line-height:1.7}
 .cm time{color:var(--sub);font-variant-numeric:tabular-nums}
 .new{font-size:9.5pt;border-top:1px solid var(--line);padding-top:8pt}
-.new b{font-weight:600;color:var(--c)}
-.foot{margin-top:22pt;padding-top:8pt;border-top:1px solid var(--ink);display:flex;justify-content:space-between;font-size:8pt;color:var(--sub);break-inside:avoid}
-.foot .serif{color:var(--cd)}
+.new b{font-weight:600;color:var(--ink)}
+.pp-paper .foot{margin-top:22pt;padding-top:8pt}
 section{break-inside:avoid}
-</style></head><body><div class="sheet">
-<div class="top"><div class="brand">직결영어<small>배운 것이 바로 쓰이는 영어</small></div><div class="doc">학습 리포트</div></div>
-<div class="who"><h1><span>${E(periodLabel)}</span>${E(s.name)}</h1><p>${whoR}</p></div>
+`)}</head><body class="pp-paper"><div class="sheet">
+${ppPaperHead('학습 리포트')}
+${ppPaperWho({small:periodLabel,title:s.name,rightHtml:whoR})}
 <div class="nums">${nums}</div>
 ${teacherComment?`<section class="pr-note"><h2>선생님 글</h2><div class="note">${teacherComment.split(/\n{2,}/).map(p=>`<p>${E(p).replace(/\n/g,'<br>')}</p>`).join('')}</div><div class="sign">직결영어 선생님</div></section>`:''}
 ${matRows?`<section class="pr-mat"><h2>교재 진도<small>${scoped?'이번 달':'지금까지'} 수업에서 나간 범위</small></h2><table><thead><tr><th>영역</th><th>교재</th><th>범위</th><th style="text-align:right">단원 수</th></tr></thead><tbody>${matRows}</tbody></table></section>`:''}
@@ -1281,17 +1277,14 @@ ${rds.length?`<section class="pr-books"><h2>읽은 원서<small>${rds.length}권
 ${cmtLes.length?`<section class="pr-cm"><h2>수업에서 본 모습<small>최근 ${['','한','두','세'][cmtLes.length]} 번</small></h2><div class="cm">${cmtLes.map(l=>`<div><time>${dotDate(l.date)}</time><p>${E(l.polishedCmt||l.cmt).replace(/\n/g,'<br>')}</p></div>`).join('')}</div></section>`:''}
 ${other.length?`<section class="pr-school"><h2>학교 시험</h2><table><tbody>${other.map(([k,v])=>`<tr><td class="k">${E(k)}</td><td class="u">${E(v)}</td></tr>`).join('')}</tbody></table></section>`:''}
 ${badgeN?`<section class="pr-new"><h2>${scoped?'이번 달에 새로 이룬 것':'지금까지 이룬 것'}</h2><div class="new">${newLine}지금까지 받은 배지는 모두 ${badgeN}개입니다.</div></section>`:''}
-<div class="foot"><span>직결영어 ${E(periodLabel)} 학습 리포트</span><span class="serif">배운 것이 바로 쓰이는 영어</span></div>
+${ppPaperFoot('직결영어 '+periodLabel+' 학습 리포트')}
 </div></body></html>`;
   const w=o.preview?window.open('','_blank'):window.open('','_blank','width=820,height=960');
   if(!w){toast('새 창이 막혔어요 — 팝업을 허용해 주세요');return;}
   w.document.write(html);
   w.document.close();
   if(o.preview)return;
-  // 글꼴이 다 온 뒤에 인쇄 (최대 3초)
-  try{const f=w.document&&w.document.fonts;if(f&&f.ready)await Promise.race([f.ready,new Promise(r=>setTimeout(r,3000))]);}catch(e){}
-  try{w.focus&&w.focus();}catch(e){}
-  w.print();
+  await ppPaperPrint(w);   // 글꼴이 다 온 뒤에 인쇄 (최대 3초)
 }
 
 // ── PARENT ACK (수업 확인) ──

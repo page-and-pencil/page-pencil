@@ -178,17 +178,18 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
         const cells = w => { const tr = row(w); return tr ? [...tr.children].map(td => td.innerHTML) : null; };
         return { th, sheets: d.querySelectorAll('section.sheet').length, fs: (d.querySelector('section.sheet') || {}).getAttribute && d.querySelector('section.sheet').getAttribute('style'),
           plant: cells('plant'), brave: cells('brave'), run: row('run') && row('run').querySelector('.irr') && row('run').querySelector('.irr').textContent,
-          head: (d.querySelector('.hd') || {}).textContent || '', h2: [...d.querySelectorAll('h2')].map(x => x.textContent), quick: cells('quickly'), look: cells('look after'), happily: cells('happily'),
+          head: ((d.querySelector('.top') || {}).textContent || '') + ' | ' + ((d.querySelector('.who') || {}).textContent || ''), h2: [...d.querySelectorAll('h2')].map(x => x.textContent), quick: cells('quickly'), look: cells('look after'), happily: cells('happily'),
           css: [...d.querySelectorAll('style')].map(s => s.textContent).join('') };
       }, h12);
-      ok('표 머리 — □ · No. · 영단어 · 품사 · 한국어 뜻 · 영어 뜻 · 예문 (번호 칸은 한 줄로 — feat/hw-flex [10])', JSON.stringify(P.th) === '["","No.","영단어","품사","한국어 뜻","영어 뜻","예문"]', JSON.stringify(P.th));
+      // 2026-12-07 feat/paper-brand [1-3] — 표 머리 '외움 · 번호 · 영단어 · 품사 · 뜻 · 영어 뜻 · 예문'
+      ok('표 머리 — 외움 · 번호 · 영단어 · 품사 · 뜻 · 영어 뜻 · 예문', JSON.stringify(P.th) === '["외움","번호","영단어","품사","뜻","영어 뜻","예문"]', JSON.stringify(P.th));
       ok("품사 'noun' → '명' · 'phrase' → '구' · 없으면 빈 칸", P.plant && P.plant[3] === '명' && P.look && P.look[3] === '구' && P.happily && P.happily[3] === '', JSON.stringify([P.plant && P.plant[3], P.look && P.look[3], P.happily && P.happily[3]]));
       const carr = await page.evaluate(h => { const d = new DOMParser().parseFromString(h, 'text/html'); const tr = [...d.querySelectorAll('tbody tr')].find(t => t.querySelector('.ww') && t.querySelector('.ww').textContent === 'carry'); return tr ? tr.children[6].innerHTML : ''; }, h12);
       ok('예문 속 그 단어(변화형 포함)는 <b> — planted · plants · carries', P.plant && /<b>planted<\/b>/.test(P.plant[6]) && /<b>plants<\/b>/.test(P.plant[6]) && /<b>carries<\/b>/.test(carr), (P.plant && P.plant[6]) + ' / ' + carr);
-      ok("en_def 가 빈 단어(brave)는 그 칸이 빈 글자 · 예문 없는 단어(quickly)도 빈 칸 ('—' 없음)", P.brave && P.brave[5] === '' && P.quick && P.quick[6] === '' && !/—/.test(h12.split('</header>')[1] || ''), JSON.stringify([P.brave && P.brave[5], P.quick && P.quick[6]]));
+      ok("en_def 가 빈 단어(brave)는 그 칸이 빈 글자 · 예문 없는 단어(quickly)도 빈 칸 ('—' 없음)", P.brave && P.brave[5] === '' && P.quick && P.quick[6] === '' && !/—/.test(h12.split('</h1>').slice(1).join('')), JSON.stringify([P.brave && P.brave[5], P.quick && P.quick[6]]));
       ok("불규칙 변화 — run 아래 'ran · run'", P.run === 'ran · run', String(P.run));
-      ok("머리 — '직결영어 단어장 · 날짜 · 학생 이름' · 오른쪽 '내일까지 외워 오기' · 단원 제목", /직결영어 단어장 · \d+\/\d+\(.\) · 나리/.test(P.head) && /까지 외워 오기/.test(P.head) && P.h2.includes('보기 단어책 · Day 1') && P.sheets === 2, P.head + ' · ' + JSON.stringify(P.h2) + ' · ' + P.sheets);
-      ok('12개 → 글자 10.5pt · thead 는 table-header-group · 줄은 쪽에서 안 잘림 · 1px 선', /font-size:10\.5pt/.test(P.fs) && /thead\{display:table-header-group\}/.test(P.css) && /tr\{break-inside:avoid/.test(P.css) && /border:1px solid #000/.test(P.css) && !/box-shadow/.test(P.css), P.fs);
+      ok("머리 — '직결영어' · '단어장' · '○월 ○일 ○요일 수업에서 배운 낱말' · '나리의 단어장' · '…까지 외워 오기' · 단원 제목 '보기 단어책 / Day 1, 5개'", /^직결영어/.test(P.head) && /단어장 \|/.test(P.head) && /\d+월 \d+일 .요일 수업에서 배운 낱말/.test(P.head) && /나리(이)?의 단어장/.test(P.head) && /까지 외워 오기/.test(P.head) && P.h2.includes('보기 단어책Day 1, 5개') && P.sheets === 2, P.head + ' · ' + JSON.stringify(P.h2) + ' · ' + P.sheets);
+      ok('12개 → 글자 10.5pt · thead 는 table-header-group · 줄은 쪽에서 안 잘림 · 1px 선', /font-size:10\.5pt/.test(P.fs) && /thead\{display:table-header-group\}/.test(P.css) && /tr\{break-inside:avoid/.test(P.css) && /border-bottom:1px solid var\(--line\)/.test(P.css) && !/box-shadow/.test(P.css), P.fs);
       // ran 굵게는 따로 확인
       const ranB = await page.evaluate(h => { const d = new DOMParser().parseFromString(h, 'text/html'); const tr = [...d.querySelectorAll('tbody tr')].find(t => t.querySelector('.ww') && t.querySelector('.ww').textContent === 'run'); return tr ? tr.children[6].innerHTML : ''; }, h12);
       ok("v2 변화형도 굵게 — 'He <b>ran</b> to …'", /<b>ran<\/b>/.test(ranB), ranB);

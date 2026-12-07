@@ -140,7 +140,9 @@ function _wpHwLine(it,ds,runSet){
   name=String(name||'').trim()||'숙제';
   if(c5&&!/클래스5|class5/i.test(name))name='클래스5 '+name;
   const unit0=String((sc?sc.unit:a.range)||'').trim();
-  const unit=(sc&&typeof ppRnText==='function'&&ppRnText(a,sc,'plan'))||unit0;   // 리딩앤 '원서 3권 읽기' (feat/rn-count)
+  let unit=unit0;
+  const rn=sc&&typeof ppRnText==='function'&&ppRnText(a,sc,'plan');   // 리딩앤 '원서 3권 읽기' (feat/rn-count)
+  if(rn){name=rn;unit='';}   // 종이에는 '원서 3권 읽기' 한 덩어리 (feat/paper-brand)
   const hwRun=!!sc&&a.category==='recur'&&(a.flex||runSet.has(a.bookId)||runSet.has('t:'+(a.bookTitle||'')));
   return {k:'H|'+a.id+'|'+ds,kind:'hw',date:ds,name,unit,text:name+(unit?' · '+unit:''),
     hw:{aid:a.id,date:sc?sc.date:ds,unit:unit0,sched:!!sc},auto:!!(c5||(app&&app.k==='readingn')),done:!!it.done,
@@ -193,28 +195,58 @@ function _wpModel(sid){
   const seq=Object.values(seqBy).map(g=>({name:g.name,items:g.items.filter(keep).map(x=>Object.assign(x,{text:T(x.k,x.unit||x.text)}))})).filter(g=>g.items.length);
   const carry=_wpCarryOf(sid,from).filter(keep).map(x=>Object.assign(x,{text:T(x.k,x.text)}));
   const given=givenNameOf(s.name||'');
-  return {sid,name:s.name||'',title:(given?given+ppJosa(given,'이','')+'의 ':'')+'주간 플래너',
+  const whose=given?given+ppJosa(given,'이','')+'의':((s.name||'')+'의');   // 조사 규칙은 그대로 ('하람이의')
+  return {sid,name:s.name||'',whose,title:whose+' 한 주',cls:(c&&c.name)||'',
     from,to,dates,days,seq,carry,back:p.back?_wpBack(sid,c,from,E,T,keep,runSet):null};
 }
-// 뒷면 — 앞면 시작 날짜 바로 앞의 7일
+// 뒷면 숙제를 세는 기간 — 앞 종이의 마지막 수업 날 다음 날부터 지난주의 마지막 수업 날까지 (2026-12-07 feat/paper-brand [1-2b])
+// 종이는 수업 전에 뽑는다. 지난주 마지막 수업 뒤의 숙제(주말 숙제 등)는 다음 수업에서 확인해야 알 수 있으므로 다음 주 종이에 싣는다.
+// 수업 날은 그 반의 수업일 판정(요일 · 휴강일 · 추가 수업일 — ppIsClassDay, 진도 캘린더와 같은 규칙). 결석한 날도 수업 날이다.
+// 지난주에 수업 날이 없으면(방학) 지난주 7일을 모두 센다 — 시작은 같은 규칙(앞 종이가 센 날 다음)이라 빠지는 날이 없다.
+function _wpHwRange(c,from){
+  const bFrom=_wpAdd(from,-7),bTo=_wpAdd(from,-1);
+  const isCD=ds=>!!c&&ppIsClassDay([c],ds);
+  let end='';for(let i=0;i<7;i++){const ds=_wpAdd(bTo,-i);if(isCD(ds)){end=ds;break;}}
+  let prev='';for(let i=1;i<=7;i++){const ds=_wpAdd(bFrom,-i);if(isCD(ds)){prev=ds;break;}}
+  const start=prev?_wpAdd(prev,1):bFrom;
+  if(!end)return {from:start,to:bTo,vac:true,next:''};
+  let next='';for(let i=1;i<=28;i++){const ds=_wpAdd(end,i);if(isCD(ds)){next=ds;break;}}
+  return {from:start,to:end,vac:false,next};
+}
+function _wpDays(a,b){const out=[];for(let d=a,g=0;d<=b&&g<60;d=_wpAdd(d,1),g++)out.push(d);return out;}
+// 뒷면 — 앞면 시작 날짜 바로 앞의 7일 (숙제만 _wpHwRange 의 기간)
 function _wpBack(sid,c,from,E,T,keep,runSet){
   const bFrom=_wpAdd(from,-7),bDates=_wpDates(bFrom,7),bTo=bDates[6];
   const inR=d=>d&&d>=bFrom&&d<=bTo;
   const les=DB.less().filter(l=>l.sid===sid&&inR(l.date)).sort((a,b)=>String(a.date).localeCompare(String(b.date)));
   const absent=les.filter(l=>['absent','sick'].includes(l.att||'normal')).length;
-  // 숙제 — 날마다 hwDayCount 와 같은 값을 더한다 (대시보드·진도 캘린더와 같은 수)
-  const by=hwItemsForDays(sid,bDates);
-  let hwT=0,hwD=0;const kinds={};
-  bDates.forEach(ds=>(by[ds]||[]).forEach(it=>{
+  // 숙제 — 날마다 hwDayCount 와 같은 값을 더한다 (대시보드·진도 캘린더와 같은 수) · 기간은 선생님이 확인한 데까지
+  const R=_wpHwRange(c,from);
+  const by=hwItemsForDays(sid,_wpDays(R.from,R.to));
+  let hwT=0,hwD=0;const kinds={},order=[];
+  _wpDays(R.from,R.to).forEach(ds=>(by[ds]||[]).forEach(it=>{
     hwT++;if(it.done)hwD++;
     const app=(typeof _hwAppOf==='function')?_hwAppOf(it.a,it.sc):null;
     const key=(it.a.category==='class5'||(app&&app.k==='class5'))?'클래스5':(app&&app.k==='readingn')?'리딩앤 원서 읽기'
       :(it.sc?(it.sc.book||it.a.bookTitle):(it.a.bookTitle||it.a.text))||'숙제';
-    const g=kinds[key]=kinds[key]||{t:0,d:0,miss:[]};
+    if(!kinds[key]){kinds[key]={t:0,d:0,miss:[]};order.push(key);}
+    const g=kinds[key];
     g.t++;if(it.done)g.d++;else if(ds<ppToday()&&g.miss.indexOf(ds)<0)g.miss.push(ds);   // 오늘 몫은 아직 '못 함' 이 아니다
   }));
-  const hwLine=Object.entries(kinds).map(([k,g])=>k+' '+g.d+'/'+g.t+(g.miss.length?' ('+g.miss.map(_wpMD).join(', ')+' 못 함)':'')).join(' · ');
-  const rds=new Set(ppOrigBooks(ppOrigReads(sid,{from:bFrom,to:bTo})).map(r=>r.title));   // 읽은 원서 — ppOrigReads 한 곳 (feat/orig-one)
+  // 기간 뒤(다음 수업에서 확인할 것)에 숙제 줄이 있으면 안내 한 줄
+  let after=0;
+  if(!R.vac&&R.to<bTo){const ad=_wpDays(_wpAdd(R.to,1),bTo);const ab=hwItemsForDays(sid,ad);ad.forEach(d=>{after+=(ab[d]||[]).length;});}
+  const hwTip=after?(ppKoDate(_wpAdd(R.to,1),false)+'부터의 숙제는 '+(R.next?_wpDowOf(R.next)+'요일 ':'다음 ')+'수업에서 확인한 뒤 다음 주 종이에 싣습니다.'):'';
+  let hwRows;
+  if(E.txt.BH!=null)hwRows=[{k:'BH',cnt:'',text:E.txt.BH,name:E.txt.BH,miss:''}];   // 앞 꼴로 고친 글은 그대로
+  else hwRows=order.map(key=>{const g=kinds[key];const miss=g.miss.length?ppKoDates(g.miss)+' 것을 못 했어요':'';
+    return {k:'BH|'+key,cnt:g.d+' / '+g.t,name:key,miss,text:key+(miss?' '+miss:'')};}).filter(keep).map(x=>Object.assign(x,{text:T(x.k,x.text)}));
+  // 읽은 원서 — ppOrigReads 한 곳 (feat/orig-one) · 제목을 모두, 읽은 순서로 (같은 책을 여러 번 읽었으면 'n회')
+  const reads=ppOrigReads(sid,{from:bFrom,to:bTo});
+  const rds=new Set(ppOrigBooks(reads).map(r=>r.title));
+  const oc=ppOrigCount(reads);
+  const bks=[],bkBy={};
+  reads.slice().reverse().forEach(r=>{const t=r.title||'';if(!t)return;if(!bkBy[t]){bkBy[t]={title:t,n:0};bks.push(bkBy[t]);}bkBy[t].n++;});
   const tsts=DB.tsts().filter(t=>t.sid===sid&&inR(t.date)&&(+t.vocabTotal>0));
   const vc=tsts.reduce((n,t)=>n+(+t.vocabCorrect||0),0),vt=tsts.reduce((n,t)=>n+(+t.vocabTotal||0),0);
   const learn=les.map(l=>{
@@ -227,79 +259,113 @@ function _wpBack(sid,c,from,E,T,keep,runSet){
       parts.push(((tb&&tb.title)||v.book)+(units.length?' '+_wpRange(units):'')+(run?' 확인':''));
     });
     const att=['absent','sick'].includes(l.att||'normal')?'결석':'';
-    return {k:'B|'+l.date,date:l.date,text:_wpMD(l.date)+' '+_wpDowOf(l.date)+' · '+(att||parts.join(' · ')||'수업')};
+    return {k:'B|'+l.date,date:l.date,text:att||parts.join(', ')||'수업'};
   }).filter(keep).map(x=>Object.assign(x,{text:T(x.k,x.text)}));
   const cmt0=les.map(l=>String(l.polishedCmt||l.cmt||'').trim()).filter(Boolean).join(' ');
   const t0=ppToday(),t28=_wpAdd(t0,28);
   const notes=ppLive(_cache.notices||[]).filter(n=>n&&n.active&&ppNoticeForSid(n,sid)).filter(n=>{
     const w=ppNoticeWindow(n);return (!w.from||w.from<=t28)&&(!w.until||w.until>=t0);
-  }).map(n=>({k:'N|'+n.id,text:String(n.text||'').replace(/\s+/g,' ').trim()})).filter(x=>x.text).filter(keep).map(x=>Object.assign(x,{text:T(x.k,x.text)}));
-  return {from:bFrom,to:bTo,
+  }).map(n=>({k:'N|'+n.id,text:ppNoEmoji(String(n.text||'').replace(/\s+/g,' ').trim())})).filter(x=>x.text).filter(keep).map(x=>Object.assign(x,{text:T(x.k,x.text)}));
+  return {from:bFrom,to:bTo,hwFrom:R.from,hwTo:R.to,hwVac:R.vac,hwTip,
     nums:[
-      {l:'수업',v:les.length+'회',s:'출석 '+(les.length-absent)+' · 결석 '+absent},
-      {l:'숙제',v:hwD+'/'+hwT,s:hwT?'끝낸 수/낸 수':'낸 숙제 없음'},
-      {l:'읽은 원서',v:rds.size+'권',s:[...rds].slice(0,4).join(' · ')+(rds.size>4?' 외 '+(rds.size-4)+'권':'')},
-      {l:'단어 테스트',v:vt?(vc+'/'+vt):'이번 주 없음',s:vt?tsts.length+'번':''},
+      {l:'수업',v:String(les.length),u:'회',s:'출석 '+(les.length-absent)+', 결석 '+absent},
+      {l:'숙제',v:hwT?String(hwD):'—',u:hwT?'/ '+hwT:'',s:hwT?(ppKoDate(R.to)+'까지 '+(R.vac?'낸 것':'확인한 것')):'낸 숙제 없음'},
+      {l:'읽은 원서',v:String(rds.size),u:'권',s:rds.size?('처음 '+oc.first+'권, 다시 '+oc.again+'권'):'읽은 원서 없음'},
+      {l:'단어 테스트',v:vt?String(vc):'—',u:vt?'/ '+vt:'',s:vt?tsts.length+'번':'지난주 없음'},
     ],
-    hwD,hwT,learn,hw:{k:'BH',text:T('BH',hwLine)},cmt:{k:'cmt',text:T('cmt',cmt0)},notes};
+    hwD,hwT,learn,hwRows,books:bks,cmt:{k:'cmt',text:T('cmt',cmt0)},notes};
 }
 
 // ── 쪽 그리기 — 미리 보기(ui)와 인쇄가 같은 꼴을 쓴다 ──
 function _wpEsc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 function _wpTxt(k,t,ui,cls){
+  t=ppNoEmoji(t);   // 종이에는 그림 문자 0 (자료는 그대로)
   return ui?'<span class="wp-t'+(cls?' '+cls:'')+'" contenteditable="true" spellcheck="false" data-k="'+_wpEsc(k)+'">'+_wpEsc(t)+'</span>'
     :'<span class="wp-t'+(cls?' '+cls:'')+'">'+_wpEsc(t)+'</span>';
 }
 function _wpX(k,ui){return ui?'<button type="button" class="wp-x" data-x="'+_wpEsc(k)+'" aria-label="이 줄 빼기" title="이 줄 빼기">×</button>':'';}
+// 이름(굵게) + 단원(보통 굵기의 회색) — 고친 글이 있으면 한 덩어리로
+function _wpNameUnit(name,unit,text,k,ui){
+  const edited=text!==name+(unit?' · '+unit:'');
+  if(ui)return _wpTxt(k,text,ui);
+  if(edited||!unit)return '<span class="wp-t"><b>'+_wpEsc(ppNoEmoji(text))+'</b></span>';
+  return '<span class="wp-t"><b>'+_wpEsc(ppNoEmoji(name))+'</b> <i class="wp-u">'+_wpEsc(ppNoEmoji(unit))+'</i></span>';
+}
 function _wpHwHtml(x,ui){
-  // 이름 + 작은 글(단원) — 고친 글이 있으면 한 덩어리로
-  const edited=x.text!==x.name+(x.unit?' · '+x.unit:'');
-  const body=ui?_wpTxt(x.k,x.text,ui):(edited||!x.unit?'<span class="wp-t">'+_wpEsc(x.text)+'</span>'
-    :'<span class="wp-t">'+_wpEsc(x.name)+'</span> <span class="wp-u">'+_wpEsc(x.unit)+'</span>');
-  return '<div class="wp-ln wp-hwl" data-kind="'+x.kind+'"><i class="wp-box"></i><span class="wp-lt">'+body+'</span>'+_wpX(x.k,ui)+'</div>';
+  return '<div class="wp-ln wp-hwl" data-kind="'+x.kind+'"><i class="wp-box"></i><span class="wp-lt">'+_wpNameUnit(x.name,x.unit,x.text,x.k,ui)+'</span>'+_wpX(x.k,ui)+'</div>';
+}
+// 수업 줄 — '교재 · 단원' 이면 교재와 단원(회색)으로
+function _wpLesHtml(x,ui){
+  const i=String(x.text||'').indexOf(' · ');
+  let body;
+  if(ui)body=_wpTxt(x.k,x.text,ui);
+  else if(i>0)body='<span class="wp-t">'+_wpEsc(ppNoEmoji(x.text.slice(0,i)))+' <i class="wp-u">'+_wpEsc(ppNoEmoji(x.text.slice(i+3)))+'</i></span>';
+  else body=_wpTxt(x.k,x.text,false);
+  return '<div class="wp-ln wp-lesl">'+body+_wpX(x.k,ui)+'</div>';
+}
+function _wpPer(a,b){return ppKoDate(a)+'부터 '+ppKoDate(b)+'까지';}
+function _wpFootTxt(m){return WP_ACAD+' 주간 플래너 '+ppKoDate(m.from,false)+' ~ '+ppKoDate(m.to,false);}
+function _wpWho(small,title,right,em){
+  return '<div class="who wp-who"><h1 class="wp-h1"><span class="wp-per">'+_wpEsc(small)+'</span>'+_wpEsc(title)+'</h1>'
+    +((right||em)?'<p>'+_wpEsc(right||'')+(em?'<b>'+_wpEsc(em)+'</b>':'')+'</p>':'')+'</div>';
 }
 function _wpFrontPages(m,o,ui){
   const p=_WP.p;
   const cols=(p.les?1:0)+(p.hw?1:0);
-  const head='<header class="wp-hd"><h1 class="wp-h1">'+_wpEsc(m.title)+'</h1><span class="wp-per">'
-    +_wpEsc(_wpMD(m.from)+'('+_wpDowOf(m.from)+') ~ '+_wpMD(m.to)+'('+_wpDowOf(m.to)+') · '+WP_ACAD)+'</span></header>';
+  const hwN=m.days.reduce((n,d)=>n+d.hw.length+d.add.length,0)+m.carry.length+m.seq.reduce((n,g)=>n+g.items.length,0);
+  const head=ppPaperHead('주간 플래너')+_wpWho(_wpPer(m.from,m.to),m.title,m.cls,p.hw?'숙제 '+hwN+'개':'');
   const groups=(m.carry.length?'<div class="wp-grp"><div class="wp-grp-h">지난주에 남은 것</div>'+m.carry.map(x=>_wpHwHtml(Object.assign({},x,{name:x.text,unit:''}),ui)).join('')+'</div>':'')
     +m.seq.map(g=>'<div class="wp-grp wp-seqg"><div class="wp-grp-h">'+_wpEsc(g.name)+' — 순서대로 하나씩</div><div class="wp-seq">'
       +g.items.map(x=>'<span class="wp-chip wp-ln" data-kind="seq"><i class="wp-box"></i>'+_wpTxt(x.k,x.text,ui)+_wpX(x.k,ui)+'</span>').join('')+'</div></div>').join('');
-  const thead='<thead><tr><th class="wp-c1">날짜</th>'+(p.les?'<th class="wp-c2">수업에서 할 것 <span class="wp-may">바뀔 수 있어요</span></th>':'')
-    +(p.hw?'<th class="wp-c3">숙제</th>':'')+'</tr></thead>';
+  const thead='<thead><tr><th class="wp-c1">날짜</th>'+(p.les?'<th class="wp-c2">수업에서 할 것<small class="wp-may">바뀔 수 있어요</small></th>':'')
+    +(p.hw?'<th class="wp-c3">숙제<small>다 하면 네모에 표시</small></th>':'')+'</tr></thead>';
   const row=d=>{
-    const lesC=d.off?'<div class="wp-ln wp-mute">수업 없는 날</div>':d.les.map(x=>'<div class="wp-ln">'+_wpTxt(x.k,x.text,ui)+_wpX(x.k,ui)+'</div>').join('');
+    const noCls=!d.les.length&&(!d.isDay||d.off);
+    const lesC=noCls?'<div class="wp-ln wp-no">수업 없는 날</div>':d.les.map(x=>_wpLesHtml(x,ui)).join('');
     const hwC=d.hw.map(x=>_wpHwHtml(x,ui)).join('')+d.add.map(x=>_wpHwHtml(Object.assign({},x,{name:x.text,unit:''}),ui)).join('')
       +(p.blank?'<div class="wp-ln wp-blank"><i class="wp-box"></i><span class="wp-wl"></span></div>':'');
-    return '<tr class="wp-day'+(d.isDay&&!d.off?' wp-cls':'')+'" data-ds="'+d.ds+'"><td class="wp-c1"><span class="wp-dw">'+d.dk+'</span> <span class="wp-dd">'+d.md+'</span>'
-      +(d.tm?'<div class="wp-tm">수업 '+_wpEsc(d.tm)+'</div>':'')
+    return '<tr class="wp-day'+(d.isDay&&!d.off?' wp-cls':'')+'" data-ds="'+d.ds+'"><td class="wp-c1"><span class="wp-dw">'+d.dk+'</span><span class="wp-dd">'+_wpEsc(ppKoDate(d.ds,false))+'</span>'
+      +(d.tm?'<span class="wp-tm">수업 '+_wpEsc(d.tm)+'</span>':'')
       +(ui&&p.hw?'<button type="button" class="wp-add" data-add="'+d.ds+'" aria-label="'+d.md+' 줄 더하기" title="이 날 줄 더하기">+</button>':'')+'</td>'
       +(p.les?'<td class="wp-c2">'+lesC+'</td>':'')+(p.hw?'<td class="wp-c3">'+hwC+'</td>':'')+'</tr>';
   };
   const dows=[];m.dates.forEach(ds=>{const k=_wpDowOf(ds);if(dows.indexOf(k)<0)dows.push(k);});
-  const foot=(p.circle||p.parent)?'<footer class="wp-ft">'+(p.circle?'<span class="wp-circ"><span class="wp-ft-l">다 한 날에 동그라미</span>'+dows.map(k=>'<span class="wp-cd">'+k+'</span>').join('')+'</span>':'')
-    +(p.parent?'<span class="wp-par">부모님 확인 <span class="wp-sign"></span></span>':'')+'</footer>':'';
+  const sign=(p.circle||p.parent)?'<div class="wp-ft">'+(p.circle?'<span class="wp-circ"><span class="wp-ft-l">다 한 날에 동그라미</span>'+dows.map(k=>'<i class="wp-cd">'+k+'</i>').join('')+'</span>':'<span></span>')
+    +(p.parent?'<span class="wp-par">부모님 확인 <u class="wp-sign"></u></span>':'')+'</div>':'';
+  const foot=ppPaperFoot(_wpFootTxt(m));
   const table=rows=>cols?'<table class="wp-tbl wp-cols'+cols+'">'+thead+'<tbody>'+rows.map(row).join('')+'</tbody></table>':'';
   const sty=' style="font-size:'+o.fs+'pt;--wp-lh:'+o.lh+'"';
-  if(!o.split)return ['<section class="wp-sheet wp-front"'+sty+'><div class="wp-in">'+head+groups+table(m.days)+foot+'</div></section>'];
+  const sec=(cls,inner)=>'<section class="wp-sheet pp-paper '+cls+'"'+sty+'><div class="wp-in">'+inner+'</div></section>';
+  if(!o.split)return [sec('wp-front',head+groups+table(m.days)+sign+foot)];
   const half=Math.ceil(m.days.length/2);
-  return ['<section class="wp-sheet wp-front"'+sty+'><div class="wp-in">'+head+groups+table(m.days.slice(0,half))+'</div></section>',
-    '<section class="wp-sheet wp-front wp-front2"'+sty+'><div class="wp-in"><header class="wp-hd"><h1 class="wp-h1">'+_wpEsc(m.title)+' (이어서)</h1></header>'+table(m.days.slice(half))+foot+'</div></section>'];
+  return [sec('wp-front',head+groups+table(m.days.slice(0,half))+foot),
+    sec('wp-front wp-front2',ppPaperHead('주간 플래너')+_wpWho(_wpPer(m.from,m.to),m.title+' (이어서)',m.cls,'')+table(m.days.slice(half))+sign+foot)];
 }
 function _wpBackPage(m,o,ui){
   const b=m.back;if(!b)return '';
   const p=_WP.p;
-  const sec=(t,body)=>'<div class="wp-sec"><h2 class="wp-h2">'+t+'</h2>'+body+'</div>';
-  let h='<header class="wp-hd"><h1 class="wp-h1">지난주 돌아보기</h1><span class="wp-per">'
-    +_wpEsc(_wpMD(b.from)+'('+_wpDowOf(b.from)+') ~ '+_wpMD(b.to)+'('+_wpDowOf(b.to)+') · '+(m.name||''))+'</span></header>';
-  if(p.bNums)h+='<div class="wp-nums">'+b.nums.map(n=>'<div class="wp-num"><span class="wp-num-l">'+n.l+'</span><span class="wp-num-v">'+_wpEsc(n.v)+'</span>'+(n.s?'<span class="wp-num-s">'+_wpEsc(n.s)+'</span>':'')+'</div>').join('')+'</div>';
-  if(p.bLearn)h+=sec('배운 것',b.learn.length?b.learn.map(x=>'<div class="wp-ln">'+_wpTxt(x.k,x.text,ui)+_wpX(x.k,ui)+'</div>').join(''):'<div class="wp-ln wp-mute">이 기간 수업 기록이 없어요</div>');
-  if(p.bHw)h+=sec('숙제',b.hw.text||ui?'<div class="wp-ln">'+_wpTxt(b.hw.k,b.hw.text,ui)+'</div>':'<div class="wp-ln wp-mute">낸 숙제가 없어요</div>');
-  if(p.bCmt&&(ui||String(b.cmt.text||'').trim()))h+=sec('선생님 한마디','<div class="wp-ln wp-cmt">'+_wpTxt(b.cmt.k,b.cmt.text,ui,'wp-cmt-t')+'</div>');
-  if(p.bNote&&b.notes.length)h+=sec('알림',b.notes.map(x=>'<div class="wp-ln">'+_wpTxt(x.k,x.text,ui)+_wpX(x.k,ui)+'</div>').join(''));
-  return '<section class="wp-sheet wp-back" style="font-size:'+o.fs+'pt;--wp-lh:'+o.lh+'"><div class="wp-in">'+h+'</div></section>';
+  const sec=(t,small,body)=>'<div class="wp-sec"><h2 class="wp-h2">'+t+(small?'<small>'+_wpEsc(small)+'</small>':'')+'</h2>'+body+'</div>';
+  let h=ppPaperHead('지난주 돌아보기')+_wpWho(_wpPer(b.from,b.to),m.whose+' 지난주',m.cls,'');
+  if(p.bNums)h+='<div class="nums wp-nums">'+b.nums.map(n=>'<div class="wp-num"><b class="wp-num-v">'+_wpEsc(n.v)+(n.u?'<small>'+_wpEsc(n.u)+'</small>':'')+'</b><span class="wp-num-l">'+n.l+'</span>'+(n.s?'<em class="wp-num-s">'+_wpEsc(n.s)+'</em>':'')+'</div>').join('')+'</div>';
+  if(p.bLearn)h+=sec('배운 것','',b.learn.length?'<div class="wp-rows">'+b.learn.map(x=>'<div class="wp-row"><time>'+_wpEsc(_wpDot(x.date))+'</time><div class="wp-ln">'+_wpTxt(x.k,x.text,ui)+_wpX(x.k,ui)+'</div></div>').join('')+'</div>':'<div class="wp-ln wp-mute">이 기간 수업 기록이 없어요</div>');
+  if(p.bHw){
+    const sm=_wpPer(b.hwFrom,b.hwTo)+', 끝낸 수와 낸 수';
+    const body=b.hwRows.length?'<div class="wp-rows">'+b.hwRows.map(x=>'<div class="wp-row"><time>'+_wpEsc(x.cnt)+'</time><div class="wp-ln">'
+        +(ui?_wpTxt(x.k,x.text,ui):(x.text===x.name+(x.miss?' '+x.miss:'')&&x.miss?'<span class="wp-t">'+_wpEsc(ppNoEmoji(x.name))+' <i class="wp-u">'+_wpEsc(x.miss)+'</i></span>':_wpTxt(x.k,x.text,false)))
+        +_wpX(x.k,ui)+'</div></div>').join('')+'</div>'
+      :'<div class="wp-ln wp-mute">낸 숙제가 없어요</div>';
+    h+=sec('숙제',b.hwT?sm:'',body+(b.hwTip?'<p class="tip wp-tip">'+_wpEsc(b.hwTip)+'</p>':''));
+  }
+  if(b.books.length)h+=sec('읽은 원서',b.books.length+'권, 읽은 순서','<div class="wp-bks'+(b.books.length>20?' wp-many':'')+'">'
+    +b.books.map(x=>'<span>'+_wpEsc(ppNoEmoji(x.title))+(x.n>1?'<small>'+x.n+'회</small>':'')+'</span>').join('')+'</div>');
+  if(p.bCmt&&(ui||String(b.cmt.text||'').trim()))h+=sec('선생님 한마디','','<div class="wp-memo"><div class="wp-ln wp-cmt">'+_wpTxt(b.cmt.k,b.cmt.text,ui,'wp-cmt-t')+'</div></div>');
+  if(p.bNote&&b.notes.length)h+=sec('알림','','<div class="wp-memo">'+b.notes.map(x=>'<div class="wp-ln">'+_wpTxt(x.k,x.text,ui)+_wpX(x.k,ui)+'</div>').join('')+'</div>');
+  const memo=o.memo==null?3:o.memo;
+  h+=sec('선생님께 전할 말','적어서 보내 주세요','<div class="wp-write">'+'<i></i>'.repeat(memo)+'</div>');
+  h+=ppPaperFoot(_wpFootTxt(m));
+  return '<section class="wp-sheet pp-paper wp-back" style="font-size:'+o.fs+'pt;--wp-lh:'+o.lh+'"><div class="wp-in">'+h+'</div></section>';
 }
+function _wpDot(ds){if(!ds)return '';return Number(ds.slice(5,7))+'. '+Number(ds.slice(8,10))+'. '+_wpDowOf(ds);}
 
 // ── 한 쪽 맞춤 — 글자(11pt → 9pt)와 줄 간격을 줄이고, 그래도 넘치면 앞면을 두 쪽으로 ──
 const WP_SIZES={n:[11,10.5,10,9.5,9],l:[13,12,11,10,9]};
@@ -330,8 +396,9 @@ function _wpFit(m){
   }
   if(!front)front={fs:sizes[sizes.length-1],lh:_wpLh(sizes[sizes.length-1]),split:true,over:true};
   if(m.back){
-    for(const fs of sizes){const o={fs,lh:_wpLh(fs)};if(!_wpOver(_wpBackPage(m,o,false))){back=o;break;}}
-    if(!back)back={fs:sizes[sizes.length-1],lh:_wpLh(sizes[sizes.length-1]),over:true};
+    // 자리가 모자라면 '선생님께 전할 말' 줄(3 → 0)부터 줄이고, 그 다음 글자
+    outer:for(const fs of sizes){for(const memo of [3,2,1,0]){const o={fs,lh:_wpLh(fs),memo};if(!_wpOver(_wpBackPage(m,o,false))){back=o;break outer;}}}
+    if(!back)back={fs:sizes[sizes.length-1],lh:_wpLh(sizes[sizes.length-1]),memo:0,over:true};
   }
   return {front,back};
 }
@@ -477,12 +544,12 @@ function wpPrintHtml(sheets){
   sheets=sheets||_wpSheets();
   const pages=[];sheets.forEach(s=>s.pages.forEach(pg=>pages.push(pg)));
   const body=pages.map((pg,i)=>i?pg.replace('<section class="wp-sheet','<section class="wp-sheet wp-brk'):pg).join('');
-  return '<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>주간 플래너</title><style>'+WP_SHEET_CSS
+  return '<!doctype html><html lang="ko"><head>'+ppPaperDocHead('주간 플래너',WP_SHEET_CSS
     +'@page{size:A4 portrait;margin:12mm}body{margin:0;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}'
     +'@media print{.wp-sheet{width:auto;min-height:0;height:auto;padding:0;margin:0;border:0}}'
     +'.wp-brk{break-before:page;page-break-before:always}'
-    +'@media screen{body{background:#eee;padding:12px}.wp-sheet{margin:0 auto 12px}}'
-    +'</style></head><body class="wp-paper">'+body+'</body></html>';
+    +'@media screen{body{background:#F1EFEA;padding:12px}.wp-sheet{margin:0 auto 12px}}')
+    +'</head><body class="wp-paper">'+body+'</body></html>';
 }
 async function wpPrint(){
   if(!_WP)return;
@@ -492,7 +559,7 @@ async function wpPrint(){
   const w=window.open('','_blank');
   if(!w){toast('팝업이 막혔어요 — 이 사이트의 팝업을 허용해 주세요');return;}
   w.document.open();w.document.write(html);w.document.close();
-  try{w.focus();setTimeout(()=>{try{w.print();}catch(e){}},300);}catch(e){}
+  ppPaperPrint(w);   // 글꼴이 다 온 뒤에 인쇄 (3초까지)
   await _wpSaveLogs(sheets);
 }
 // 뽑은 것을 남긴다 — logs 에 학생마다 한 줄 (같은 기간이면 그 줄을 고친다) · 최근 12개만
@@ -512,6 +579,7 @@ async function _wpSaveLogs(sheets){
     const E=_wpEdits(sh.sid);
     const row=Object.assign({},old||{},{id:old?old.id:('wp'+uid()),type:'planner',sid:sh.sid,classId:_WP.classId,from:m.from,to:m.to,
       date:ppToday(),printedAt:new Date().toISOString(),hwMode:_WP.p.hwMode,lines:_wpLinesOf(m),
+      back:m.back?{hwFrom:m.back.hwFrom,hwTo:m.back.hwTo}:null,
       edits:_wpEditsEmpty(E)?null:{txt:E.txt,del:E.del,add:E.add}});
     // 다시 뽑아도 체크 입력한 것은 그대로 — 손으로 더한 줄의 체크·[다음 주로] 를 옮긴다
     if(old&&Array.isArray(old.lines))row.lines.forEach(x=>{const o=old.lines.find(y=>y.k===x.k);if(o){if(o.checked)x.checked=true;if(o.carry)x.carry=true;}});
@@ -652,55 +720,67 @@ async function wpCheckSave(){
   try{if(typeof renderDash==='function'&&document.getElementById('dash-today'))renderDash();}catch(e){}
 }
 
-// ── 종이 꼴 — 미리 보기와 인쇄가 함께 쓴다 (흑백으로도 읽힌다 · 색 바탕·그림자·그림 문자 없음 · 1px 선 · 600) ──
+// ── 종이 꼴 — 미리 보기와 인쇄가 함께 쓴다 (2026-12-07 feat/paper-brand — 직결영어 공통 틀 PP_PAPER_CSS 위에)
+// 머리 · 이름 줄 · 숫자 띠 · 묶음 제목 · 꼬리는 공통 틀(pt). 표와 줄은 em — 한 쪽 맞춤이 글자 크기(11pt → 9pt)로 줄인다.
+// 색은 공통 규칙: 메인 컬러는 표의 위 · 머리 · 아래 선과 머리 칸 글자 · 요일 · 동그라미 · 부모님 확인 밑줄에만. 체크 네모는 --ink.
 const WP_SHEET_CSS=''
-  +'.wp-paper .wp-sheet{box-sizing:border-box;width:210mm;min-height:297mm;padding:12mm;background:#fff;color:#000;border:1px solid #bbb;margin:0 0 12px;'
-  +'font-family:"Pretendard","Noto Sans KR","Malgun Gothic",sans-serif;font-weight:400;line-height:var(--wp-lh,1.35);text-align:left;}'
+  +'.wp-paper .wp-sheet{box-sizing:border-box;width:210mm;min-height:297mm;padding:12mm;background:#fff;border:1px solid #D9D6CF;margin:0 0 12px;'
+  +'font-weight:400;line-height:var(--wp-lh,1.35);text-align:left;}'
   +'.wp-paper .wp-sheet *{box-sizing:border-box;}'
   +'.wp-paper .wp-in{width:186mm;}'
-  +'.wp-paper .wp-hd{display:flex;align-items:baseline;justify-content:space-between;gap:4mm;border-bottom:1px solid #000;padding:0 0 2mm;margin:0 0 3mm;}'
-  +'.wp-paper .wp-h1{font-size:1.45em;font-weight:600;margin:0;line-height:1.25;color:#000;}'
-  +'.wp-paper .wp-per{font-size:.95em;white-space:nowrap;color:#000;}'
+  +'.wp-paper .wp-sheet .who{margin:9pt 0 7pt;}'+'.wp-paper .wp-sheet .who h1{font-size:19pt;}'
   +'.wp-paper .wp-tbl{width:100%;border-collapse:collapse;table-layout:fixed;}'
-  +'.wp-paper .wp-tbl th{font-weight:600;font-size:.9em;text-align:left;padding:1mm 1.5mm;border-bottom:1px solid #000;color:#000;}'
-  +'.wp-paper .wp-tbl td{vertical-align:top;padding:1.4mm 1.5mm;border-bottom:1px solid #000;}'
-  +'.wp-paper .wp-tbl .wp-c1{width:21mm;}'
-  +'.wp-paper .wp-cols2 .wp-c2{width:72mm;}'
-  +'.wp-paper .wp-tbl td+td,.wp-paper .wp-tbl th+th{border-left:1px solid #000;}'
+  +'.wp-paper .wp-tbl th{font-weight:600;font-size:.78em;color:var(--c);text-align:left;padding:.4em .55em;border-top:1px solid var(--c);border-bottom:1px solid var(--c);white-space:nowrap;}'
+  +'.wp-paper .wp-tbl th small{font-weight:400;color:var(--mute);margin-left:4pt;}'
+  +'.wp-paper .wp-tbl td{vertical-align:top;padding:.42em .55em;border-bottom:1px solid var(--line);}'
+  +'.wp-paper .wp-tbl tbody tr:last-child td{border-bottom:1px solid var(--c);}'
+  +'.wp-paper .wp-tbl .wp-c1{width:21mm;position:relative;}'
+  +'.wp-paper .wp-cols2 .wp-c2{width:66mm;}'
+  +'.wp-paper .wp-tbl td+td,.wp-paper .wp-tbl th+th{border-left:1px solid var(--line);}'
   +'.wp-paper .wp-tbl tr{break-inside:avoid;page-break-inside:avoid;}'
-  +'.wp-paper .wp-may{font-weight:400;font-size:.85em;color:#444;margin-left:1mm;}'
-  +'.wp-paper .wp-dw{font-weight:600;}'
-  +'.wp-paper .wp-dd{color:#000;}'
-  +'.wp-paper .wp-tm{font-size:.85em;color:#000;margin-top:.5mm;}'
-  +'.wp-paper .wp-c1{position:relative;}'
-  +'.wp-paper .wp-ln{position:relative;display:flex;align-items:flex-start;gap:1.6mm;min-height:1.35em;word-break:keep-all;overflow-wrap:anywhere;}'
-  +'.wp-paper .wp-ln+.wp-ln{margin-top:.8mm;}'
+  +'.wp-paper .wp-dw{display:block;font-family:'+PP_PAPER_SERIF+';font-weight:600;font-size:1.36em;line-height:1.05;color:var(--c);}'
+  +'.wp-paper .wp-dd{display:block;font-size:.82em;line-height:1.3;color:var(--sub);margin-top:1pt;}'
+  +'.wp-paper .wp-tm{display:block;font-size:.78em;line-height:1.3;color:var(--ink);margin-top:1pt;}'
+  +'.wp-paper .wp-ln{position:relative;display:flex;align-items:flex-start;gap:.5em;min-height:1.2em;line-height:var(--wp-lh,1.35);word-break:keep-all;overflow-wrap:anywhere;}'
+  +'.wp-paper .wp-ln+.wp-ln{margin-top:.28em;}'
+  +'.wp-paper .wp-lesl{font-size:.91em;}'
   +'.wp-paper .wp-lt{flex:1;min-width:0;}'
   +'.wp-paper .wp-t{outline:none;}'
-  +'.wp-paper .wp-u{font-size:.85em;color:#333;}'
-  +'.wp-paper .wp-mute{color:#555;}'
-  +'.wp-paper .wp-box{flex:none;display:inline-block;width:5mm;height:5mm;border:1px solid #000;border-radius:.6mm;margin-top:.1em;background:#fff;}'
-  +'.wp-paper .wp-blank .wp-wl{flex:1;border-bottom:1px solid #888;height:5mm;}'
-  +'.wp-paper .wp-grp{border:1px solid #000;padding:1.6mm 2mm;margin:0 0 3mm;}'
-  +'.wp-paper .wp-grp-h{font-weight:600;font-size:.95em;margin:0 0 1mm;}'
+  +'.wp-paper .wp-t b{font-weight:600;}'
+  +'.wp-paper .wp-u{font-style:normal;font-weight:400;font-size:.86em;color:var(--sub);}'
+  +'.wp-paper .wp-no{color:var(--mute);font-size:.82em;}'
+  +'.wp-paper .wp-mute{color:var(--mute);}'
+  +'.wp-paper .wp-box{flex:none;display:inline-block;width:1.25em;height:1.25em;border:1.2px solid var(--ink);margin-top:.05em;background:#fff;}'
+  +'.wp-paper .wp-blank .wp-wl{flex:1;border-bottom:1px solid var(--line);height:1.25em;}'
+  +'.wp-paper .wp-grp{margin:0 0 3mm;padding:0 0 2mm;border-bottom:1px solid var(--line);}'
+  +'.wp-paper .wp-grp-h{font-family:'+PP_PAPER_SERIF+';font-weight:600;font-size:.95em;color:var(--c);margin:0 0 1.2mm;}'
   +'.wp-paper .wp-seq{display:flex;flex-wrap:wrap;gap:1.2mm 4mm;}'
   +'.wp-paper .wp-chip{display:inline-flex;align-items:center;gap:1.4mm;margin:0!important;}'
-  +'.wp-paper .wp-ft{display:flex;align-items:center;justify-content:space-between;gap:4mm;flex-wrap:wrap;margin-top:3mm;padding-top:2mm;}'
-  +'.wp-paper .wp-circ{display:inline-flex;align-items:center;gap:2.6mm;}'
-  +'.wp-paper .wp-ft-l{font-weight:600;margin-right:1mm;}'
-  +'.wp-paper .wp-cd{display:inline-block;min-width:1.4em;text-align:center;}'
-  +'.wp-paper .wp-par{display:inline-flex;align-items:flex-end;gap:2mm;font-weight:600;}'
-  +'.wp-paper .wp-sign{display:inline-block;width:32mm;border-bottom:1px solid #000;height:1.2em;}'
-  +'.wp-paper .wp-nums{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid #000;margin:0 0 4mm;}'
-  +'.wp-paper .wp-num{display:flex;flex-direction:column;gap:.5mm;padding:2mm 2.4mm;}'
-  +'.wp-paper .wp-num+.wp-num{border-left:1px solid #000;}'
-  +'.wp-paper .wp-num-l{font-size:.85em;color:#333;}'
-  +'.wp-paper .wp-num-v{font-size:1.3em;font-weight:600;}'
-  +'.wp-paper .wp-num-s{font-size:.8em;color:#333;}'
-  +'.wp-paper .wp-sec{margin:0 0 3.5mm;}'
-  +'.wp-paper .wp-h2{font-size:1.05em;font-weight:600;margin:0 0 1.2mm;padding-bottom:1mm;border-bottom:1px solid #000;}'
+  +'.wp-paper .wp-ft{display:flex;align-items:flex-end;justify-content:space-between;gap:4mm;flex-wrap:wrap;margin-top:8pt;font-size:.86em;}'
+  +'.wp-paper .wp-circ{display:inline-flex;align-items:center;gap:7pt;}'
+  +'.wp-paper .wp-ft-l{margin-right:1mm;}'
+  +'.wp-paper .wp-cd{font-style:normal;display:inline-flex;width:2.2em;height:2.2em;border:1px solid var(--c);border-radius:50%;align-items:center;justify-content:center;font-size:.95em;color:var(--sub);}'
+  +'.wp-paper .wp-par{display:inline-flex;align-items:flex-end;gap:6pt;}'
+  +'.wp-paper .wp-sign{display:inline-block;width:38mm;border-bottom:1px solid var(--c);text-decoration:none;height:6mm;}'
+  +'.wp-paper .wp-nums{margin:0 0 2mm;}'
+  +'.wp-paper .wp-num-v{white-space:nowrap;}'
+  +'.wp-paper .wp-sec{margin:0;}'
+  +'.wp-paper .wp-rows{border-top:1px solid var(--line);}'
+  +'.wp-paper .wp-row{display:grid;grid-template-columns:19mm 1fr;padding:.45em 0;border-bottom:1px solid var(--line);font-size:.91em;line-height:1.55;}'
+  +'.wp-paper .wp-row time{color:var(--sub);font-variant-numeric:tabular-nums;}'
+  +'.wp-paper .wp-row .wp-ln{min-height:0;}'
+  +'.wp-paper .wp-tip{margin-top:5pt;}'
+  +'.wp-paper .wp-bks{border-top:1px solid var(--line);padding-top:6pt;display:grid;grid-template-columns:repeat(3,1fr);gap:2pt 10pt;font-size:.86em;line-height:1.5;}'
+  +'.wp-paper .wp-bks.wp-many{grid-template-columns:repeat(4,1fr);font-size:.78em;}'
+  +'.wp-paper .wp-bks span{min-width:0;overflow-wrap:anywhere;}'
+  +'.wp-paper .wp-bks small{font-size:.85em;color:var(--mute);margin-left:3pt;}'
+  +'.wp-paper .wp-memo{border-top:1px solid var(--line);padding-top:5pt;font-size:.91em;line-height:1.6;}'
+  +'.wp-paper .wp-memo .wp-ln+.wp-ln{margin-top:3pt;}'
+  +'.wp-paper .wp-write{border-top:1px solid var(--line);}'
+  +'.wp-paper .wp-write i{display:block;height:9mm;border-bottom:1px solid var(--line);}'
   +'.wp-paper .wp-cmt-t{display:block;white-space:pre-wrap;min-height:1.35em;}';
 function _wpCss(){
+  if(typeof ppPaperUse==='function')ppPaperUse();   // 공통 틀과 글꼴 — 미리 보기도 인쇄와 같은 모양
   if(document.getElementById('wp-sheet-css'))return;
   const st=document.createElement('style');st.id='wp-sheet-css';st.textContent=WP_SHEET_CSS;document.head.appendChild(st);
 }
