@@ -1,5 +1,6 @@
 require('./_guard_assert');                 // 막음 장치 없이는 돌지 않는다
 // feat/rn-count — 리딩앤 원서 읽기 숙제에 하루 권수 (2026-12-06). 오늘은 수요일 2026-12-09 로 고정.
+// feat/rn-count-2 (2026-12-07) — 요일마다 · 기간마다 권수(요일 창) · 수업 활동의 권수 · 옮기기 알림의 밀렸어요/당겨졌어요.
 // 가짜 서버만 쓴다. 이름·책 제목은 지어낸 것만.
 const path = require('path');
 const fs = require('fs');
@@ -18,11 +19,25 @@ const ln = (date, extra) => Object.assign({ date }, RN, extra || {});
 const rd = (date, i) => ({ id: 'rn-r-' + date + '-' + i, sid: 'rn-s1', date, title: '지어낸 원서 ' + date.slice(5) + '-' + i, series: '지어낸 시리즈', via: 'readingn', progress: '완독' });
 // 최근 2주 — 하루 3권인 날 셋, 2권 하루(12/5), 1권 이틀(11/30 · 오늘)
 const READS = [];
-[['2026-11-28', 3], ['2026-11-29', 3], ['2026-11-30', 1], ['2026-12-05', 2], ['2026-12-06', 3], [WED, 1]].forEach(([d, n]) => { for (let i = 1; i <= n; i++) READS.push(rd(d, i)); });
+[['2026-11-28', 3], ['2026-11-29', 3], ['2026-11-30', 1], ['2026-12-05', 2], ['2026-12-06', 3], ['2026-12-07', 2], [WED, 1]].forEach(([d, n]) => { for (let i = 1; i <= n; i++) READS.push(rd(d, i)); });
+// ── feat/rn-count-2 가짜 자료 ──
+const dsOf = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const daysIn = (from, to) => { const o = []; for (let d = new Date(from + 'T12:00:00'); dsOf(d) <= to; d.setDate(d.getDate() + 1)) o.push(dsOf(d)); return o; };
+const DW = ds => ['일', '월', '화', '수', '목', '금', '토'][new Date(ds + 'T12:00:00').getDay()];
+const JAN = daysIn('2027-01-01', '2027-01-31');
+const JAN_WK = JAN.filter(d => !['토', '일'].includes(DW(d)));            // 이 반은 1월 평일이 모두 휴강일
+const DEC_WE = daysIn('2026-12-05', '2026-12-31').filter(d => ['토', '일'].includes(DW(d)));
+// Aside 가 손으로 넣어 둔 꼴과 같은 가짜 숙제 — 12월 토 일 3 · 1월 월~금 4 · 토 일 2 · 지난 줄 · 끝난 줄 n 0
+const A3 = { id: 'rn-a3', sid: 'rn-s2', category: 'recur', type: 'recur', bookTitle: '리딩앤 원서 읽기', recurRule: 'weekend', rnCount: 3, recurSkipOk: true, classId: 'rn-c2', date: '2026-12-05', due: '2027-01-31',
+  recurSpans: [{ from: '2027-01-01', to: '2027-01-31', days: ['월', '화', '수', '목', '금', '토', '일'] }],
+  schedule: DEC_WE.map(d => d < WED ? ln(d, { n: 0, ...(d === '2026-12-06' ? { done: true, doneBy: 'readingn', read: 3 } : {}) }) : ln(d, { n: 3 }))
+    .concat(JAN.map(d => ln(d, { n: ['토', '일'].includes(DW(d)) ? 2 : 4 }))) };
+const UN = n => Array.from({ length: n }, (_, i) => 'U' + (i + 1));
 const D = {
-  students: [{ id: 'rn-s1', name: '지어낸학생', grade: '초3', pin: '0001', fee: 0 }],
-  classes: [{ id: 'rn-c1', name: '보기반 원서', active: true, days: ['월', '수'], studentIds: ['rn-s1'], crossSkip: false, autoHw: false, commonMaterials: {} }],
-  global_textbooks: [],
+  students: [{ id: 'rn-s1', name: '지어낸학생', grade: '초3', pin: '0001', fee: 0 }, { id: 'rn-s2', name: '지어낸둘째', grade: '초4', pin: '0002', fee: 0 }],
+  classes: [{ id: 'rn-c1', name: '보기반 원서', active: true, days: ['월', '수'], studentIds: ['rn-s1'], crossSkip: false, autoHw: false, commonMaterials: {} },
+    { id: 'rn-c2', name: '보기반 둘', active: true, days: ['월', '수'], studentIds: ['rn-s2'], crossSkip: false, autoHw: false, commonMaterials: {}, skipDates: JAN_WK }],
+  global_textbooks: [{ id: 'rn-tb1', type: 'textbook', title: '지어낸 옮길 단어책', category: '어휘', unitOrder: UN(10), units: Object.fromEntries(UN(10).map(k => [k, [{ word: 'w' + k, ko: '뜻' }]])) }],
   assignments: [
     { id: 'rn-a1', sid: 'rn-s1', category: 'recur', type: 'recur', bookTitle: '리딩앤 원서 읽기', common: true, recurRule: 'custom', recurDays: ['수', '토', '일'], rnCount: 3, classId: 'rn-c1', date: '2026-12-05', due: '2026-12-20',
       schedule: [ln('2026-12-05', { read: 2 }), ln('2026-12-06', { done: true, doneBy: 'readingn', doneAt: '2026-12-06T21:00:00.000Z', read: 3 }), ln(WED), ln('2026-12-12'), ln('2026-12-13'), ln('2026-12-16'), ln('2026-12-19'), ln('2026-12-20')] },
@@ -31,6 +46,17 @@ const D = {
     // 고치기 창 검사용
     { id: 'rn-a2', sid: 'rn-s1', category: 'recur', type: 'recur', bookTitle: '리딩앤 원서 읽기', recurRule: 'custom', recurDays: ['수', '토', '일'], rnCount: 3, classId: 'rn-c1', date: '2026-12-06', due: '2026-12-13',
       schedule: [ln('2026-12-06'), ln(WED, { done: true, doneBy: 'teacher', doneAt: '2026-12-09T01:00:00.000Z' }), ln('2026-12-12'), ln('2026-12-13')] },
+    A3,
+    // 요일 창 검사용 — 토 일 · 하루 2권 (줄에 n 없음)
+    { id: 'rn-a4', sid: 'rn-s2', category: 'recur', type: 'recur', bookTitle: '리딩앤 원서 읽기', recurRule: 'custom', recurDays: ['토', '일'], rnCount: 2, classId: 'rn-c2', date: '2026-12-05', due: '2026-12-20',
+      schedule: [ln('2026-12-05', { n: 0 }), ln('2026-12-06', { done: true, doneBy: 'readingn', read: 2, n: 0 }), ln('2026-12-12'), ln('2026-12-13'), ln('2026-12-19'), ln('2026-12-20')] },
+    // [+ 기간 따로] 검사용 — 주말 · 하루 3권 · 12/27 까지
+    { id: 'rn-a5', sid: 'rn-s2', category: 'recur', type: 'recur', bookTitle: '리딩앤 원서 읽기', recurRule: 'weekend', rnCount: 3, classId: 'rn-c2', date: '2026-12-05', due: '2026-12-27',
+      schedule: DEC_WE.filter(d => d <= '2026-12-27').map(d => ln(d, d === '2026-12-06' ? { done: true, doneBy: 'teacher' } : {})) },
+    // 옮기기 알림 검사용 교재 숙제 — 월 수 금 · 뒤쪽에 옛 손 조정(12/16 · 12/18 쉬기, 까닭 없음)
+    { id: 'rn-b1', sid: 'rn-s2', category: 'recur', type: 'textbook', bookId: 'rn-tb1', bookTitle: '지어낸 옮길 단어책', recurRule: 'custom', recurDays: ['월', '수', '금'], auto: true, flex: true, classId: 'rn-c2', date: '2026-12-11', due: '2026-12-25',
+      dayN: { '2026-12-09': 0, '2026-12-16': 0, '2026-12-18': 0 },
+      schedule: [['2026-12-11', 'U1'], ['2026-12-14', 'U2'], ['2026-12-21', 'U3'], ['2026-12-23', 'U4'], ['2026-12-25', 'U5']].map(([date, unit]) => ({ date, book: '지어낸 옮길 단어책', unit })) },
   ],
   readings: READS,
   lessons: [], tests: [], logs: [], vocab_cards: [], library: [], notices: [], homeworks: [], textbooks: [], messages: [], counsels: [],
@@ -201,6 +227,168 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
   ok('저장 → 오늘 이후 안 한 줄(12/12 · 12/13)만 2 · 지난 줄(12/6) · 끝난 줄(12/9 선생님 체크)은 3 그대로 · 쓰기 1건',
     ed2.n.join(',') === '12-06=3,12-09✓=3,12-12=2,12-13=2' && ed2.rc === 2 && writes.by.assignments === 1, ed2.n.join(',') + ' ' + JSON.stringify(writes.by));
   ok('선생님이 손으로 체크한 줄은 읽은 권수가 0 이어도 done 그대로', await page.evaluate(() => { const s = __a('rn-a2').schedule.find(x => x.date === ppToday()); return !!s.done && s.doneBy === 'teacher'; }), '');
+  await page.evaluate(() => { try { closeM('m-edit-assign'); } catch (e) { } document.querySelectorAll('.mo.open').forEach(m => m.classList.remove('open')); });
+
+  // ═══════════ feat/rn-count-2 ═══════════
+  const snap = id => page.evaluate(id => JSON.parse(JSON.stringify(__a(id))), id);
+  const pop = id => page.evaluate(async id => { hdpPop(null, id, { left: 40, top: 100, bottom: 120 }); await new Promise(r => setTimeout(r, 150)); const p = document.getElementById('hdp-pop'); return p ? p.querySelector('.hdp').id : ''; }, id);
+  const popTxt = () => page.evaluate(() => { const p = document.getElementById('hdp-pop'); return { t: p ? p.innerText.replace(/\s+/g, ' ') : '', go: p ? p.querySelector('.hdp-go').disabled : null, sk: p ? !!p.querySelector('.hdp-skip.on') : null }; });
+  const apply = id => page.evaluate(async id => { await hdpApply(id); await new Promise(r => setTimeout(r, 300)); }, id);
+  const lines = (a, f) => a.schedule.filter(f || (() => true));
+
+  console.log('\n[6] 요일 창에서 권수 — 리딩앤 원서 읽기 숙제');
+  let h = await pop('rn-a4');
+  const p4 = await page.evaluate(() => ({ n: document.querySelectorAll('#hdp-pop .hdp-rn').length, unit: document.querySelectorAll('#hdp-pop .hdp-n').length, ph: (document.querySelector('#hdp-pop .hdp-rn') || {}).placeholder }));
+  ok("권수 칸은 켠 요일(토 일)마다 하나 · 단원 수 단추는 없음 · 빈 칸은 하루 권수(2)를 따른다", p4.n === 2 && p4.unit === 0 && p4.ph === '2', JSON.stringify(p4));
+  await page.screenshot({ path: path.join(OUT, 'days_rn.png') });
+  judge('요일 창 권수 칸', await page.evaluate(MEASURE, { sel: '#hdp-pop' }));
+  const b4 = await snap('rn-a4');
+  resetW();
+  await page.evaluate(id => { hdpRnN(id, -1, '토', '3'); hdpRnN(id, -1, '일', '3'); }, h);
+  const pv4 = await popTxt();
+  ok("미리 보기 — 앞 줄을 권수와 함께 '12/12 토 3권 · 12/13 일 3권'", /12\/12 토 3권 · 12\/13 일 3권/.test(pv4.t) && pv4.go === false, pv4.t.slice(0, 160));
+  await apply(h);
+  let a4 = await snap('rn-a4');
+  const f4 = lines(a4, s => s.date > WED);
+  const per = {}; f4.forEach(s => { per[s.date] = (per[s.date] || 0) + 1; });
+  ok('[적용] → 오늘 이후 토 · 일 줄의 n 이 3 · 하루에 줄 하나 · 쓰기 1건',
+    f4.length === 4 && f4.every(s => s.n === 3 && ['토', '일'].includes(DW(s.date))) && Object.values(per).every(v => v === 1) && writes.by.assignments === 1,
+    f4.map(s => s.date.slice(5) + '=' + s.n).join(',') + ' ' + JSON.stringify(writes.by));
+  ok('지난 줄 · 끝난 줄은 전과 같다', JSON.stringify(lines(a4, s => s.date <= WED)) === JSON.stringify(lines(b4, s => s.date <= WED)), '');
+
+  console.log('\n[7] [+ 기간 따로] — 기간마다 요일과 권수');
+  const b5 = await snap('rn-a5');
+  h = await pop('rn-a5');
+  resetW();
+  await page.evaluate(id => {
+    hdpSpanAdd(id); hdpSpanSet(id, 0, 'to', '2027-01-31'); hdpSpanSet(id, 0, 'from', '2027-01-01');
+    ['월', '화', '수', '목', '금'].forEach(d => hdpSpanDay(id, 0, d));
+    ['월', '화', '수', '목', '금'].forEach(d => hdpRnN(id, 0, d, '4')); hdpRnN(id, 0, '토', '2'); hdpRnN(id, 0, '일', '2');
+  }, h);
+  const pv5 = await popTxt();
+  ok("기간 줄 '1/1 ~ 1/31 월 화 수 목 금 4권 · 토 2권 · 일 2권' · 1월 평일이 휴강일이라 '휴강일에도 내기' 가 켜짐",
+    /1\/1 ~ 1\/31 월 화 수 목 금 4권 · 토 2권 · 일 2권/.test(pv5.t) && pv5.sk, pv5.t.slice(0, 220));
+  await page.screenshot({ path: path.join(OUT, 'days_span.png') });
+  await apply(h);
+  const a5 = await snap('rn-a5');
+  const j5 = lines(a5, s => s.date.startsWith('2027-01'));
+  ok('그 달은 매일 한 줄씩 31줄 · 평일 n 4 · 토 일 n 2',
+    j5.length === 31 && new Set(j5.map(s => s.date)).size === 31 && j5.every(s => s.n === (['토', '일'].includes(DW(s.date)) ? 2 : 4)),
+    j5.length + '줄 · ' + j5.slice(0, 7).map(s => s.date.slice(8) + '=' + s.n).join(','));
+  ok("'휴강일에도 내기' 켜짐 · 끝나는 날이 그 달 말일 · 쓰기 1건", a5.recurSkipOk === true && a5.due === '2027-01-31' && writes.by.assignments === 1, JSON.stringify({ sk: a5.recurSkipOk, due: a5.due, w: writes.by }));
+  ok('지난 줄 · 끝난 줄 · 12월 줄은 전과 같다', JSON.stringify(lines(a5, s => s.date < '2027-01-01')) === JSON.stringify(lines(b5, s => s.date < '2027-01-01')), '');
+  ok('기간의 권수는 recurSpans 의 wdayN 에', JSON.stringify((a5.recurSpans || [])[0] && a5.recurSpans[0].wdayN) === JSON.stringify({ 월: 4, 화: 4, 수: 4, 목: 4, 금: 4, 토: 2, 일: 2 }), JSON.stringify(a5.recurSpans));
+
+  console.log('\n[8] 손으로 넣은 꼴의 숙제를 열면 — 줄에서 권수를 읽는다');
+  const b3 = await snap('rn-a3');
+  h = await pop('rn-a3');
+  const t3 = await popTxt();
+  ok("'토 3권 · 일 3권' 과 기간 '1/1 ~ 1/31 월 화 수 목 금 4권 · 토 2권 · 일 2권'", /토 3권 · 일 3권/.test(t3.t) && /1\/1 ~ 1\/31 월 화 수 목 금 4권 · 토 2권 · 일 2권/.test(t3.t), t3.t.slice(0, 240));
+  ok("'지금 일정 그대로예요' · [적용] 흐림", /지금 일정 그대로예요/.test(t3.t) && t3.go === true, String(t3.go));
+  ok("날마다 섞이지 않았으면 '날마다 다른 권수가 있어요' 글이 없다", !/날마다 다른 권수/.test(t3.t), '');
+  await page.screenshot({ path: path.join(OUT, 'days_hand.png') });
+  resetW();
+  await page.evaluate(id => hdpToggle(id, '수'), h);
+  await apply(h);
+  const a3 = await snap('rn-a3');
+  const wed = lines(a3, s => s.date > WED && s.date < '2027-01-01' && DW(s.date) === '수');
+  ok('평소 요일에 수요일을 더해 [적용] → 12월 수요일 줄이 생기고 n 은 없다(rnCount 를 따름 → 3)',
+    wed.map(s => s.date).join(',') === '2026-12-16,2026-12-23,2026-12-30' && wed.every(s => s.n === undefined) && writes.by.assignments === 1,
+    wed.map(s => s.date.slice(5) + '=' + s.n).join(',') + ' ' + JSON.stringify(writes.by));
+  ok('12월 토 일 줄의 n 3 · 1월 줄의 날짜와 n 은 전과 같다',
+    JSON.stringify(lines(a3, s => s.date.startsWith('2027-01'))) === JSON.stringify(lines(b3, s => s.date.startsWith('2027-01')))
+      && lines(a3, s => s.date > WED && ['토', '일'].includes(DW(s.date)) && s.date < '2027-01-01').every(s => s.n === 3), '');
+  ok('지난 줄 · 끝난 줄은 전과 같다', JSON.stringify(lines(a3, s => s.date <= WED)) === JSON.stringify(lines(b3, s => s.date <= WED)), '');
+  // 섞인 숙제 — 12/19 만 5 로 바꿔 두고 열면 가장 흔한 값(3)과 작은 글
+  await page.evaluate(() => { const s = __a('rn-a3').schedule.find(x => x.date === '2026-12-19'); s.n = 5; });
+  h = await pop('rn-a3');
+  const mx = await popTxt();
+  ok("섞여 있으면 가장 흔한 값(토 3권)과 '날마다 다른 권수가 있어요'", /토 3권/.test(mx.t) && /날마다 다른 권수가 있어요/.test(mx.t), mx.t.slice(0, 200));
+  await page.evaluate(() => { hdpClose(); const s = __a('rn-a3').schedule.find(x => x.date === '2026-12-19'); s.n = 3; });
+
+  console.log('\n[9] 숙제 띠 칩 — 요일마다 권수');
+  const strip = await page.evaluate(() => { const d = document.createElement('div'); d.innerHTML = _pgHwStripHtml('rn-c2', 'rn-s2'); const g = id => { const b = d.querySelector('.pg-hws[data-aid="' + id + '"] .pg-hws-d'); return b ? b.textContent : ''; }; return { a4: g('rn-a4'), a3: g('rn-a3') }; });
+  ok("같으면 '토 일 · 하루 3권'", strip.a4 === '토 일 · 하루 3권', strip.a4);
+  ok("오늘이 기간 밖이면 평소 요일의 값 — 수(n 없음 → 3) · 토 일 3 → '수 토 일 · 하루 3권'", strip.a3 === '수 토 일 · 하루 3권', strip.a3);
+  const strip2 = await page.evaluate(() => { const a = __a('rn-a4'); const s = a.schedule.find(x => x.date === '2026-12-13'); const s2 = a.schedule.find(x => x.date === '2026-12-20'); s.n = 2; s2.n = 2;
+    const d = document.createElement('div'); d.innerHTML = _pgHwStripHtml('rn-c2', 'rn-s2'); const b = d.querySelector('.pg-hws[data-aid="rn-a4"] .pg-hws-d'); s.n = 3; s2.n = 3; return b ? b.textContent : ''; });
+  ok("요일마다 다르면 '토 3 · 일 2권'", strip2 === '토 3 · 일 2권', strip2);
+
+  console.log('\n[10] 숙제 고치기 창 — 하루 권수 3 → 5 는 n 이 없는 줄만');
+  const e3 = await page.evaluate(async () => {
+    openEditAssignModal('rn-a3'); await new Promise(r => setTimeout(r, 300));
+    const n = document.getElementById('rn-edit-dayn');
+    return { note: n ? n.textContent.replace(/\s+/g, ' ').trim() : '', btn: !!(n && n.querySelector('button')), vis: !!n && n.getBoundingClientRect().height > 0 };
+  });
+  ok("칸 아래 '요일마다 다른 권수는 요일 바꾸기에서' 와 여는 글 단추", e3.vis && /요일마다 다른 권수는 요일 바꾸기에서/.test(e3.note) && e3.btn, JSON.stringify(e3));
+  const noNote = await page.evaluate(async () => { openEditAssignModal('rn-a1'); await new Promise(r => setTimeout(r, 200)); const x = !!document.getElementById('rn-edit-dayn'); openEditAssignModal('rn-a3'); await new Promise(r => setTimeout(r, 300)); return x; });
+  ok('권수가 하나뿐인 숙제(줄에 n 없음)에는 그 글이 없다', noNote === false, '');
+  resetW();
+  const e5 = await page.evaluate(async () => {
+    document.getElementById('rn-edit-count').value = '5';
+    await saveModalAssignment(); await new Promise(r => setTimeout(r, 400));
+    const a = __a('rn-a3'), T = ppToday(), dw = ds => ['일', '월', '화', '수', '목', '금', '토'][new Date(ds + 'T12:00:00').getDay()];
+    const f = a.schedule.filter(s => s.date > T);
+    return { rc: a.rnCount, wed: f.filter(s => s.date < '2027-01-01' && dw(s.date) === '수').map(s => ppRnN(a, s)), we: f.filter(s => s.date < '2027-01-01' && ['토', '일'].includes(dw(s.date))).map(s => ppRnN(a, s)),
+      jan: [...new Set(f.filter(s => s.date >= '2027-01-01').map(s => dw(s.date) + ppRnN(a, s)))].join(',') };
+  });
+  ok('저장 → 12월 수요일(n 없음)만 5 · 12월 토 일 3 · 1월 평일 4 · 토 일 2 그대로 · 쓰기 1건',
+    e5.rc === 5 && e5.wed.every(v => v === 5) && e5.we.every(v => v === 3) && e5.jan.split(',').every(x => /^[월화수목금]4$|^[토일]2$/.test(x)) && writes.by.assignments === 1,
+    JSON.stringify(e5) + ' ' + JSON.stringify(writes.by));
+  await page.evaluate(() => { try { closeM('m-edit-assign'); } catch (e) { } document.querySelectorAll('.mo.open').forEach(m => m.classList.remove('open')); });
+
+  console.log('\n[11] 수업 활동에 권수 — 리딩앤 원서 읽기');
+  resetW();
+  const ec = await page.evaluate(async () => {
+    openEditClass('rn-c1'); await new Promise(r => setTimeout(r, 400));
+    ecActAdd('readingn');
+    const o = { n: document.querySelectorAll('#ec-acts .ec-act-n').length, to: document.querySelectorAll('#ec-acts .ec-act-to').length };
+    ecActSet(0, 'count', '3'); ecActSet(0, 'countTo', '2026-12-31');
+    await saveClass(); await new Promise(r => setTimeout(r, 400));
+    const c = DB.classes().find(x => x.id === 'rn-c1');
+    o.act = (c.classActs || [])[0];
+    return o;
+  });
+  ok("반 수정 창의 '리딩앤 원서 읽기' 줄에 '수업 때 몇 권' · '언제까지' 칸 → 저장하면 count 3 · countTo 12/31",
+    ec.n === 1 && ec.to === 1 && ec.act && ec.act.count === 3 && ec.act.countTo === '2026-12-31' && (writes.by.classes || 0) >= 1, JSON.stringify(ec) + ' ' + JSON.stringify(writes.by));
+  await page.evaluate(() => { document.querySelectorAll('.mo.open').forEach(m => m.classList.remove('open')); });
+  const cal = await page.evaluate(async () => {
+    swTab('t-class'); await new Promise(r => setTimeout(r, 300));
+    const run = ym => { _pgCalMonth = ym; const h = document.createElement('div'); h.innerHTML = _pgCalHtml('rn-c1'); document.body.appendChild(h);
+      const o = {}; h.querySelectorAll('.pg-cell').forEach(c => { const a = c.querySelector('.pg-act'); if (a) o[c.dataset.ds] = a.textContent.trim(); }); h.remove(); return o; };
+    const d = run('2026-12'), j = run('2027-01'); _pgCalMonth = null;
+    return { d14: d['2026-12-14'], d07: d['2026-12-07'], d09: d['2026-12-09'], j04: j['2027-01-04'], sheet: (_PG_DAY['2027-01-04'] || {}).les || '' };
+  });
+  ok("캘린더 활동 칩 — 앞날 '리딩앤 원서 읽기 3권' · 원서 2권 읽은 날 '2/3권'", /리딩앤 원서 읽기 3권/.test(cal.d14 || '') && /리딩앤 원서 읽기 2\/3권/.test(cal.d07 || ''), JSON.stringify(cal));
+  ok("다음 달(countTo 뒤) 수업 날에는 '권' 글자가 없다", !!cal.j04 && !/권/.test(cal.j04), cal.j04);
+  const les = await page.evaluate(async () => {
+    openClassLesson('rn-c1', '2026-12-07'); await new Promise(r => setTimeout(r, 500));
+    const a = (document.getElementById('cl-acts') || {}).textContent || '';
+    clActsRender('rn-c1', '2027-01-04'); const b = (document.getElementById('cl-acts') || {}).textContent || '';
+    clActsRender('rn-c1', '2026-12-07');
+    const on = [...document.querySelectorAll('#cl-acts input[data-act]')].map(x => x.checked);
+    document.querySelectorAll('.mo.open').forEach(m => m.classList.remove('open'));
+    return { a, b, on };
+  });
+  ok("수업 기록 창의 활동 체크 줄 — '리딩앤 원서 읽기 2/3권' · 다음 달은 '권' 없음 · 체크(했다 판정)는 그대로", /리딩앤 원서 읽기 2\/3권/.test(les.a) && /리딩앤 원서 읽기/.test(les.b) && !/권/.test(les.b) && les.on.length === 1 && les.on[0] === true, JSON.stringify(les));
+  const wpl = await page.evaluate(() => _wpLesLines(DB.classes().find(x => x.id === 'rn-c1'), { skipSet: new Set() }, '2026-12-14', 'rn-s1'));
+  ok("주간 플래너의 수업 칸 — '리딩앤 원서 읽기 3권'", wpl.includes('리딩앤 원서 읽기 3권'), JSON.stringify(wpl));
+  const done = await page.evaluate(() => { const c = DB.classes().find(x => x.id === 'rn-c1'); const a = c.classActs[0]; return [pgActDone('rn-c1', '2026-12-07', a, new Set(['지어낸 원서'])).done, pgActDone('rn-c1', '2026-12-14', a, new Set()).done]; });
+  ok('활동의 했다 판정은 권수와 상관없다 (원서 기록 있음 → 함 · 없음 → 안 함)', done[0] === true && done[1] === false, JSON.stringify(done));
+
+  console.log('\n[12] 교재 숙제 옮기기 알림 — 다음 줄이 뒤로 가면 밀렸어요');
+  resetW();
+  const mv = await page.evaluate(async () => {
+    await hwMoveLine('rn-b1', '2026-12-11', '2026-12-14'); await new Promise(r => setTimeout(r, 300));
+    const n = document.getElementById('hf-note'); const t = n ? n.textContent.replace(/\s+/g, ' ') : '';
+    const a = __a('rn-b1'); return { t, sch: a.schedule.map(s => s.date.slice(5) + s.unit).join(',') };
+  });
+  ok("U1 을 12/11 → 12/14(뒤로) · 끝나는 날은 12/25 → 12/23 으로 당겨짐 → '밀렸어요' 와 '끝나는 날 12/25 → 12/23'",
+    /밀렸어요/.test(mv.t) && !/당겨졌어요/.test(mv.t) && /끝나는 날 12\/25 → 12\/23/.test(mv.t) && writes.by.assignments === 1, mv.t.slice(0, 160) + ' | ' + mv.sch);
+  await page.evaluate(() => document.getElementById('hf-note')?.remove());
+  const funcSame = (() => { const A = fs.readFileSync(path.join(ROOT, 'js', 'ext_merge.js')), B = fs.readFileSync(path.join(ROOT, 'supabase', 'functions', 'ext-sync', 'merge.js')); return Buffer.compare(A, B) === 0; })();
+  const gitSame = (() => { try { return require('child_process').execSync('git diff --name-only HEAD -- js/ext_merge.js supabase/functions', { cwd: ROOT }).toString().trim() === ''; } catch (e) { return true; } })();
+  ok('완료 판정은 그대로 — js/ext_merge.js · 함수 폴더 안 바뀜', funcSame && gitSame, '');
   await ctx.close();
 
   console.log('\n[5] 학생 화면 퀘스트 · 학부모 숙제 줄');

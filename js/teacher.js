@@ -7882,6 +7882,7 @@ function clearColF(key){
 // 새 기능이 어디 있는지 알려 주는 곳이 없었다. 선생님 눈에 보이는 기능을 더하거나 옮기면
 // 여기에 한 줄을 넣는다(공통 규칙). go 는 [함수 이름, 인자…] — 실제로 있는 함수여야 한다.
 const PP_WHATSNEW=[
+ {date:'2026-12-07',title:'리딩앤 원서 읽기 — 요일마다 · 기간마다 권수를 다르게, 수업 때 읽는 권수도 적을 수 있어요',where:'숙제 요일 바꾸기 · 반 수정 → 수업 활동',tab:'t-class',go:['swTab','t-class']},
  {date:'2026-12-06',title:'리딩앤 원서 읽기 — 하루 몇 권인지 정하고, 읽은 권수가 숙제 줄에 보여요',where:'숙제 내기 · 숙제 고치기 → 하루 권수',tab:'t-assign',go:['swTab','t-assign']},
  {date:'2026-12-06',title:'교재 숙제 — 한 줄을 옮기면 뒤 일정도 낸 요일대로 함께 움직여요(이 줄만 옮기기도 돼요)',where:'진도 캘린더 → 숙제 줄 끌어 놓기 · 줄 메뉴',tab:'t-class',go:['swTab','t-class']},
  {date:'2026-12-06',title:'막히던 곳 — 수업 기록 · 교재 등록 · 시리즈 지정으로 바로 가는 단추가 생겼어요',where:'진도 캘린더 · 수업 기록 · 학생 → 책',tab:'t-class',go:['swTab','t-class']},
@@ -13995,7 +13996,8 @@ function _schedEditorHtml(a){
     <div class="hdp-edit-se">시작 ${_md((rows[0]||{}).date||a.date)} · 끝나는 날 ${_md((rows[rows.length-1]||{}).date||a.due)}</div></div>`:'';
   const rnF=(typeof ppRnIs==='function'&&ppRnIs(a))?`<div class="f rn-count-f" id="rn-edit-wrap"><label for="rn-edit-count">하루 권수</label>
     <span class="rn-count-in"><input type="number" id="rn-edit-count" class="pl-input" min="1" max="10" value="${a.rnCount||''}" placeholder="-" aria-label="하루 권수"><span>권</span></span>
-    <div class="rn-count-n">바꾸면 오늘 이후의 안 한 줄에만 — 지난 줄 · 끝난 줄은 그대로예요</div></div>`:'';
+    <div class="rn-count-n">바꾸면 오늘 이후의 안 한 줄에만 — 지난 줄 · 끝난 줄은 그대로예요</div>${(typeof ppRnHasDayN==='function'&&ppRnHasDayN(a))?`
+    <div class="rn-count-n" id="rn-edit-dayn">요일마다 다른 권수는 요일 바꾸기에서 <button type="button" class="pl-textbtn rn-count-go" onclick="rnGoDays()">요일 바꾸기 열기</button></div>`:''}</div>`:'';
   return top+rnF+`<details class="hdp-fold"${pick?'':' open'}><summary class="hdp-fold-s">날짜별로 직접 고치기 <span class="hdp-fold-n">${rows.length}일</span></summary>
     <div style="margin-top:10px;border:1px solid var(--border);border-radius:var(--rs);padding:12px">
     <div style="font-size:var(--fs-md);font-weight:700;color:var(--navy);margin-bottom:6px">${luIcon('calendar-days',14)||''} 날짜별 일정 ${rows.length}일${doneN?` <span style="font-weight:400;color:var(--okt)">· 완료 ${doneN}일</span>`:''}</div>
@@ -16677,7 +16679,13 @@ function clActsRender(classId,ds){
   const have=new Set((l&&Array.isArray(l.acts))?l.acts:acts.map(a=>a.id));   // 예정이면 켜 둔다
   el.innerHTML='<div class="cl-acts-h">수업 때마다 하는 활동</div>'+acts.map(a=>
     '<label class="cl-act"><input type="checkbox" data-act="'+escAttr(a.id)+'"'+(have.has(a.id)?' checked':'')+'> '+
-    escAttr(a.label)+'</label>').join('');
+    escAttr(ppActText(a,ds||ppToday(),c.studentIds||[]))+'</label>').join('');
+}
+// 숙제 고치기 창 → 그 창의 요일 부품으로 (요일마다 다른 권수)
+function rnGoDays(){
+  const e=document.querySelector('.hdp-edit');if(!e)return;
+  try{e.scrollIntoView({block:'center',behavior:'smooth'});}catch(x){e.scrollIntoView();}
+  const i=e.querySelector('.hdp-rn')||e.querySelector('.hdp-dt');if(i)setTimeout(()=>{try{i.focus();}catch(x){}},200);
 }
 function clActsPickedNow(){
   return [...document.querySelectorAll('#cl-acts input[data-act]')].filter(x=>x.checked).map(x=>x.dataset.act);
@@ -17589,7 +17597,7 @@ function _pgCalHtml(classId){
         +' (숙제가 아니라 수업 활동이에요)';
       chips+=`<span class="pg-chip ${st.done?'rec':'ghost'} pg-act${past?' pg-dim':''}" style="--pgc:${_PG_ORT_COLOR}" `
         +`title="${escAttr(tip)}" onclick="event.stopPropagation();pgActToggle('${classId}','${ds}','${escJsA(a.id)}')">`
-        +`📗 ${escAttr(a.label)}${st.done&&st.why?' ✓':(st.done?' ✓':'')}</span>`;
+        +`📗 ${escAttr(ppActText(a,ds,clsStus.map(s=>s.id)))}${st.done&&st.why?' ✓':(st.done?' ✓':'')}</span>`;
     });
     chips+=(ortGhostBy[ds]||[]).map(g=>
       `<span class="pg-chip ghost" draggable="true" style="--pgc:${_PG_ORT_COLOR}" title="${escAttr((clsStus.length>1?g.name+' — ':'')+g.title+(ortGroupOf(g.title)?' · '+ortGroupOf(g.title):'')+' (원서 예정 — 끌어서 옮기기, 더블클릭=읽음 기록)')}" ondragstart="pgDragStart(event,'${classId}','ort:${g.sid}','${escJsA(g.title)}')" onclick="event.stopPropagation();pgChipTapDelayed(this,'${classId}','ort:${g.sid}','${escJsA(g.title)}')" ondblclick="pgOrtDbl(event,'${classId}','${g.sid}','${escJsA(g.title)}','${ds}')">${luIcon('book-open',14)||''} ${clsStus.length>1?g.name+'·':''}${g.title}</span>`
@@ -18712,6 +18720,8 @@ function ecActRender(){
         '<label><input type="checkbox" '+((a.days||[]).indexOf(d)>=0?'checked':'')+' onchange="ecActDay('+i+',\''+d+'\',this.checked)">'+d+'</label>').join('')+
       '</span>'+
       '<span class="ec-act-h">'+((a.days||[]).length?'':'모든 수업일')+'</span>'+
+      (a.id==='readingn'?'<label class="ec-act-c">수업 때 <input type="number" class="pl-input ec-act-n" min="1" max="10" value="'+(a.count||'')+'" placeholder="-" aria-label="수업 때 몇 권" oninput="ecActSet('+i+',\'count\',this.value)">권</label>'+
+        '<label class="ec-act-c">언제까지 <input type="date" class="pl-input ec-act-to" value="'+escAttr(a.countTo||'')+'" aria-label="권수 언제까지 — 비우면 계속" onchange="ecActSet('+i+',\'countTo\',this.value)"></label>':'')+
       '<button type="button" class="btn-xr" onclick="ecActDel('+i+')">×</button>'+
     '</div>').join('');
 }
@@ -18722,6 +18732,12 @@ function ecActAdd(preset){
   ecActRender();
 }
 function ecActName(i,v){if(_ecActs[i])_ecActs[i].label=v;}
+// 수업 때 몇 권(count 1~10) · 언제까지(countTo, 비우면 계속) — 리딩앤 원서 읽기만 (feat/rn-count-2)
+function ecActSet(i,k,v){
+  const a=_ecActs[i];if(!a)return;
+  if(k==='count'){const n=Math.round(+v||0);if(n>=1&&n<=10)a.count=n;else delete a.count;}
+  else if(k==='countTo'){if(/^\d{4}-\d{2}-\d{2}$/.test(v||''))a.countTo=v;else delete a.countTo;}
+}
 function ecActDay(i,d,on){
   if(!_ecActs[i])return;
   const ds=_ecActs[i].days=_ecActs[i].days||[];
@@ -18988,7 +19004,8 @@ async function saveClass(){
   }
   const time=timeStart; // 기존 호환성 유지
   const studentIds=[..._ecStuIds];
-  const classActs=_ecActs.map(a=>({id:a.id,label:String(a.label||'').trim(),days:(a.days||[]).slice()}))
+  const classActs=_ecActs.map(a=>Object.assign({id:a.id,label:String(a.label||'').trim(),days:(a.days||[]).slice()},
+      (+a.count>=1&&+a.count<=10)?{count:Math.round(+a.count)}:{},((+a.count>=1)&&a.countTo)?{countTo:a.countTo}:{}))
     .filter(a=>a.id&&a.label);
   const existingId=document.getElementById('ec-id').value;
   const id=existingId||uid();

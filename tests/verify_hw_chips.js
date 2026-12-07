@@ -274,16 +274,18 @@ const lines = a => a.schedule.map(s => s.date + ' ' + s.unit + (s.done ? ' ✓' 
     await page.evaluate(() => { hdpPop(null, 'hc-a4', { left: 100, bottom: 200, top: 180 }); });
     await wait(200);
     await page.evaluate(async () => { [...document.querySelectorAll('#hdp-pop .hdp-qb')].find(b => b.textContent === '수업 없는 날').click(); document.querySelector('#hdp-pop .hdp-go').click(); await new Promise(r => setTimeout(r, 400)); });
-    const nc = await page.evaluate(({ DAYS, T }) => {
+    const nc = await page.evaluate(({ DAYS, T, ZK }) => {
       const a = _cache.assignments.find(x => x.id === 'hc-a4');
       const c = DB.classes().find(x => x.id === 'hc-c1');
       const D = ['일', '월', '화', '수', '목', '금', '토'], dw = ds => D[new Date(ds + 'T12:00:00').getDay()];
-      const before = [...new Set((_hwSchedOf(a) || []).filter(s => s.date >= T && !s.done).map(s => dw(s.date)))];
+      // 오늘 줄은 요일을 바꿔도 그대로 둔다(ppHwDaysPlan) — 내일부터 센다. 반의 휴강일(ZK, 월)은 수업 없는 날이라 그 요일 줄이 맞게 생긴다 — 빼고 센다
+      // (오늘이 월요일이면 수업 요일에 월이 들어가 둘 다 걸렸다 · 2026-12-07)
+      const before = [...new Set((_hwSchedOf(a) || []).filter(s => s.date > T && s.date !== ZK && !s.done).map(s => dw(s.date)))];
       const keep = c.days.slice(); c.days = ['토'];                 // 반 수업 요일을 바꾼 가짜 자료
-      const after = [...new Set((_hwSchedOf(a) || []).filter(s => s.date >= T && !s.done).map(s => dw(s.date)))];
+      const after = [...new Set((_hwSchedOf(a) || []).filter(s => s.date > T && s.date !== ZK && !s.done).map(s => dw(s.date)))];
       c.days = keep;
       return { rule: a.recurRule, before, after };
-    }, { DAYS, T });
+    }, { DAYS, T, ZK });
     ok("recurRule 'noclass' · 반 수업 요일을 바꾸면 다시 깔 때 따라간다", nc.rule === 'noclass' && !nc.before.some(d => DAYS.includes(d)) && !nc.after.includes('토') && DAYS.some(d => nc.after.includes(d)), JSON.stringify(nc));
 
     console.log('\n[7] 손 고친 숙제(auto:false) → [적용] → 수업 기록 저장 때 다시 깔기');
