@@ -4713,15 +4713,17 @@ function ppHwDaysPlan(a,spec,cls,today){
   const t=JSON.parse(JSON.stringify(a||{}));
   if(!spec||spec.same)return t;
   const tm=_ppAddDay(today);
+  const rn=(typeof ppRnIs==='function')&&ppRnIs(a);     // 리딩앤 원서 읽기 — wdayN 이 요일마다의 권수 (feat/rn-count-2)
   t.recurRule=spec.rule||'daily';
   if(t.recurRule==='custom'){t.recurDays=PP_DOW_ORDER.filter(d=>(spec.days||[]).indexOf(d)>=0);if(spec.skipOk)t.recurSkipOk=true;else delete t.recurSkipOk;}
-  else{delete t.recurDays;delete t.recurSkipOk;}
+  else{delete t.recurDays;if(rn&&spec.skipOk)t.recurSkipOk=true;else delete t.recurSkipOk;}
   const book=hwIsBookFlow(t);
-  const wn={};Object.entries(spec.wdayN||{}).forEach(([k,v])=>{v=+v;if(v>=2&&v<=3)wn[k]=v;});
-  if(book&&Object.keys(wn).length)t.wdayN=wn;else delete t.wdayN;
+  const okN=v=>rn?(v>=1&&v<=10):(v>=2&&v<=3);
+  const wn={};Object.entries(spec.wdayN||{}).forEach(([k,v])=>{v=+v;if(okN(v))wn[k]=rn?Math.round(v):v;});
+  if((book||rn)&&Object.keys(wn).length)t.wdayN=wn;else delete t.wdayN;
   const spans=(spec.spans||[]).filter(x=>x&&x.from&&x.to&&x.from<=x.to&&x.to>=tm).map(x=>{
     const o={from:x.from,to:x.to,days:PP_DOW_ORDER.filter(d=>(x.days||[]).indexOf(d)>=0)};
-    const w={};if(book)Object.entries(x.wdayN||{}).forEach(([k,v])=>{v=+v;if(v>=2&&v<=3&&o.days.indexOf(k)>=0)w[k]=v;});
+    const w={};if(book||rn)Object.entries(x.wdayN||{}).forEach(([k,v])=>{v=+v;if(okN(v)&&o.days.indexOf(k)>=0)w[k]=rn?Math.round(v):v;});
     if(Object.keys(w).length)o.wdayN=w;
     if(Array.isArray(x.keep)){o.keep=x.keep.filter(d=>d>=tm).sort();o.full=!!x.full;}   // 날짜 그대로 지키는 기간
     return o;
@@ -4737,6 +4739,33 @@ function ppHwDaysPlan(a,spec,cls,today){
     t.dayN[today]=sch.filter(s=>s.date===today&&!ppIsFlexDefer(s)).length;
     const r=ppHwRelay(t,{cutoff:tm,defer:false,cls});
     if(r)t.schedule=keepNow.concat(r.schedule.filter(s=>s.date&&s.date>=tm));
+  }else if(rn){
+    // 리딩앤 원서 읽기 — 하루에 줄 하나, 날짜로 깐다 (끝나는 날은 그대로 · 마지막 기간의 끝이 더 뒤면 거기까지)
+    //  줄의 n: 권수를 바꾼 요일(spec.nT · 기간의 nT)이면 그 값(없으면 n 없음 = rnCount),
+    //          안 바꾼 요일은 그 날에 있던 줄의 n 그대로, 새로 생긴 날은 요일 값(없으면 n 없음)
+    const fut=sch.filter(s=>s.date&&s.date>=tm);
+    const keep=fut.filter(s=>s.done||s.hwStatus);
+    const keepD=new Set(keep.map(s=>s.date));
+    const oldBy={};fut.filter(s=>!s.done&&!s.hwStatus).forEach(s=>{if(!oldBy[s.date])oldBy[s.date]=s;});
+    let end=sch.filter(s=>s.date&&!ppIsFlexDefer(s)).reduce((m,s)=>s.date>m?s.date:m,'')||a.due||today;
+    spans.forEach(x=>{if(x.to>end)end=x.to;});
+    const src=(spec.spans||[]).filter(x=>x&&x.from&&x.to&&x.from<=x.to&&x.to>=tm);
+    const secOf=ds=>{for(let i=spans.length-1;i>=0;i--){const x=spans[i];if(ds>=x.from&&ds<=x.to)return i;}return -1;};
+    const baseT=new Set(spec.nT||[]);
+    const tpl=Object.assign({},fut[0]||sch[sch.length-1]||{book:'리딩앤',unit:'원서 읽기'});
+    ['date','done','doneBy','doneAt','read','n','hwStatus','hwDeferTo','deferFlex','deferWeek','id'].forEach(k=>delete tpl[k]);
+    const laid=[];
+    for(let ds=tm,g=0;ds<=end&&g<1500;ds=_ppAddDay(ds),g++){
+      if(keepD.has(ds)||!ppHwDayHit(t,ds,rc))continue;
+      const si=secOf(ds),dow=PP_DOWS[new Date(ds+'T12:00:00').getDay()];
+      const w=si>=0?(spans[si].wdayN||{}):(t.wdayN||{});
+      const touched=si>=0?new Set((src[si]&&src[si].nT)||[]).has(dow):baseT.has(dow);
+      const o=oldBy[ds];
+      const line=o?Object.assign({},o):Object.assign({},tpl,{date:ds});
+      if(touched||!o){if(w[dow])line.n=w[dow];else delete line.n;}
+      laid.push(line);
+    }
+    t.schedule=keepNow.concat(keep,laid).sort((x,y)=>String(x.date).localeCompare(String(y.date)));
   }else{
     const fut=sch.filter(s=>s.date&&s.date>=tm);
     const keep=fut.filter(s=>s.done||s.hwStatus);
@@ -4946,10 +4975,81 @@ function ppRnSetCount(a,n,today){
   (a.schedule||[]).forEach(s=>{
     if(!s)return;
     if(s.date<today||s.done){if(s.n==null)s.n=(old>=1&&old<=10)?old:0;return;}
-    delete s.n;
+    // 요일마다 · 기간마다 적힌 권수(줄의 n)는 그대로 — n 이 없는 줄만 새 값을 따른다 (feat/rn-count-2)
   });
   if(n)a.rnCount=n;else delete a.rnCount;
   return a;
+}
+// 요일마다 · 기간마다 권수가 적힌 숙제인가 (오늘 이후 안 한 줄에 n 이 있거나 wdayN 이 있다)
+function ppRnHasDayN(a,today){
+  if(!ppRnIs(a))return false;
+  today=today||((typeof ppToday==='function')?ppToday():'');
+  if(a.wdayN&&Object.keys(a.wdayN).length)return true;
+  if((a.recurSpans||[]).some(x=>x&&x.wdayN&&Object.keys(x.wdayN).length))return true;
+  return (a.schedule||[]).some(s=>s&&s.date>=today&&!s.done&&s.n!=null);
+}
+// 요일 창이 처음 보일 권수 — 오늘 이후 안 한 줄의 n 을 요일마다 모은다 (기간이 있으면 그 기간 안에서 따로)
+//  spans: 요일 창의 기간 [{from,to}] (그 순서대로 돌려준다)
+//  돌려주는 값 {base:{eff,set,mixed}, spans:[{eff,set,mixed}]}
+//   eff[요일] 그 요일의 권수(줄에서 가장 흔한 값 — 같으면 큰 값, 줄이 없으면 wdayN · rnCount)
+//   set[요일] 줄에 n 이 적혀 있던 요일만 (요일 창의 칸 값) · mixed 한 요일 안에서 값이 섞였는가
+function ppRnDaysRead(a,spans,today){
+  today=today||((typeof ppToday==='function')?ppToday():'');
+  spans=spans||[];
+  const rc=+(a&&a.rnCount)||0;
+  const secOf=ds=>{for(let i=spans.length-1;i>=0;i--){const x=spans[i];if(x&&ds>=x.from&&ds<=x.to)return i;}return -1;};
+  const acc={};   // 칸 번호(-1 = 평소) → 요일 → {v:{값:수}, ex}
+  (a&&a.schedule||[]).forEach(s=>{
+    if(!s||!s.date||s.date<today||s.done||s.hwStatus)return;
+    const v=(s.n!=null)?+s.n:rc;if(!(v>=1&&v<=10))return;
+    const k=secOf(s.date),d=PP_DOWS[new Date(s.date+'T12:00:00').getDay()];
+    const g=(acc[k]=acc[k]||{}),x=(g[d]=g[d]||{v:{},ex:false});
+    x.v[v]=(x.v[v]||0)+1;if(s.n!=null)x.ex=true;
+  });
+  const one=(k,w0)=>{
+    const g=acc[k]||{},eff={},set={};let mixed=false;
+    PP_DOW_ORDER.forEach(d=>{
+      const x=g[d];
+      if(!x){const w=+((w0||{})[d]||0);if(w>=1&&w<=10){eff[d]=w;set[d]=w;}else if(rc)eff[d]=rc;return;}
+      let best=0,bc=0;Object.entries(x.v).forEach(([v,c])=>{v=+v;if(c>bc||(c===bc&&v>best)){best=v;bc=c;}});
+      eff[d]=best;if(x.ex)set[d]=best;
+      if(Object.keys(x.v).length>1)mixed=true;
+    });
+    return {eff,set,mixed};
+  };
+  return {base:one(-1,a&&a.wdayN),spans:spans.map((x,i)=>one(i,x&&x.wdayN))};
+}
+// 요일과 권수 글 — '토 3권 · 일 3권' · '월 화 수 목 금 4권 · 토 2권 · 일 2권' (월~금 안에서 이어진 같은 값은 묶는다)
+//  short 면 '토 3 · 일 2권' 꼴 (숙제 띠 칩)
+function ppRnDaysLabel(days,eff,short){
+  const ds=PP_DOW_ORDER.filter(d=>(days||[]).indexOf(d)>=0&&+((eff||{})[d]||0)>0);
+  const gs=[];
+  ds.forEach(d=>{
+    const v=+eff[d],g=gs[gs.length-1];
+    const wk=d!=='토'&&d!=='일';
+    if(g&&g.wk&&wk&&g.v===v&&PP_DOW_ORDER.indexOf(d)===PP_DOW_ORDER.indexOf(g.d[g.d.length-1])+1)g.d.push(d);
+    else gs.push({d:[d],v,wk});
+  });
+  if(short)return gs.map(g=>g.d.join(' ')+' '+g.v).join(' · ')+(gs.length?'권':'');
+  return gs.map(g=>g.d.join(' ')+' '+g.v+'권').join(' · ');
+}
+// ── 수업 활동의 권수 (feat/rn-count-2) — act.count(1~10) · act.countTo(이 날까지, 비우면 계속) ──
+function ppActCount(act,ds){
+  const n=Math.round(+(act&&act.count)||0);
+  if(!(n>=1&&n<=10))return 0;
+  if(act.countTo&&ds&&ds>act.countTo)return 0;
+  return n;
+}
+// 보이는 글 — '리딩앤 원서 읽기 3권' · 그날 읽은 권수가 있으면 '2/3권' (학생이 여럿이면 가장 적게 읽은 학생 기준)
+function ppActText(act,ds,sids){
+  const lb=String((act&&act.label)||'');
+  const n=ppActCount(act,ds);if(!n)return lb;
+  const t=(typeof ppToday==='function')?ppToday():'';
+  let got=0;
+  const ids=(sids||[]).filter(Boolean);
+  if(ids.length&&!(t&&ds>t))got=Math.min(...ids.map(id=>ppRnRead(id,ds)));
+  got=Math.min(n,got);
+  return lb+' '+(got>0?got+'/'+n:n)+'권';
 }
 // ── 교재형 숙제 — 한 줄을 옮기면 뒤도 낸 요일대로 함께 (2026-12-06 feat/hw-cascade) ──
 // 손 조정의 까닭: a.dayHow[날짜] = 'rest'(이 날 쉬기) · 'more'(이 날 한 단원 더) · 'move'(옮기기로 생긴 몫).
@@ -5110,6 +5210,16 @@ function ppHwCascadePlan(a,op,cls,today){
   sched.filter(isMov).forEach(s=>{posA[N(s.unit)]=s.date;});
   let moved=0,later=0,earlier=0;
   Object.keys(posA).forEach(u=>{if(unit&&u===N(unit))return;const b=posB[u];if(b&&b!==posA[u]){moved++;if(posA[u]>b)later++;else earlier++;}});
+  // 밀렸다 / 당겨졌다 — 옮긴 줄 바로 다음 줄의 날짜로 정한다 (뒤쪽 옛 손 조정이 풀려 끝나는 날이 당겨져도 · feat/rn-count-2)
+  //  옮기기 · 다시 깔기 · 미리 완료는 그 단원 다음 단원, 쉬기 · 한 단원 더는 그 날부터의 첫 줄
+  let dir=earlier>later?'earlier':'later';
+  {
+    const curM=cur.filter(isMov).sort(ord);
+    const ru=(k==='rest'||k==='more')?(curM.find(s=>s.date>=op.date)||{}).unit
+      :(curM.filter(s=>kidx(s.unit)>kidx(unit||op.unit)).sort(byIdx)[0]||{}).unit;
+    const r=ru?N(ru):'';
+    if(r&&posB[r]&&posA[r]&&posB[r]!==posA[r])dir=posA[r]>posB[r]?'later':'earlier';
+  }
   const lastOf=l=>l.filter(s=>!ppIsFlexDefer(s)).reduce((m,s)=>s.date>m?s.date:m,'');
   let ok=true;
   try{
@@ -5117,5 +5227,5 @@ function ppHwCascadePlan(a,op,cls,today){
     const f=l=>l.filter(s=>s.date>=today).map(s=>s.date+'|'+N(s.unit)).sort().join(',');
     ok=!!r&&f(r.schedule)===f(newFut);
   }catch(e){ok=false;}
-  return {t,unit,from,to,moved,dir:earlier>later?'earlier':'later',endFrom:lastOf(cur),endTo:lastOf(sched),ok};
+  return {t,unit,from,to,moved,dir,endFrom:lastOf(cur),endTo:lastOf(sched),ok};
 }

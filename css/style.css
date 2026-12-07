@@ -4828,6 +4828,16 @@ html.pp-wordapp-off [data-wordapp]{display:none!important;}
 .hdp-days-s .hdp-dt,.hdp-days-s .hdp-n{width:36px;height:32px;font-size:var(--fs-sm);}
 .hdp-sp-add{align-self:flex-start;min-height:32px;}
 .hdp-go:disabled{opacity:.45;cursor:default;}
+/* 리딩앤 권수 칸 — 요일마다 · 기간마다 (2026-12-07 feat/rn-count-2) */
+.hdp-rn{width:40px;height:32px;min-height:32px;box-sizing:border-box;border:1px solid var(--teal);border-radius:var(--r-ctl,8px);background:transparent;font:inherit;font-size:var(--fs-sm);font-weight:600;color:var(--tealt,var(--teal));text-align:center;padding:0;-moz-appearance:textfield;}
+.hdp-rn::-webkit-outer-spin-button,.hdp-rn::-webkit-inner-spin-button{-webkit-appearance:none;margin:0;}
+.hdp-rn::placeholder{color:var(--text-muted);font-weight:400;}
+.hdp-days-s .hdp-rn{width:36px;}
+.hdp-rn-sum{font-size:var(--fs-sm);color:var(--text);line-height:1.5;}
+.ec-act-c{display:inline-flex;align-items:center;gap:4px;font-size:var(--fs-sm);color:var(--text-muted);font-weight:400;}
+.ec-act-c input[type=number]{width:56px;min-height:32px;text-align:center;}
+.ec-act-c input[type=date]{min-height:32px;}
+.rn-count-go{margin-top:2px;}
 .hdp-row2{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:space-between;}
 
 /* 리딩앤 기록 (2026-12-06 feat/ext-auto) — 리딩로그 탭 · 학부모 '이번 주' · 캘린더 칩 작은 글 · 맞춤 기록 */

@@ -125,7 +125,7 @@ function _wpLesLines(c,plan,ds,sid){
   });
   const dk=_wpDowOf(ds);
   const isDay=((c.days||[]).includes(dk)||(c.extraDates||[]).includes(ds));
-  try{pgActsOn(c,ds,isDay,plan.skipSet||new Set()).forEach(a=>out.push(a.label));}catch(e){}
+  try{pgActsOn(c,ds,isDay,plan.skipSet||new Set()).forEach(a=>out.push(typeof ppActText==='function'?ppActText(a,ds,sid?[sid]:(c.studentIds||[])):a.label));}catch(e){}
   ((plan.ortGhostBy||{})[ds]||[]).filter(g=>!g.sid||g.sid===sid).forEach(g=>out.push('원서 · '+g.title));
   if(plan.singDates&&plan.singDates.has&&plan.singDates.has(ds))out.push('Pencil Down · Sing Together');
   return out;
