@@ -158,8 +158,15 @@ function serve(route) {
   console.log('\n[4] 전체 기간 · 미리 보기');
   const all = await rep('all');
   ok("전체 기간도 같은 모양 — '전체 기간' · 숫자 띠 · 읽은 원서 45권", /<h1><span>전체 기간<\/span>/.test(all.html) && /class="nums"/.test(all.html) && /45권, 최근에 읽은 순서/.test(all.html) && /직결영어 전체 기간 학습 리포트/.test(all.html), '');
-  const pv = await rep('2026-11', true);
-  ok('[미리 보기] — 새 탭에 쓰고 print 는 부르지 않는다', pv.html.length > 1000 && pv.prints === 0 && pv.feat === '', JSON.stringify({ len: pv.html.length, p: pv.prints, f: pv.feat }));
+  // 2026-12-07 feat/paper-edit [3-4] — 선생님의 [미리 보기] 는 새 탭이 아니라 앱 안의 창(글을 눌러 고친다) · print 는 부르지 않는다
+  const pv = await page.evaluate(async SID => {
+    window.__w = []; await printReport(SID, '2026-11', { preview: true }); await new Promise(r => setTimeout(r, 400));
+    const m = document.getElementById('m-ppv'); const f = document.getElementById('ppv-f');
+    const r = { tabs: window.__w.length, open: !!m && getComputedStyle(m).display !== 'none', len: f ? String(f.srcdoc || '').length : 0, ce: f && f.contentDocument ? f.contentDocument.querySelectorAll('[contenteditable]').length : 0 };
+    try { ppvClose(); } catch (e) { }
+    return r;
+  }, SID);
+  ok('[미리 보기] — 앱 안의 창 · 새 탭 0 · print 0 · 고칠 칸이 있다', pv.open && pv.tabs === 0 && pv.len > 1000 && pv.ce > 5, JSON.stringify(pv));
   const btn = await page.evaluate(() => { const b = document.getElementById('pr-preview'); return b ? { t: b.textContent.trim(), in: !!b.closest('#m-print-report'), on: b.getAttribute('onclick') } : null; });
   ok("인쇄 창(m-print-report)에 [미리 보기] — preview:true 로 부른다", btn && btn.t === '미리 보기' && btn.in && /preview:true/.test(btn.on), JSON.stringify(btn));
   const wn = await page.evaluate(() => PP_WHATSNEW.some(w => w.title === '학습 리포트 — 직결영어 모양으로 새로 짰어요(한 쪽 · 그림 문자 없음 · 읽은 원서 표지)'));

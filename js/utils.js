@@ -5286,19 +5286,39 @@ function ppPaperUse(){
 }
 function _ppPE(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 // 머리 — 왼쪽 '직결영어' + 한 줄 소개, 오른쪽 문서 이름
-function ppPaperHead(doc){
-  return '<div class="top"><div class="brand">'+PP_PAPER_ACAD+'<small>'+PP_PAPER_TAG+'</small></div><div class="doc">'+_ppPE(doc||'')+'</div></div>';
+//  o = {dk:문서 이름의 글 자리, vals, ui, sheet} — 한 줄 소개(c.tag)와 문서 이름을 글 자리에서 읽는다 (feat/paper-edit)
+function ppPaperHead(doc,o){
+  o=o||{};
+  const tag=(typeof ppPT==='function')?ppPT('c.tag',null,o):PP_PAPER_TAG;
+  const d=(o.dk&&typeof ppPT==='function')?ppPT(o.dk,o.vals,o):_ppPE(doc||'');
+  return '<div class="top"><div class="brand">'+PP_PAPER_ACAD+'<small>'+tag+'</small></div><div class="doc">'+d+'</div></div>';
 }
 // 이름 줄 — {small:작은 글, title:큰 제목, right:[오른쪽 줄…], em:오른쪽 강조 한 줄, rightHtml:이미 만든 오른쪽 HTML}
 function ppPaperWho(o){
   o=o||{};
   const right=o.rightHtml!=null?o.rightHtml:((o.right||[]).filter(Boolean).map(_ppPE).join('<br>')+(o.em?'<b>'+_ppPE(o.em)+'</b>':''));
-  return '<div class="who"><h1>'+(o.small?'<span>'+_ppPE(o.small)+'</span>':'')+_ppPE(o.title||'')+'</h1>'
+  const sm=o.smallHtml!=null?o.smallHtml:(o.small?_ppPE(o.small):'');
+  return '<div class="who"><h1>'+(sm?'<span>'+sm+'</span>':'')+(o.titleHtml!=null?o.titleHtml:_ppPE(o.title||''))+'</h1>'
     +(right?'<p>'+right+'</p>':'')+'</div>';
 }
 // 꼬리 — 왼쪽 글 · 오른쪽 한 줄 소개
-function ppPaperFoot(left){
-  return '<div class="foot"><span>'+_ppPE(left||PP_PAPER_ACAD)+'</span><span class="serif">'+PP_PAPER_TAG+'</span></div>';
+//  o = {fk:왼쪽 글의 글 자리, vals, ui, sheet}
+function ppPaperFoot(left,o){
+  o=o||{};
+  const tag=(typeof ppPT==='function')?ppPT('c.tag',null,o):PP_PAPER_TAG;
+  const l=(o.fk&&typeof ppPT==='function')?ppPT(o.fk,o.vals,o):_ppPE(left||PP_PAPER_ACAD);
+  return '<div class="foot"><span>'+l+'</span><span class="serif">'+tag+'</span></div>';
+}
+// 값 자리에 HTML(굵은 배지 이름 등)이 들어가는 글 — 글은 글자로 고치고, 찍을 때만 그 값을 HTML 로
+function ppPTH(k,vals,hv,o){
+  o=o||{};
+  const V=Object.assign({},vals||{});Object.keys(hv||{}).forEach(n=>{V[n]=hv[n].text;});
+  const t=ppNoEmoji(ppPaperT(k,V,o.sheet));
+  let h=_ppPE(t);
+  Object.keys(hv||{}).forEach(n=>{const e=_ppPE(hv[n].text);if(e)h=h.split(e).join(hv[n].html);});
+  if(!o.ui)return h;
+  const ed=!!(o.sheet&&Object.prototype.hasOwnProperty.call(o.sheet,k)&&o.sheet[k]!=null);
+  return '<span class="pp-t'+(ed?' pp-ed':'')+'" data-pk="'+k+'" data-v="'+_ppPE(JSON.stringify(V))+'" contenteditable="true" spellcheck="false">'+h+'</span>';
 }
 // 새 창에 쓰는 종이의 <head> 안쪽 — 글꼴 + 공통 틀 + 그 종이만의 CSS
 function ppPaperDocHead(title,css){
@@ -5327,4 +5347,156 @@ function ppKoDate(ds,dow){
 function ppKoDates(list){
   let last='';
   return (list||[]).map(ds=>{const m=+String(ds).slice(5,7),d=+String(ds).slice(8,10);const t=(m===last?'':m+'월 ')+d+'일';last=m;return t;}).join(', ');
+}
+
+// ── 종이의 글 자리 — 한 곳의 표 (2026-12-07 feat/paper-edit) ──
+// 종이는 이 표에서 글을 읽는다(ppPaperT). 층은 둘:
+//   이번 장만   — 그 종이 한 장의 글(sheet[k], 값이 이미 들어간 실제 글)
+//   앞으로 계속 — settings.paperText[k] (값 자리 {이름} · {n} … 가 든 틀) — 모든 학생 · 모든 기기 · 다음 종이
+// 없으면 기본 글(d). req 자리는 비우면 기본 글로 돌아가고, 그 밖의 자리는 비우면 안 보인다.
+// 값 자리: {이름}(조사 '이' 까지 붙은 부르는 이름 — '하람이') · {n} · {m} · {날짜} · {끝} · {시작} · {요일} · {단계} · {배지} · {기간}
+const PP_PAPER_TEXT={
+  'c.tag':{p:'공통',l:'한 줄 소개 (머리 · 꼬리)',d:'배운 것이 바로 쓰이는 영어'},
+  'wp.doc':{p:'주간 플래너',l:'문서 이름 (앞)',d:'주간 플래너',req:1},
+  'wp.bdoc':{p:'주간 플래너',l:'문서 이름 (돌아보기)',d:'지난주 돌아보기',req:1},
+  'wp.title':{p:'주간 플래너',l:'큰 제목 (앞)',d:'{이름}의 한 주',req:1,v:'이름'},
+  'wp.btitle':{p:'주간 플래너',l:'큰 제목 (돌아보기)',d:'{이름}의 지난주',req:1,v:'이름'},
+  'wp.per':{p:'주간 플래너',l:'기간 글',d:'{시작}부터 {끝}까지',v:'시작 · 끝'},
+  'wp.hwN':{p:'주간 플래너',l:'오른쪽 숙제 수',d:'숙제 {n}개',v:'n'},
+  'wp.bper':{p:'주간 플래너',l:'기간 글 (돌아보기)',d:'{시작}부터 {끝}까지',v:'시작 · 끝'},
+  'wp.th1':{p:'주간 플래너',l:'표 머리 — 날짜',d:'날짜',req:1},
+  'wp.th2':{p:'주간 플래너',l:'표 머리 — 수업',d:'수업에서 할 것',req:1},
+  'wp.th2s':{p:'주간 플래너',l:'표 머리 작은 글 — 수업',d:'바뀔 수 있어요'},
+  'wp.th3':{p:'주간 플래너',l:'표 머리 — 숙제',d:'숙제',req:1},
+  'wp.th3s':{p:'주간 플래너',l:'표 머리 작은 글 — 숙제',d:'다 하면 네모에 표시'},
+  'wp.noCls':{p:'주간 플래너',l:'수업 없는 날',d:'수업 없는 날'},
+  'wp.circle':{p:'주간 플래너',l:'동그라미 줄',d:'다 한 날에 동그라미'},
+  'wp.parent':{p:'주간 플래너',l:'부모님 확인',d:'부모님 확인'},
+  'wp.n1':{p:'주간 플래너',l:'숫자 칸 — 수업',d:'수업',req:1},
+  'wp.n1s':{p:'주간 플래너',l:'숫자 칸 작은 글 — 수업',d:'출석 {n}, 결석 {m}',v:'n · m'},
+  'wp.n2':{p:'주간 플래너',l:'숫자 칸 — 숙제',d:'숙제',req:1},
+  'wp.n2s':{p:'주간 플래너',l:'숫자 칸 작은 글 — 숙제',d:'{날짜}까지 확인한 것',v:'날짜'},
+  'wp.n2sv':{p:'주간 플래너',l:'숫자 칸 작은 글 — 숙제 (수업 없는 주)',d:'{날짜}까지 낸 것',v:'날짜'},
+  'wp.n2none':{p:'주간 플래너',l:'낸 숙제가 없을 때',d:'낸 숙제 없음'},
+  'wp.n3':{p:'주간 플래너',l:'숫자 칸 — 읽은 원서',d:'읽은 원서',req:1},
+  'wp.n3s':{p:'주간 플래너',l:'숫자 칸 작은 글 — 읽은 원서',d:'처음 {n}권, 다시 {m}권',v:'n · m'},
+  'wp.n3none':{p:'주간 플래너',l:'읽은 원서가 없을 때',d:'읽은 원서 없음'},
+  'wp.n4':{p:'주간 플래너',l:'숫자 칸 — 단어 테스트',d:'단어 테스트',req:1},
+  'wp.n4s':{p:'주간 플래너',l:'숫자 칸 작은 글 — 단어 테스트',d:'{n}번',v:'n'},
+  'wp.n4none':{p:'주간 플래너',l:'단어 테스트가 없을 때',d:'지난주 없음'},
+  'wp.h1':{p:'주간 플래너',l:'묶음 제목 — 배운 것',d:'배운 것',req:1},
+  'wp.h2':{p:'주간 플래너',l:'묶음 제목 — 숙제',d:'숙제',req:1},
+  'wp.h2s':{p:'주간 플래너',l:'숙제 묶음 작은 글',d:'{시작}부터 {끝}까지, 끝낸 수와 낸 수',v:'시작 · 끝'},
+  'wp.hwTip':{p:'주간 플래너',l:'숙제 안내 한 줄',d:'{날짜}부터의 숙제는 {요일}요일 수업에서 확인한 뒤 다음 주 종이에 싣습니다.',v:'날짜 · 요일'},
+  'wp.h3':{p:'주간 플래너',l:'묶음 제목 — 읽은 원서',d:'읽은 원서',req:1},
+  'wp.h3s':{p:'주간 플래너',l:'읽은 원서 묶음 작은 글',d:'{n}권, 읽은 순서',v:'n'},
+  'wp.h4':{p:'주간 플래너',l:'묶음 제목 — 알림',d:'알림',req:1},
+  'wp.h5':{p:'주간 플래너',l:'묶음 제목 — 선생님께 전할 말',d:'선생님께 전할 말',req:1},
+  'wp.h5s':{p:'주간 플래너',l:'선생님께 전할 말 작은 글',d:'적어서 보내 주세요'},
+  'wp.foot':{p:'주간 플래너',l:'꼬리 글',d:'직결영어 주간 플래너 {시작} ~ {끝}',v:'시작 · 끝'},
+  'wb.doc':{p:'단어장',l:'문서 이름',d:'단어장',req:1},
+  'wb.title':{p:'단어장',l:'큰 제목',d:'{이름}의 단어장',req:1,v:'이름'},
+  'wb.small':{p:'단어장',l:'작은 글',d:'{날짜} 수업에서 배운 낱말',v:'날짜'},
+  'wb.n':{p:'단어장',l:'낱말 수',d:'낱말 {n}개',v:'n'},
+  'wb.due':{p:'단어장',l:'외워 오기 날',d:'{날짜}까지 외워 오기',v:'날짜'},
+  'wb.th1':{p:'단어장',l:'표 머리 — 외움',d:'외움',req:1},
+  'wb.th2':{p:'단어장',l:'표 머리 — 번호',d:'번호',req:1},
+  'wb.th3':{p:'단어장',l:'표 머리 — 영단어',d:'영단어',req:1},
+  'wb.th4':{p:'단어장',l:'표 머리 — 품사',d:'품사',req:1},
+  'wb.th5':{p:'단어장',l:'표 머리 — 뜻',d:'뜻',req:1},
+  'wb.th6':{p:'단어장',l:'표 머리 — 영어 뜻',d:'영어 뜻',req:1},
+  'wb.th7':{p:'단어장',l:'표 머리 — 예문',d:'예문',req:1},
+  'wb.tip':{p:'단어장',l:'아래 안내 한 줄',d:'뜻 칸을 손으로 가리고 영단어를 보며 뜻을 말해 보세요. 외운 낱말은 네모에 표시합니다. 다음 수업 때 이 가운데에서 테스트를 봅니다.'},
+  'wb.foot':{p:'단어장',l:'꼬리 글',d:'직결영어 단어장 {날짜} 수업',v:'날짜'},
+  'rp.doc':{p:'학습 리포트',l:'문서 이름',d:'학습 리포트',req:1},
+  'rp.n1':{p:'학습 리포트',l:'숫자 칸 — 수업',d:'수업',req:1},
+  'rp.n2':{p:'학습 리포트',l:'숫자 칸 — 출석률',d:'출석률',req:1},
+  'rp.n3':{p:'학습 리포트',l:'숫자 칸 — 숙제',d:'숙제',req:1},
+  'rp.n4':{p:'학습 리포트',l:'숫자 칸 — 읽은 원서',d:'읽은 원서',req:1},
+  'rp.n5':{p:'학습 리포트',l:'숫자 칸 — 단어 테스트',d:'단어 테스트',req:1},
+  'rp.n5b':{p:'학습 리포트',l:'숫자 칸 — 읽은 단어',d:'읽은 단어',req:1},
+  'rp.n1s':{p:'학습 리포트',l:'숫자 칸 작은 글 — 수업',d:'출석 {n}회',v:'n'},
+  'rp.n2s':{p:'학습 리포트',l:'숫자 칸 작은 글 — 출석률',d:'{n}회 가운데 {m}회',v:'n · m'},
+  'rp.n3s':{p:'학습 리포트',l:'숫자 칸 작은 글 — 숙제',d:'{n}개 가운데 {m}개',v:'n · m'},
+  'rp.n4s':{p:'학습 리포트',l:'숫자 칸 작은 글 — 읽은 원서',d:'처음 {n}권, 다시 {m}권',v:'n · m'},
+  'rp.n5s':{p:'학습 리포트',l:'숫자 칸 작은 글 — 단어 테스트',d:'시험 {n}회',v:'n'},
+  'rp.n5bs':{p:'학습 리포트',l:'숫자 칸 작은 글 — 읽은 단어',d:'원서 본문 기준'},
+  'rp.none':{p:'학습 리포트',l:'값이 없는 숫자 칸',d:'기록 없음'},
+  'rp.h1':{p:'학습 리포트',l:'묶음 제목 — 선생님 글',d:'선생님 글',req:1},
+  'rp.sign':{p:'학습 리포트',l:'서명',d:'직결영어 선생님'},
+  'rp.h2':{p:'학습 리포트',l:'묶음 제목 — 교재 진도',d:'교재 진도',req:1},
+  'rp.h3':{p:'학습 리포트',l:'묶음 제목 — 읽은 원서',d:'읽은 원서',req:1},
+  'rp.more':{p:'학습 리포트',l:'이 밖에 읽은 책',d:'이 밖에 읽은 책'},
+  'rp.stage':{p:'학습 리포트',l:'가장 많이 읽은 단계 문장',d:'가장 많이 읽은 단계는 {단계} 입니다.',v:'단계'},
+  'rp.h4':{p:'학습 리포트',l:'묶음 제목 — 수업에서 본 모습',d:'수업에서 본 모습',req:1},
+  'rp.h5':{p:'학습 리포트',l:'묶음 제목 — 학교 시험',d:'학교 시험',req:1},
+  'rp.h6':{p:'학습 리포트',l:'묶음 제목 — 새로 이룬 것',d:'이번 달에 새로 이룬 것',req:1},
+  'rp.h6all':{p:'학습 리포트',l:'묶음 제목 — 지금까지 이룬 것 (전체 기간)',d:'지금까지 이룬 것',req:1},
+  'rp.badgeNew':{p:'학습 리포트',l:'새로 넘은 배지 문장',d:'{배지}를 이번 달에 넘었습니다.',v:'배지'},
+  'rp.badgeN':{p:'학습 리포트',l:'배지 수 문장',d:'지금까지 받은 배지는 모두 {n}개입니다.',v:'n'},
+  'rp.foot':{p:'학습 리포트',l:'꼬리 글',d:'직결영어 {기간} 학습 리포트',v:'기간'},
+  'vt.title':{p:'시험지류',l:'단어 시험지 제목',d:'단어 시험',req:1},
+  'tp.name':{p:'시험지류',l:'적는 칸 — 이름',d:'이름',req:1},
+  'tp.date':{p:'시험지류',l:'적는 칸 — 날짜',d:'날짜',req:1},
+  'tp.score':{p:'시험지류',l:'적는 칸 — 점수',d:'점수',req:1},
+};
+const PP_PAPER_MAX=200;
+function ppPaperFw(){try{const v=(typeof _cache!=='undefined'&&_cache.settings)?_cache.settings.paperText:null;return (v&&typeof v==='object')?v:{};}catch(e){return {};}}
+// 글은 글자로만 — 줄바꿈은 빈칸, 200자까지
+function ppPaperClean(t){return String(t==null?'':t).replace(/[\r\n\t]+/g,' ').replace(/ {2,}/g,' ').trim().slice(0,PP_PAPER_MAX);}
+// 값 채우기 — {배지}를 처럼 값 뒤의 조사는 그 값의 받침에 맞게 (ppJosa)
+function _ppFill(tpl,vals){
+  let s=String(tpl==null?'':tpl);
+  const V=vals||{};
+  Object.keys(V).forEach(k=>{
+    const v=String(V[k]==null?'':V[k]);
+    const re=new RegExp('\\{'+k+'\\}(을|를|이|가|은|는|과|와)?','g');
+    s=s.replace(re,(m0,j)=>{
+      if(!j)return v;
+      const pair={'을':['을','를'],'를':['을','를'],'이':['이','가'],'가':['이','가'],'은':['은','는'],'는':['은','는'],'과':['과','와'],'와':['과','와']}[j];
+      return v+((typeof ppJosa==='function')?ppJosa(v,pair[0],pair[1]):j);
+    });
+  });
+  return s;
+}
+// 그 자리의 글 — 이번 장만 > 앞으로 계속(틀) > 기본 글
+function ppPaperT(k,vals,sheet){
+  const def=PP_PAPER_TEXT[k]||{d:''};
+  let t;
+  if(sheet&&Object.prototype.hasOwnProperty.call(sheet,k)&&sheet[k]!=null)t=String(sheet[k]);
+  else{const fw=ppPaperFw()[k];t=_ppFill(fw!=null?fw:def.d,vals);}
+  t=ppPaperClean(t);
+  if(!t&&def.req)t=ppPaperClean(_ppFill(def.d,vals));
+  return t;
+}
+// 실제 글 → 틀: 들어간 값을 값 자리로 되돌린다 (값 글자를 지웠으면 그 자리는 없는 틀)
+function ppPaperToTpl(text,vals){
+  let s=ppPaperClean(text);
+  const V=vals||{};
+  Object.keys(V).map(k=>[k,String(V[k]==null?'':V[k])]).filter(x=>x[1]).sort((a,b)=>b[1].length-a[1].length)
+    .forEach(([k,v])=>{s=s.split(v).join('{'+k+'}');});
+  return s;
+}
+// 종이 HTML 한 조각 — 미리 보기(ui)면 눌러 고치는 칸 (선생님 화면에서만)
+function ppPT(k,vals,o){
+  o=o||{};
+  const t=ppNoEmoji(ppPaperT(k,vals,o.sheet));
+  if(!o.ui)return _ppPE(t);
+  const ed=!!(o.sheet&&Object.prototype.hasOwnProperty.call(o.sheet,k)&&o.sheet[k]!=null);
+  return '<span class="pp-t'+(ed?' pp-ed':'')+'" data-pk="'+k+'" data-v="'+_ppPE(JSON.stringify(vals||{}))+'" contenteditable="true" spellcheck="false">'+_ppPE(t)+'</span>';
+}
+// 앞으로 계속 — 한 자리만 고쳐 쓴다. 쓰기 직전에 서버의 줄을 다시 읽어 합친다 (다른 기기가 고친 자리를 덮지 않게)
+async function ppPaperSaveFw(k,tpl){
+  let base=null;
+  try{if(typeof supaGetSetting==='function')base=await supaGetSetting('paperText');}catch(e){}
+  if(!base||typeof base!=='object')base=Object.assign({},ppPaperFw());
+  const next=Object.assign({},base);
+  if(tpl==null)delete next[k];else next[k]=ppPaperClean(tpl);
+  await supaSetSetting('paperText',next);
+  _cache.settings.paperText=next;
+  return next;
+}
+async function ppPaperSaveAllFw(obj){
+  await supaSetSetting('paperText',obj||{});
+  _cache.settings.paperText=obj||{};
 }

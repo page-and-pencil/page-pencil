@@ -156,7 +156,8 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
     ok('가로 넘침 없음 (' + tag + ')', !(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)));
     if (vp.width === 1440) {
       // 미리 보기 (12단어 한 장)
-      await page.evaluate(() => { window.__wb = []; wbPrint(true); });
+      // 이 검사는 인쇄 문서를 본다 — 앱 안 미리 보기 창(feat/paper-edit, verify_paper_edit 가 본다)은 끄고, 미리 보기도 문서로 받는다
+      await page.evaluate(() => { ppPaperView = undefined; window.__wb = []; wbPrint(true); });
       await wait(300);
       const h12 = await page.evaluate(() => (window.__wb || []).join(''));
       fs.writeFileSync(path.join(OUT, 'print12.html'), h12);
@@ -210,7 +211,7 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
   console.log('\n[4] 120단어');
   {
     const { ctx, page } = await mk();
-    const h = await page.evaluate(async ({ D2 }) => { wbOpen('wb-c1', D2, 'wb-s1'); await new Promise(r => setTimeout(r, 200)); window.__wb = []; await wbPrint(true); await new Promise(r => setTimeout(r, 200)); return (window.__wb || []).join(''); }, { D2 });
+    const h = await page.evaluate(async ({ D2 }) => { ppPaperView = undefined; wbOpen('wb-c1', D2, 'wb-s1'); await new Promise(r => setTimeout(r, 200)); window.__wb = []; await wbPrint(true); await new Promise(r => setTimeout(r, 200)); return (window.__wb || []).join(''); }, { D2 });
     const P = await page.evaluate(h => { const d = new DOMParser().parseFromString(h, 'text/html'); return { fs: d.querySelector('section.sheet').getAttribute('style'), rows: d.querySelectorAll('tbody tr').length }; }, h);
     ok('120단어 — 글자 9.5pt · 120줄', /font-size:9\.5pt/.test(P.fs) && P.rows === 120, JSON.stringify(P));
     fs.writeFileSync(path.join(OUT, 'print120.html'), h);

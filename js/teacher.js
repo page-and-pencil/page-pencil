@@ -439,6 +439,7 @@ function swTab(id){
   }
   if(id==='t-cfg'){
     cfgWordAppPaint();
+    try{if(typeof cfgPaperTextPaint==='function')cfgPaperTextPaint();}catch(e){}   // 종이 글 (feat/paper-edit)
     if(typeof renderThresholdSettings==='function')renderThresholdSettings();
     const c=DB.cld();document.getElementById('cfg-cld-name').value=c.name||'';document.getElementById('cfg-cld-preset').value=c.preset||'';
     document.getElementById('cfg-apikey').value=DB.api()?'••••••':'';
@@ -4610,6 +4611,8 @@ function _vpTypeCounts(total){
   return out;
 }
 function _vpEsc(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+// 시험지의 제목 · 적는 칸 이름 — 창의 입력 칸(이번 장만) · 비우면 종이 글의 기본값 (feat/paper-edit)
+function _vpPt(f,k){const v=ppPaperClean((document.getElementById('vp-pt-'+f)||{}).value||'');return ppNoEmoji(v||ppPaperT(k));}
 async function makeVocabPaper(){
   const sid=document.getElementById('vp-stu')?.value||'';
   const stu=DB.stus().find(x=>x.id===sid);
@@ -4786,7 +4789,7 @@ body{margin:0;padding:0;font-size:13px;-webkit-print-color-adjust:exact;print-co
 `)}</head><body class="pp-paper">
 <div class="sheet">
   ${ppPaperHead('단어 테스트')}
-  ${ppPaperWho({small:[typeLine,srcLine].filter(Boolean).join(' · '),title:'단어 시험',rightHtml:`<span class="fields"><span>이름 ________</span><span>날짜 ____ / ____</span><span>점수 ____ / ${nq}</span></span>`})}
+  ${ppPaperWho({small:[typeLine,srcLine].filter(Boolean).join(' · '),title:_vpPt('title','vt.title'),rightHtml:`<span class="fields"><span>${_vpEsc(_vpPt('name','tp.name'))} ________</span><span>${_vpEsc(_vpPt('date','tp.date'))} ____ / ____</span><span>${_vpEsc(_vpPt('score','tp.score'))} ____ / ${nq}</span></span>`})}
   <div class="pass">${nq}문항 중 <b>${need}개 이상</b> 맞으면 통과 (기준 ${pass}%)</div>
   ${body}${reviewSec}
   ${ppPaperFoot('직결영어 단어 테스트')}
@@ -7877,6 +7880,7 @@ function clearColF(key){
 // 새 기능이 어디 있는지 알려 주는 곳이 없었다. 선생님 눈에 보이는 기능을 더하거나 옮기면
 // 여기에 한 줄을 넣는다(공통 규칙). go 는 [함수 이름, 인자…] — 실제로 있는 함수여야 한다.
 const PP_WHATSNEW=[
+ {date:'2026-12-07',title:'종이 — 미리 보기에서 글을 눌러 바로 고쳐요(이번 장만 또는 앞으로 계속 · 설정의 종이 글)',where:'주간 플래너 · 단어장 · 학습 리포트 → 미리 보기 · 설정 → 종이 글',tab:'t-cfg',go:['swTab','t-cfg']},
  {date:'2026-12-07',title:'학부모 화면 — 학습 리포트와 같은 직결영어 모양(그림 문자 없이, 선생님 글은 명조로)',where:'학부모 화면 — 수업 · 성장 탭',tab:'t-stu',go:['swTab','t-stu']},
  {date:'2026-12-07',title:'종이 — 주간 플래너 · 단어장 · 시험지가 학습 리포트와 같은 직결영어 모양이에요',where:'주간 플래너 · 단어장 · 단어 시험지 · 시험지 만들기 → 인쇄',tab:'t-class',go:['swTab','t-class']},
  {date:'2026-12-07',title:'단어장 — 진도 캘린더의 날 칸 메뉴와 수업 기록 창 아래에서도 뽑아요',where:'진도 캘린더 → 날 칸 메뉴 · 진도 캘린더 머리 [단어장] · 수업 기록 창 아래',tab:'t-class',go:['swTab','t-class']},
@@ -10094,7 +10098,7 @@ table.ws-t{border-collapse:collapse}
 @media print{.noprint{display:none}}
 `)}</head><body class="pp-paper">
 ${ppPaperHead('문장 분석')}
-${ppPaperWho({title:title,rightHtml:'<span class="fields"><span>이름 ______________</span><span>날짜 ______________</span></span>'})}
+${ppPaperWho({title:title,rightHtml:'<span class="fields"><span>'+escAttr(ppNoEmoji(ppPaperT('tp.name')))+' ______________</span><span>'+escAttr(ppNoEmoji(ppPaperT('tp.date')))+' ______________</span></span>'})}
 ${tables}
 ${ppPaperFoot('직결영어 문장 분석')}
 <button class="noprint" onclick="print()">인쇄</button>
@@ -22912,7 +22916,7 @@ function isoPrint(kind){
 '.noprint{position:fixed;top:10px;right:10px;padding:8px 14px;font-size:13px;cursor:pointer}'+
 '@media print{.noprint{display:none}}')+
 '</head><body class="pp-paper">'+ppPaperHead(ans?'워크북 정답':'워크북')+
-ppPaperWho({small:[today,src?('출처 · 유형: '+src):''].filter(Boolean).join(' · '),title:title+(ans?' — 정답·해설지':''),rightHtml:'<span class="fields">이름 ______________</span>'})+
+ppPaperWho({small:[today,src?('출처 · 유형: '+src):''].filter(Boolean).join(' · '),title:title+(ans?' — 정답·해설지':''),rightHtml:'<span class="fields">'+_ebE(ppNoEmoji(ppPaperT('tp.name')))+' ______________</span>'})+
 '<div class="wrap">'+body+'</div>'+ppPaperFoot('직결영어 워크북')+
 '<button class="noprint" onclick="print()">인쇄</button></body></html>');
   w.document.close();
@@ -25115,7 +25119,7 @@ function _pbHeadHtml(fmt){
       '<div class="nh-sub">'+_pbEsc(hd.school||'')+(hd.date?(' · '+_pbEsc(hd.date)):'')+'</div>';
   }
   return '<div class="wh">'+ppPaperWho({small:[hd.school||'',hd.date||''].filter(Boolean).join(' · '),title:title,
-    rightHtml:'<span class="fields">이름 ______________</span>'})+'</div>';
+    rightHtml:'<span class="fields">'+_pbEsc(ppNoEmoji(ppPaperT('tp.name')))+' ______________</span>'})+'</div>';
 }
 function _pbCss(fmt){
   const two=(fmt==='suneung'||fmt==='naesin');
@@ -30990,29 +30994,46 @@ function _wbUnitName(u){
   if(lo(t).includes(lo(k)))return t;
   return k+' '+t;
 }
-function _wbPrintHtml(sheets){
+//  o.ui — 미리 보기(앱 안 창)에서 눌러 고치는 칸. 정해진 글은 PP_PAPER_TEXT 의 wb.* 자리, 낱말의 뜻 · 영어 뜻 · 예문 · 품사는 그 장에만 (feat/paper-edit)
+function _wbPrintHtml(sheets,o){
+  o=o||{};const ui=!!o.ui;
   const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   const body=sheets.map((sh,si)=>{
     const total=_wbCountOf(sh.groups);
     const fs=total>100?'9.5pt':'10.5pt';
     const given=(typeof givenNameOf==='function')?givenNameOf(sh.name||''):'';
-    const whose=given?given+ppJosa(given,'이','')+'의':(sh.name?sh.name+'의':'');
+    const callName=given?given+ppJosa(given,'이',''):(sh.name||'');
+    const T=sh.txt||{};
+    const O={ui,sheet:T},P=(k,v)=>ppPT(k,v,O);
+    // 낱말 칸 — 그 장에서 고친 글이 있으면 그 글 (교재 자료는 그대로)
+    const cell=(key,orig,html)=>{
+      const has=Object.prototype.hasOwnProperty.call(T,key);
+      const v=has?String(T[key]):String(orig==null?'':orig);
+      const shown=ppNoEmoji(v)?(html?html(ppNoEmoji(v)):esc(ppNoEmoji(v))):'';
+      if(!ui)return shown;
+      return '<span class="pp-w'+(has?' pp-ed':'')+'" data-pw="'+esc(key)+'" data-o="'+esc(orig==null?'':orig)+'" contenteditable="true" spellcheck="false">'+shown+'</span>';
+    };
     let no=0;
-    return '<section class="sheet" style="font-size:'+fs+(si?';break-before:page;page-break-before:always':'')+'">'
-      +ppPaperHead('단어장')
-      +ppPaperWho({small:ppKoDate(sh.date)+' 수업에서 배운 낱말',title:(whose?whose+' ':'')+'단어장',right:['낱말 '+total+'개'],em:sh.due?ppKoDate(sh.due)+'까지 외워 오기':''})
+    const tipT=ppPaperT('wb.tip',null,T);
+    return '<section class="sheet" data-sid="'+esc(sh.sid)+'" style="font-size:'+fs+(si?';break-before:page;page-break-before:always':'')+'">'
+      +ppPaperHead('',Object.assign({dk:'wb.doc'},O))
+      +ppPaperWho({smallHtml:P('wb.small',{날짜:ppKoDate(sh.date)}),titleHtml:P('wb.title',{이름:callName}),
+        rightHtml:P('wb.n',{n:total})+(sh.due?'<b>'+P('wb.due',{날짜:ppKoDate(sh.due)})+'</b>':'')})
       +sh.groups.map(g=>g.units.filter(u=>u.words.length).map(u=>
         '<div class="unit-b"><h2 class="unit"><span>'+esc(g.book)+'</span><small>'+esc(_wbUnitName(u))+', '+u.words.length+'개</small></h2>'
-        +'<table class="wb"><thead><tr><th class="c">외움</th><th class="n">번호</th><th class="w">영단어</th><th class="p">품사</th><th class="k">뜻</th><th class="e">영어 뜻</th><th class="x">예문</th></tr></thead><tbody>'
+        +'<table class="wb"><thead><tr><th class="c">'+P('wb.th1')+'</th><th class="n">'+P('wb.th2')+'</th><th class="w">'+P('wb.th3')+'</th><th class="p">'+P('wb.th4')+'</th><th class="k">'+P('wb.th5')+'</th><th class="e">'+P('wb.th6')+'</th><th class="x">'+P('wb.th7')+'</th></tr></thead><tbody>'
         +u.words.map(w=>{no++;
           const irr=[w.v2,w.v3].map(x=>String(x||'').trim()).filter(Boolean);
+          const wk='w|'+(g.bookId||g.book)+'|'+u.unit+'|'+w.word+'|';
+          const edited=ui&&g.bookId&&Object.keys(T).some(k=>k.indexOf(wk)===0);
           return '<tr><td class="c"><span class="bx"></span></td><td class="n">'+no+'</td>'
-            +'<td class="w"><b class="ww">'+esc(w.word)+'</b>'+(irr.length?'<span class="irr">'+esc(irr.join(' · '))+'</span>':'')+'</td>'
-            +'<td class="p">'+esc(ppPosKo1(w.pos))+'</td><td class="k">'+esc(w.ko||'')+'</td><td class="e">'+esc(w.en_def||'')+'</td>'
-            +'<td class="x">'+(w.example?ppWbBoldEx(w.example,w):'')+'</td></tr>';
+            +'<td class="w"><b class="ww">'+esc(w.word)+'</b>'+(irr.length?'<span class="irr">'+esc(irr.join(' · '))+'</span>':'')
+              +(edited?'<button type="button" class="pp-tb-fix" data-tb="'+esc(g.bookId)+'" data-u="'+esc(u.unit)+'">교재에도 고치기</button>':'')+'</td>'
+            +'<td class="p">'+cell(wk+'pos',ppPosKo1(w.pos))+'</td><td class="k">'+cell(wk+'ko',w.ko||'')+'</td><td class="e">'+cell(wk+'en_def',w.en_def||'')+'</td>'
+            +'<td class="x">'+cell(wk+'example',w.example||'',v=>ppWbBoldEx(v,w))+'</td></tr>';
         }).join('')+'</tbody></table></div>').join('')).join('')
-      +'<p class="tip">뜻 칸을 손으로 가리고 영단어를 보며 뜻을 말해 보세요. 외운 낱말은 네모에 표시합니다. 다음 수업 때 이 가운데에서 테스트를 봅니다.</p>'
-      +ppPaperFoot('직결영어 단어장 '+ppKoDate(sh.date,false)+' 수업')
+      +((tipT||ui)?'<p class="tip">'+P('wb.tip')+'</p>':'')
+      +ppPaperFoot('',Object.assign({fk:'wb.foot',vals:{날짜:ppKoDate(sh.date,false)}},O))
       +'</section>';
   }).join('');
   return '<!doctype html><html lang="ko"><head>'+ppPaperDocHead('단어장',
@@ -31047,9 +31068,10 @@ async function wbPrint(preview){
   const sheets=sids.map(sid=>{
     const s=DB.stus().find(x=>x.id===sid)||{};
     const g=_wbGroupsFor(c,sid,_wb.date).groups.map(x=>({...x,units:x.units.filter(u=>pickKeys.has(_wbKey(x,u)))})).filter(x=>x.units.length);
-    return {sid,name:s.name||'',date:_wb.date,due,groups:g};
+    return {sid,name:s.name||'',date:_wb.date,due,groups:g,txt:_wbTxtLoad(sid,_wb.date)};
   }).filter(sh=>_wbCountOf(sh.groups));
   if(!sheets.length){toast('뽑을 단어가 없어요');return;}
+  if(preview&&typeof ppPaperView==='function'){_wbView(sheets);return;}   // 미리 보기는 앱 안 창에서 — 거기서 글을 고친다 (feat/paper-edit)
   const w=window.open('','_blank');
   if(!w){toast('팝업이 막혔어요 — 이 사이트의 팝업을 허용해 주세요');return;}
   w.document.open();w.document.write(_wbPrintHtml(sheets));w.document.close();
@@ -31075,16 +31097,39 @@ async function _wbSaveHw(sheets,c){
     const a={...(old||{}),id:old?old.id:uid(),sid:sh.sid,date:sh.date,due,classId:c?c.id:(old&&old.classId)||'',
       type:'textbook',category:'vocab',bookTitle:'단어장 외우기',range:lbl,text:'단어장 외우기',
       schedule:[{date:due,book:'단어장 외우기',unit:lbl,...keepDone}],
-      wb:{lessonDate:sh.date,items,count},common:true};
+      wb:Object.assign({lessonDate:sh.date,items,count},(sh.txt&&Object.keys(sh.txt).length)?{txt:sh.txt}:{}),common:true};   // txt — 그 장에서 고친 글 (feat/paper-edit)
     try{await supaUpsert('assignments',a.id,a,a.sid);}
     catch(e){console.error('_wbSaveHw:',e);toast('숙제 저장 실패 — 네트워크를 확인해 주세요');return;}
     if(!_cache.assignments)_cache.assignments=[];
     const i=_cache.assignments.findIndex(x=>x.id===a.id);
     if(i>=0)_cache.assignments[i]=a;else _cache.assignments.unshift(a);
+    if(typeof ppeDraftSet==='function')ppeDraftSet('wb_'+sh.sid+'_'+sh.date,null);   // 초안은 숙제 줄(a.wb.txt)로 옮겼다
     n++;
   }
   try{if(typeof renderAssignTab==='function'&&document.getElementById('t-assign')?.classList.contains('active'))renderAssignTab();}catch(e){}
   toast('단어장을 숙제로 남겼어요 — '+n+'명');
+}
+// 그 장의 고친 글 — 기기의 초안이 있으면 그것, 없으면 그 날 단어장 숙제의 wb.txt (feat/paper-edit)
+function _wbTxtLoad(sid,date){
+  const d=(typeof ppeDraftGet==='function')?ppeDraftGet('wb_'+sid+'_'+date):null;
+  if(d)return Object.assign({},d);
+  const h=_wbHwOf(sid,date);
+  return Object.assign({},(h&&h.wb&&h.wb.txt)||{});
+}
+// 단어장 미리 보기 — 앱 안 창 (정해진 글 · 낱말의 뜻을 눌러 고친다)
+function _wbView(sheets){
+  const save=sh=>ppeDraftSet('wb_'+sh.sid+'_'+sh.date,sh.txt);
+  const shOf=el=>{const sec=el.closest&&el.closest('section.sheet');const id=sec&&sec.dataset.sid;return sheets.find(x=>x.sid===id)||sheets[0];};
+  ppPaperView({title:'단어장 미리 보기 — '+_wbMD(sheets[0].date),
+    build:ui=>_wbPrintHtml(sheets,{ui}),
+    ctxOf:el=>{const sh=shOf(el);return {sheet:sh.txt,save:()=>save(sh),repaint:ppvPaint};},
+    onWord:el=>{const sh=shOf(el);const k=el.dataset.pw;const v=ppPaperClean(el.innerText);
+      if(v===String(el.dataset.o||''))delete sh.txt[k];else sh.txt[k]=v;
+      save(sh);ppvPaint();},
+    onTbFix:el=>{ppvClose();closeM('m-wb');openTbookUnits(el.dataset.tb);setTimeout(()=>{try{tuSelectUnit(el.dataset.u);}catch(e){}},150);},
+    onPrint:()=>{ppvClose();wbPrint(false);},
+    onReset:()=>{sheets.forEach(sh=>{sh.txt={};save(sh);});},
+    count:()=>sheets.reduce((n,sh)=>n+ppeCount(sh.txt),0)});
 }
 // 다음 수업 단어 테스트를 저장하면 그 앞 단어장 숙제가 끝난다 (doneBy 'test')
 async function wbDoneByTest(sid,date){

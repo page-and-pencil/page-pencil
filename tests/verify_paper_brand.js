@@ -99,6 +99,8 @@ function brandCheck(name, H, CSS) {
     window.__w = [];
     window.open = () => { const w = { html: '', prints: 0, document: { open() { }, write(h) { w.html += h; }, close() { } }, focus() { }, print() { w.prints++; }, close() { } }; window.__w.push(w); return w; };
     window.__last = () => (window.__w[window.__w.length - 1] || {}).html || '';
+    // 이 검사는 인쇄 문서를 본다 — 앱 안 미리 보기 창(feat/paper-edit, verify_paper_edit 가 본다)은 끈다
+    ppPaperView = undefined;
   });
   ok('오늘이 화요일 2026-12-08 로 고정', (await page.evaluate(() => ppToday())) === TUE);
   const CSS = await page.evaluate(() => PP_PAPER_CSS);
