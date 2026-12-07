@@ -140,8 +140,9 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
     ok("수업일 줄에 '수업 17:10'", clsRows.length === 3 && clsRows.every(x => x.tm === '수업 17:10') && r.rows.filter(x => !isCls(x.ds)).every(x => !x.tm), JSON.stringify(clsRows.map(x => x.ds + ' ' + x.tm)));
     ok('그날 예정 줄 수 = 진도 캘린더 그날 창의 칩 수', clsRows.every(x => x.les === cal.out[x.ds]) && clsRows.some(x => x.les > 0), JSON.stringify(clsRows.map(x => x.ds + ' ' + x.les + '/' + cal.out[x.ds])));
     ok('숙제 줄 수 = 날마다 hwDayItems', r.rows.every(x => x.hw === cal.hw[x.ds]) && r.rows.some(x => x.hw > 1), JSON.stringify(r.rows.map(x => x.hw + '/' + cal.hw[x.ds])));
-    const head = await page.evaluate(() => { swTab('t-dash'); wpOpen('wp-c1'); return { h: document.querySelector('#wp-view .wp-h1').textContent, per: document.querySelector('#wp-view .wp-per').textContent, may: document.querySelectorAll('#wp-view .wp-may').length }; });
-    ok("머리 '하람이의 주간 플래너' · '○/○(요일) ~ ○/○(요일) · 직결영어' · '바뀔 수 있어요' 한 번", head.h === '하람이의 주간 플래너' && /^\d+\/\d+\(.\) ~ \d+\/\d+\(.\) · 직결영어$/.test(head.per) && head.may === 1, JSON.stringify(head));
+    // 2026-12-07 feat/paper-brand — 직결영어 공통 머리 · 큰 제목 '(이름)의 한 주' · 작은 글 '○월 ○일 ○요일부터 … 까지'
+    const head = await page.evaluate(() => { swTab('t-dash'); wpOpen('wp-c1'); const h1 = document.querySelector('#wp-view .wp-h1'); return { h: h1.lastChild.textContent, per: document.querySelector('#wp-view .wp-per').textContent, may: document.querySelectorAll('#wp-view .wp-may').length, brand: (document.querySelector('#wp-view .brand') || {}).textContent || '' }; });
+    ok("머리 '직결영어' · 큰 제목 '하람이의 한 주' · '○월 ○일 ○요일부터 ○월 ○일 ○요일까지' · '바뀔 수 있어요' 한 번", head.h === '하람이의 한 주' && /^\d+월 \d+일 .요일부터 \d+월 \d+일 .요일까지$/.test(head.per) && head.may === 1 && /^직결영어/.test(head.brand), JSON.stringify(head));
     await page.screenshot({ path: path.join(OUT, 'window_1440.png') });
     judge('주간 플래너 창 (1440)', await page.evaluate(MEASURE, { sel: '#m-wp .wp-mdl' }));
     const c5 = await page.evaluate(() => [...document.querySelectorAll('#wp-view .wp-hwl')].map(e => e.innerText.replace(/\s+/g, ' ')).find(t => /Reading Sketch 3/.test(t)) || '');
@@ -160,13 +161,15 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
     const b = await page.evaluate(() => {
       _WP.tab = 'back'; wpPaint();
       const bf = sh => ppShiftDate(_WP.from, sh);
-      let t = 0, d = 0; for (let i = -7; i < 0; i++) { const c = hwDayCount('wp-s1', bf(i)); t += c.total; d += c.done; }
+      // 2026-12-07 feat/paper-brand [1-2b] — 숙제는 앞 종이의 마지막 수업 날 다음 날부터 지난주의 마지막 수업 날까지
+      const R = _wpHwRange(_wpCls(), _WP.from);
+      let t = 0, d = 0; for (let x = R.from; x <= R.to; x = ppShiftDate(x, 1)) { const c = hwDayCount('wp-s1', x); t += c.total; d += c.done; }
       // 숙제 탭(학생 패널 낸 숙제)이 같은 기간에 보이는 값 — 같은 공용 함수로 센다
-      const nums = [...document.querySelectorAll('#wp-view .wp-num')].map(e => e.querySelector('.wp-num-l').textContent + '=' + e.querySelector('.wp-num-v').textContent);
-      return { nums, want: d + '/' + t, learn: [...document.querySelectorAll('#wp-view .wp-sec')].map(e => e.innerText.replace(/\s+/g, ' ').slice(0, 120)) };
+      const nums = [...document.querySelectorAll('#wp-view .wp-num')].map(e => e.querySelector('.wp-num-l').textContent + '=' + e.querySelector('.wp-num-v').textContent + (e.querySelector('.wp-num-s') ? '|' + e.querySelector('.wp-num-s').textContent : ''));
+      return { nums, want: t ? d + '/ ' + t : '—', learn: [...document.querySelectorAll('#wp-view .wp-sec')].map(e => e.innerText.replace(/\s+/g, ' ').slice(0, 120)) };
     });
-    ok("숫자 줄: 숙제 '끝낸 수/낸 수' = 그 기간 hwDayCount 합 (대시보드·진도 캘린더와 같은 수)", b.nums.includes('숙제=' + b.want), JSON.stringify(b.nums) + ' · ' + b.want);
-    ok("단어 테스트가 없으면 '이번 주 없음' · 수업 2회 · 원서 1권", b.nums.includes('단어 테스트=이번 주 없음') && b.nums.includes('수업=2회') && b.nums.includes('읽은 원서=1권'), JSON.stringify(b.nums));
+    ok("숫자 줄: 숙제 '끝낸 수 / 낸 수' = 그 기간 hwDayCount 합 (대시보드·진도 캘린더와 같은 수)", b.nums.some(x => x.split('|')[0] === '숙제=' + b.want), JSON.stringify(b.nums) + ' · ' + b.want);
+    ok("단어 테스트가 없으면 '—' · '지난주 없음' · 수업 2회 · 원서 1권", b.nums.includes('단어 테스트=—|지난주 없음') && b.nums.some(x => x.startsWith('수업=2회')) && b.nums.some(x => x.startsWith('읽은 원서=1권')), JSON.stringify(b.nums));
     ok("배운 것: 잇닿은 단원은 '~' ('Unit 1~2') · 알림에 기간 공지", b.learn.some(x => /보기 어법 1 Unit 1~2/.test(x)) && b.learn.some(x => /지어낸 공지/.test(x)), JSON.stringify(b.learn));
     await page.screenshot({ path: path.join(OUT, 'window_back.png') });
     await page.evaluate(() => { _WP.tab = 'front'; wpPaint(); });

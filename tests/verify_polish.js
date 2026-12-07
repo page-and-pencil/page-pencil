@@ -121,7 +121,8 @@ function pdfStreams(buf) {
   fs.writeFileSync(SCR + '/polish_suneung.html', html, 'utf8');
   ok('③ [3점] 이 찍힌다', /3점짜리 빈칸 문항입니다 <b>\[3점\]<\/b>/.test(html), (html.match(/\[3점\]/g) || []).length + '곳');
   ok('④ 쪽 번호는 @page 여백 상자로 · 빈 상자 없음',
-    /@bottom-center\{content:"[^"]*직결영어[^"]*" counter\(page\)/.test(html) && !/class="bx"/.test(html) && !/class="foot"/.test(html),
+    // 2026-12-07 feat/paper-brand — 꼬리는 공통 틀(한 줄 소개가 든 글 있는 꼬리)이라 빈 상자가 아니다
+    /@bottom-center\{content:"[^"]*직결영어[^"]*" counter\(page\)/.test(html) && !/class="bx"/.test(html) && (html.match(/class="foot"/g) || []).length === 1 && /<div class="foot"><span>직결영어 시험지<\/span><span class="serif">배운 것이 바로 쓰이는 영어<\/span><\/div>/.test(html),
     (html.match(/@bottom-center\{[^}]*\}/) || ['(없음)'])[0].slice(0, 90));
 
   // PDF 로 뽑아 쪽 번호가 실제로 찍히는지 본다
