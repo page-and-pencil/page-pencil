@@ -268,6 +268,9 @@ const judge = (name, m) => ok(name + ' — 그림자 0 · 그림 문자 0 · 굵
       pgHwRowMenu(null, 'hf-c1', 'hf-a1', ds); await new Promise(r => setTimeout(r, 100));
       [...document.querySelectorAll('.pg-cell-menu .pg-menu-item')].find(x => x.textContent.indexOf('다른 날로 옮기기') === 0).click();
       await new Promise(r => setTimeout(r, 150));
+      // 2026-12-07 feat/hw-drag-all — '다른 날로 옮기기' 는 날짜 칸 고르기로. 날짜 입력 창은 알림 띠의 [날짜로 입력]
+      [...document.querySelectorAll('#hf-note button')].find(b => /날짜로 입력/.test(b.textContent)).click();
+      await new Promise(r => setTimeout(r, 150));
       document.getElementById('hf-move-d').value = nd; document.getElementById('hf-move-go').click(); await new Promise(r => setTimeout(r, 500));
     }, { ds: D5, nd: ND });
     const mvU = (await hwNow(page)).schedule.find(s => s.date === ND);

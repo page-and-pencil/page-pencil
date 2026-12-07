@@ -560,6 +560,12 @@ div.ig-like{cursor:default;}
 .pg-cell:hover{border-color:var(--teal);}
 .pg-cell.skip{background:repeating-linear-gradient(-45deg,var(--bg),var(--bg) 6px,var(--border) 6px,var(--border) 12px);border-color:var(--border);}
 .pg-cell.rangesel{background:rgba(249,168,37,.16);box-shadow:inset 0 0 0 2px #F9A825;} /* 드래그 기간 휴강 선택 */
+/* 숙제 칩 끌기 · 고르기 (feat/hw-drag-all) — 올린 칸은 1px 진한 선(채움 없음) · 고른 줄 · 넘어간 줄 보기 */
+.pg-cell.hw-over{outline:1px solid var(--navy);outline-offset:-1px;}
+.pg-cal-grid.hw-picking .pg-cell{cursor:copy;}
+.pg-cal-grid.hw-picking .pg-cell:hover{outline:1px solid var(--navy);outline-offset:-1px;}
+.pg-hw-row.hw-sel{outline:1px solid var(--navy);outline-offset:1px;}
+.pg-cell.hw-flash{outline:2px solid var(--teal);outline-offset:-2px;}
 .pg-skip-mark{font-size:var(--fs-xs);font-weight:700;color:var(--text-muted);background:#fff;border:1px solid var(--border);border-radius:var(--r-ctl);padding:1.5px 4px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .pg-cell-menu{position:fixed;z-index:10000;background:#fff;border:1px solid var(--border);border-radius:var(--r-chip);box-shadow:none;padding:6px;font-family:var(--fb);}
 .pg-menu-date{font-size:var(--fs-sm);font-weight:600;color:var(--slate);padding:4px 8px 6px;}
