@@ -26,6 +26,9 @@ const D = {
     { id: 'lq-tb3', type: 'textbook', title: '지어낸 낱말책', category: '어휘', unitOrder: ['Day 1'], units: { 'Day 1': W } },
     // 반에 없는 책 — 같은 이름의 다른 권 (온이름으로 적었을 때만 이 책)
     { id: 'lq-tb4', type: 'textbook', title: '지어낸 천문 STARTER 2', category: '어법', unitOrder: U24, units: Object.fromEntries(U24.map(k => [k, []])) },
+    // 반에 없고 단원도 아직 없는 두 권 — 권 번호 없이 적으면 어느 권인지 고르게 한다
+    { id: 'lq-tb5', type: 'textbook', title: '별빛문 STARTER 1', category: '어법', units: {} },
+    { id: 'lq-tb6', type: 'textbook', title: '별빛문 STARTER 2', category: '어법', units: {} },
   ],
   assignments: [{ id: 'lq-a1', sid: 'lq-s1', category: 'textbook', type: 'textbook', bookTitle: '지어낸 숙제책', range: 'p.3', date: '2026-12-26', due: '2026-12-30' }],
   lessons: [{ id: 'lq-l0', sid: 'lq-s1', classId: 'lq-c1', date: '2026-12-26', att: 'normal', materials: { vocab: { book: '지어낸 낱말책', bookId: 'lq-tb3', unit: 'Day 1' } } },
@@ -202,6 +205,30 @@ const EX = '천문 Unit 12 끝. 리딩그림 08에서 10까지. 단어 18/20, pr
     [C.a, C.b, C.c, C.d].every(x => x === 'book:lq-tb1:Unit 15|Unit 16') && C.e === 'book:lq-tb1:Unit 3|Unit 4|Unit 5|Unit 7', JSON.stringify(C));
   ok("다른 권 — 온이름 'STARTER 2' 는 반에 없는 그 책 · 줄인 이름 'Starter 2' 는 반의 1권으로 짐작하지 않는다 · '20분' 은 단원 아님",
     C.f === 'book:lq-tb4:Unit 4' && C.g !== 'book:lq-tb1:Unit 4' && C.h === 'book:lq-tb1:Unit 3', JSON.stringify({ f: C.f, g: C.g, h: C.h }));
+
+  // 반에 없고 단원도 없는 책 — 권 번호를 적으면 그 책 · 적은 번호 그대로 'Unit 15, Unit 16' · 권 번호가 없으면 [권 고르기]
+  resetW(); fnCalls.length = 0;
+  r = await page.evaluate(async () => {
+    await __open();
+    const ctx = _lqCtx();
+    const one = ppLessonQuickParse('별빛문 STARTER 1 UNIT 15, 16', ctx).items.map(i => i.f + ':' + i.bookId + ':' + (i.units || []).join('|')).join(';');
+    await __go('별빛문 Starter UNIT 15, 16');
+    const pick = document.querySelector('#lq-out .lq-book');
+    const opts = pick ? [...pick.options].map(o => o.value).filter(Boolean) : [];
+    if (pick) { pick.value = 'lq-tb5'; pick.dispatchEvent(new Event('change', { bubbles: true })); }
+    const confTxt = [...document.querySelectorAll('#lq-out .lq-conf')].map(x => x.textContent).join(' | ');
+    document.querySelectorAll('#lq-out .lq-conf input').forEach(x => { if (/별빛문/.test(x.parentElement.textContent)) x.checked = true; });
+    lqConfApply();
+    const row = [...document.querySelectorAll('#cl-subj-rows .sr')].find(r => (r.querySelector('[data-f="book"]') || {}).value === '별빛문 STARTER 1');
+    const st = { one, opts, confTxt, book: !!row, unit: row ? row.querySelector('input[data-f="unit"]').value : '', left: !!document.querySelector('#lq-out .lq-book') };
+    lqUndo();
+    st.back = [...document.querySelectorAll('#cl-subj-rows .sr [data-f="book"]')].some(s => s.value === '지어낸 천문 STARTER 1');
+    return st;
+  });
+  ok("단원이 없는 책 — '별빛문 STARTER 1 UNIT 15, 16' → 그 책 · 적은 번호 그대로 Unit 15|Unit 16", r.one === 'book:lq-tb5:Unit 15|Unit 16', r.one);
+  ok("권 번호 없이 '별빛문 Starter UNIT 15, 16' → [권 고르기] 두 권 · 1권을 고르면 '바꿀까요'(지금 책 → 별빛문 STARTER 1 Unit 15, Unit 16) · 고른 뒤 교재 줄에 그 책(우리 교재 목록 밖) · 되돌리기 → 원래 책 · 서버 쓰기 0 · AI 0",
+    r.opts.join(',') === 'lq-tb5,lq-tb6' && /→ 「별빛문 STARTER 1」 Unit 15, Unit 16/.test(r.confTxt) && r.book && r.unit === 'Unit 15, Unit 16' && !r.left && r.back && !writes.n && !fnCalls.length,
+    JSON.stringify({ ...r, w: writes.by, f: fnCalls.length }));
 
   console.log('\n[6] 화면 — 320 · 390 · 1440px');
   for (const w of [320, 390, 1440]) {
