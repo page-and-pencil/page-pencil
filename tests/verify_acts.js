@@ -15,6 +15,9 @@ const ok = (n, c, note) => { (c ? pass : fail).push(n); console.log((c ? '  OK  
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 980 }, locale: 'ko-KR' });
   await ctx.addInitScript(() => { try { localStorage.setItem('pp_session', JSON.stringify({ role: 'teacher' })); } catch (e) { } });
   const page = await ctx.newPage();
+  // 오늘은 고정 — 실제 날짜가 달 끝이면 둘째 수업일(휴강)이 다음 달로 넘어가 이번 달 캘린더에 칸이 없다 (2026-12-30)
+  // 2026-12-09(수): 수업일 12/9 · 휴강 12/14(월) · 보강 12/10(목) 이 모두 12월 캘린더 안.
+  await page.clock.setFixedTime(new Date('2026-12-09T15:00:00+09:00'));
   const posts = [];
   await page.route('**/rest/v1/**', r => {
     const m = r.request().method();

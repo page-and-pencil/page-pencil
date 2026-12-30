@@ -14,7 +14,9 @@ const pass = [], fail = [];
 const ok = (n, c, note) => { (c ? pass : fail).push(n); console.log((c ? '  OK  ' : '  X   ') + n + (note ? ' — ' + note : '')); };
 const note = t => console.log('      · ' + t);
 
-const T = new Date(), pad = n => String(n).padStart(2, '0');
+// 오늘은 고정 — 실제 날짜를 쓰면 지난달이 이번 달보다 짧은 날(12/30 등)엔 '지난달 이맘때 뒤의 날'이 없어 [10]이 틀린다 (2026-12-30)
+// 2026-12-17(목): 이번 주 지난 날 셋(다 한 날·일부·안 한 날) · 지난달 17일 뒤에 날이 남는다. 앱 쪽 시계는 makePage 의 page.clock 으로 같게.
+const T = new Date(2026, 11, 17, 15, 0, 0), pad = n => String(n).padStart(2, '0');
 const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 const today = ymd(T);
 const DOW = ['일', '월', '화', '수', '목', '금', '토'][T.getDay()];
@@ -143,6 +145,7 @@ async function makePage(browser, sess, vp) {
     try { localStorage.setItem('pp_session', JSON.stringify(s)); } catch (e) { }
   }, sess);
   const page = await ctx.newPage();
+  await page.clock.setFixedTime(T);
   await page.route('**/rest/v1/**', serve);
   await page.route('**/functions/v1/**', r => r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":false,"server":false}' }));
   page.on('pageerror', e => errs.push(String(e.message).slice(0, 120)));

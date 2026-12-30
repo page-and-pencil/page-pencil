@@ -218,10 +218,11 @@ const lines = a => a.schedule.map(s => s.date + ' ' + s.unit + (s.done ? ' ✓' 
     await page.evaluate(() => { const b = [...document.querySelectorAll('#hf-note button')].find(x => /앞으로 매주/.test(x.textContent)); b.click(); });
     await wait(700);
     a1 = await hw(page, 'hc-a1');
-    const fut = a1.schedule.filter(s => s.date >= T && !s.done);
+    // 앞날 = 내일부터 — 요일 바꾸기(ppHwDaysPlan)는 오늘 줄은 두고 내일부터 다시 깐다. 오늘이 수요일이면 오늘 줄은 수에 남는다 (2026-12-30)
+    const fut = a1.schedule.filter(s => s.date > T && !s.done);
     const fd = new Set(fut.map(s => dow(s.date)));
     ok('[앞으로 매주 이렇게] → recurDays 에서 수가 빠지고 목이 들어가며 앞날 줄이 모두 목요일로', a1.recurRule === 'custom' && !a1.recurDays.includes('수') && a1.recurDays.includes('목') && !fd.has('수') && fd.has('목'),
-      JSON.stringify({ days: a1.recurDays, fut: [...fd] }));
+      JSON.stringify({ days: a1.recurDays, fut: [...fd], wed: fut.filter(s => dow(s.date) === '수').map(s => s.date + ' ' + (s.unit || '')).slice(0, 6) }));
     ok('지난 줄은 그대로', lines({ schedule: a1.schedule.filter(s => s.date < T) }) === lines({ schedule: before.schedule.filter(s => s.date < T) }), '');
     const n2 = await page.evaluate(() => (document.getElementById('hf-note') || {}).innerText || '');
     ok("알림 '요일을 바꿨어요 · [되돌리기]'", /요일을 바꿨어요/.test(n2) && /되돌리기/.test(n2), n2.replace(/\s+/g, ' '));
