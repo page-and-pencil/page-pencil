@@ -4522,7 +4522,7 @@ function ppLrcOffset(tb,unitKey){
 // 순수 함수: 수업 기록 한 줄(lesson.materials)과 교재 목록으로 교재·단원마다 단어를 모은다.
 //   돌려주는 값 [{key, area, book, bookId, units:[{unit, title, words:[…]}], count}]
 //   단원이 쉼표로 여럿('Day 11, Day 12')이면 모두. 단어가 없는 단원(Review)·교재는 count 0 으로 남긴다.
-//   단어를 지어내지 않는다 — 교재 DB 에 있는 칸만 (word·pos·ko·en_def·example·v2·v3).
+//   단어를 지어내지 않는다 — 교재 DB 에 있는 칸만 (word·pos·ko·en_def·example·example_ko·v2·v3).
 const PP_WB_SKIP_AREA=['_book','pencil_down','sing_together'];
 function ppDayWords(lesson,books){
   const out=[];
@@ -4541,7 +4541,7 @@ function ppDayWords(lesson,books){
         if(seen.has(key))return;seen.add(key);
         const raw=(tb&&tb.units&&tb.units[key])||[];
         const words=(Array.isArray(raw)?raw:[]).map(w=>typeof w==='string'?{word:w}:w).filter(w=>w&&String(w.word||'').trim())
-          .map(w=>({word:String(w.word).trim(),pos:w.pos||'',ko:w.ko||'',en_def:w.en_def||'',example:w.example||'',v2:w.v2||'',v3:w.v3||''}));
+          .map(w=>({word:String(w.word).trim(),pos:w.pos||'',ko:w.ko||'',en_def:w.en_def||'',example:w.example||'',example_ko:w.example_ko||'',v2:w.v2||'',v3:w.v3||''}));   // example_ko — 예문의 우리말 뜻 (선택 칸, 2026-12-30 feat/day-sheet)
         units.push({unit:key,title:(tb&&tb.unitTitles&&tb.unitTitles[key])||'',words});
       });
     });
@@ -4564,11 +4564,10 @@ function ppWbUnitsLbl(units){
 const PP_POS_KO1={noun:'명',verb:'동',adj:'형',adv:'부',prep:'전',pron:'대',det:'한',conj:'접',phrase:'구'};
 function ppPosKo1(p){return PP_POS_KO1[String(p||'').trim().toLowerCase()]||'';}
 // 예문 안의 그 단어(변화형 포함)를 <b> 로 — 글은 먼저 HTML 이스케이프한다
-function ppWbBoldEx(ex,w){
-  const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-  const t=esc(ex);
+// 낱말의 꼴 — 원형 · v2 · v3 · 붙는 꼴(-s -es -ed -ing -ies …). 굵게(ppWbBoldEx)와 빈칸(ppWbBlank)이 같은 규칙을 쓴다
+function ppWbWordForms(w){
   const base=String((w&&w.word)||'').trim().toLowerCase();
-  if(!base||!/^[a-z][a-z' -]*$/.test(base))return t;
+  if(!base||!/^[a-z][a-z' -]*$/.test(base))return [];
   const forms=new Set([base]);
   [w.v2,w.v3].forEach(x=>String(x||'').split(/[\/,]/).forEach(y=>{y=y.trim().toLowerCase();if(y)forms.add(y);}));
   if(base.indexOf(' ')<0){
@@ -4577,9 +4576,32 @@ function ppWbBoldEx(ex,w){
     if(/[^aeiou]y$/.test(base)){forms.add(base.slice(0,-1)+'ies');forms.add(base.slice(0,-1)+'ied');forms.add(base.slice(0,-1)+'ier');forms.add(base.slice(0,-1)+'iest');}
     if(/[^aeiou][aeiou][bdgklmnprt]$/.test(base)){const c=base.slice(-1);['ed','ing','er','est'].forEach(s=>forms.add(base+c+s));}
   }
-  const alt=[...forms].sort((a,b)=>b.length-a.length).map(f=>f.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/'/g,"(?:'|&#39;|’)")).join('|');
+  return [...forms].sort((a,b)=>b.length-a.length);
+}
+function _ppWbAlt(forms,apos){return forms.map(f=>f.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/'/g,apos)).join('|');}
+function ppWbBoldEx(ex,w){
+  const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  const t=esc(ex);
+  const forms=ppWbWordForms(w);
+  if(!forms.length)return t;
+  const alt=_ppWbAlt(forms,"(?:'|&#39;|’)");
   return t.replace(new RegExp('(^|[^A-Za-z])('+alt+')(?![A-Za-z])','gi'),(m0,a,b)=>a+'<b>'+b+'</b>');
 }
+// 예문에서 그 낱말 자리를 빈칸으로 — 굵게 하는 자리와 같은 규칙. 못 찾으면 null.
+// 빈칸이 둘 이상이면 빈칸마다 첫 글자를 준다. 돌려주는 값: {text:'… ____ …', answers:['played',…], hint:bool}
+function ppWbBlank(ex,w){
+  const src=String(ex==null?'':ex);
+  const forms=ppWbWordForms(w);
+  if(!src.trim()||!forms.length)return null;
+  const re=new RegExp('(^|[^A-Za-z])('+_ppWbAlt(forms,"(?:'|’)")+')(?![A-Za-z])','gi');
+  const answers=[];
+  src.replace(re,(m0,a,b)=>{answers.push(b);return m0;});
+  if(!answers.length)return null;
+  const hint=answers.length>1;
+  const text=src.replace(re,(m0,a,b)=>a+(hint?b.charAt(0)+'_____':'______'));
+  return {text,answers,hint};
+}
+
 
 // ── 숙제로 도는 교재 — '어디까지 확인했나' 하나로 다시 깔기 (2026-12-06 feat/hw-flex) ─────────────
 // 학생이 숙제를 더(덜) 해 와 수업에서 확인하는 단원이 그때그때 다르다. 기준은 '수업 기록에 적힌 단원' 하나다.
@@ -5435,6 +5457,20 @@ const PP_PAPER_TEXT={
   'rp.badgeNew':{p:'학습 리포트',l:'새로 넘은 배지 문장',d:'{배지}를 이번 달에 넘었습니다.',v:'배지'},
   'rp.badgeN':{p:'학습 리포트',l:'배지 수 문장',d:'지금까지 받은 배지는 모두 {n}개입니다.',v:'n'},
   'rp.foot':{p:'학습 리포트',l:'꼬리 글',d:'직결영어 {기간} 학습 리포트',v:'기간'},
+  'ds.doc':{p:'단어 학습지',l:'문서 이름',d:'단어 학습지',req:1},
+  'ds.title':{p:'단어 학습지',l:'큰 제목',d:'{이름}의 단어 학습지',req:1,v:'이름'},
+  'ds.small':{p:'단어 학습지',l:'작은 글',d:'{날짜} 수업에서 배운 낱말',v:'날짜'},
+  'ds.s1':{p:'단어 학습지',l:'STEP 읽고 쓰기',d:'읽고 쓰기. 소리 내어 읽고, 회색 글씨 위에 한 번, 빈칸에 한 번 씁니다.',req:1},
+  'ds.s2':{p:'단어 학습지',l:'STEP 접고 말하기',d:'접고 말하기. 점선을 뒤로 접어 뜻을 가리고 말한 다음, 펴서 확인합니다.',req:1},
+  'ds.skim':{p:'단어 학습지',l:'눈으로 익히기',d:'눈으로 익히기',req:1},
+  'ds.s3':{p:'단어 학습지',l:'STEP 뜻 보고 쓰기',d:'뜻 보고 쓰기. 앞면을 보지 않고 씁니다.',req:1},
+  'ds.s4':{p:'단어 학습지',l:'STEP 문장 채우기',d:'문장 채우기. 우리말 뜻을 보고 빈칸을 채웁니다.',req:1},
+  'ds.s5':{p:'단어 학습지',l:'STEP 지난 낱말',d:'지난 낱말. 전에 외운 낱말이 다시 나옵니다.',req:1},
+  'ds.s6':{p:'단어 학습지',l:'STEP 내 문장',d:'내 문장. 오늘 낱말 하나로 내 이야기를 한 문장 씁니다.',req:1},
+  'ds.retry':{p:'단어 학습지',l:'틀린 낱말 세 번 쓰기',d:'틀린 낱말 세 번 쓰기',req:1},
+  'ds.score':{p:'단어 학습지',l:'점수',d:'점수',req:1},
+  'ds.ans':{p:'단어 학습지',l:'답지 문서 이름',d:'답지',req:1},
+  'ds.foot':{p:'단어 학습지',l:'꼬리 글',d:'직결영어 단어 학습지 {날짜} 수업',v:'날짜'},
   'vt.title':{p:'시험지류',l:'단어 시험지 제목',d:'단어 시험',req:1},
   'tp.name':{p:'시험지류',l:'적는 칸 — 이름',d:'이름',req:1},
   'tp.date':{p:'시험지류',l:'적는 칸 — 날짜',d:'날짜',req:1},
@@ -5499,4 +5535,66 @@ async function ppPaperSaveFw(k,tpl){
 async function ppPaperSaveAllFw(obj){
   await supaSetSetting('paperText',obj||{});
   _cache.settings.paperText=obj||{};
+}
+
+// ── 단어 학습지 (2026-12-30 feat/day-sheet) ──
+// 수업이 끝난 뒤 그날 나간 단원의 낱말로 아이가 집에서 혼자 하는 A4 학습지(앞면 · 뒷면 · 답지).
+// 낱말 · 뜻 · 예문 · 예문의 우리말 뜻(example_ko)은 교재 DB 에 있는 것만 — 앱이 지어내지 않는다.
+// 같은 날 다시 뽑으면 같은 종이 — 섞기와 지난 낱말 고르기는 학생 id + 수업 날짜를 씨앗으로 한 고정 난수.
+function ppSeedRand(seed){
+  let h=1779033703^String(seed||'').length;
+  for(const ch of String(seed||'')){h=Math.imul(h^ch.charCodeAt(0),3432918353);h=(h<<13)|(h>>>19);}
+  let a=h>>>0;
+  return function(){a|=0;a=(a+0x6D2B79F5)|0;let t=Math.imul(a^(a>>>15),1|a);t=(t+Math.imul(t^(t>>>7),61|t))^t;return ((t^(t>>>14))>>>0)/4294967296;};
+}
+function ppShuffleSeed(arr,rnd){const a=(arr||[]).slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
+// 쓰기 · 눈으로 개수 — settings.sheetMix {write, skim} (없으면 10 · 6)
+function ppSheetMix(){
+  const v=(typeof _cache!=='undefined'&&_cache.settings)?_cache.settings.sheetMix:null;
+  const n=(x,d)=>{x=parseInt(x,10);return (x>=0&&x<=40)?x:d;};
+  return {write:n(v&&v.write,10),skim:n(v&&v.skim,6)};
+}
+// 낱말 열쇠 — 교재 id(없으면 이름) | 단원 | 낱말
+function ppSheetKey(bookKey,unit,word){return String(bookKey||'')+'|'+String(unit||'')+'|'+String(word||'');}
+// 그 학생의 최근 단어 테스트에서 틀린 낱말 (그 날짜까지, 최근 세 번)
+function ppRecentWrong(sid,date){
+  const ts=((typeof _cache!=='undefined'&&_cache.tests)||[]).filter(t=>t&&!t._deleted&&t.sid===sid&&Array.isArray(t.wrongWords)&&t.wrongWords.length&&(!date||String(t.date||'')<=date))
+    .sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))).slice(0,3);
+  const out=[];ts.forEach(t=>t.wrongWords.forEach(w=>{const k=String(w||'').trim().toLowerCase();if(k&&out.indexOf(k)<0)out.push(k);}));
+  return out;
+}
+// 처음 기본값 — (1) 최근 틀린 낱말 가운데 이번 범위에 있는 것 → (2) 교재 차례. 앞 write 개 쓰기 · 다음 skim 개 눈으로 · 나머지 빼기
+//  words: [{key, word, …}] (교재 차례) · 돌려주는 값 {key:'w'|'s'|'x'}
+function ppDaySheetDefault(sid,date,words,mix){
+  mix=mix||ppSheetMix();
+  const wrong=new Set(ppRecentWrong(sid,date));
+  const list=(words||[]).slice();
+  const first=list.filter(w=>wrong.has(String(w.word||'').toLowerCase())),rest=list.filter(w=>!wrong.has(String(w.word||'').toLowerCase()));
+  const out={};
+  first.concat(rest).forEach((w,i)=>{out[w.key]=i<mix.write?'w':(i<mix.write+mix.skim?'s':'x');});
+  return out;
+}
+// STEP 5 지난 낱말 — 그 학생의 직전 · 세 번째 전 · 일곱 번째 전 수업(낱말이 나온 수업만 센다 — 원장 2026-12-30)에서 2개씩, 최대 6개.
+// 최근에 틀린 낱말이 있으면 먼저. 오늘 낱말은 뺀다. 지난 수업이 없으면 [].
+function ppDaySheetPast(sid,date,rnd,todayWords){
+  const tbs=(typeof _cache!=='undefined'&&_cache.globalTextbooks)||[];
+  const skip=new Set((todayWords||[]).map(w=>String(w.word||'').toLowerCase()));
+  const les=((typeof _cache!=='undefined'&&_cache.lessons)||[]).filter(l=>l&&!l._deleted&&l.sid===sid&&String(l.date||'')<date)
+    .sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
+  const withWords=[];const seenDate=new Set();
+  les.forEach(l=>{
+    if(seenDate.has(l.date))return;
+    const ws=[];ppDayWords(l,tbs).forEach(g=>g.units.forEach(u=>u.words.forEach(w=>{if(!skip.has(String(w.word).toLowerCase()))ws.push(w);})));
+    if(ws.length){withWords.push({date:l.date,words:ws});seenDate.add(l.date);}
+  });
+  const wrong=new Set(ppRecentWrong(sid,date));
+  const out=[],used=new Set();
+  [0,2,6].forEach(i=>{
+    const L=withWords[i];if(!L)return;
+    const cand=L.words.filter(w=>!used.has(String(w.word).toLowerCase()));
+    const pri=cand.filter(w=>wrong.has(String(w.word).toLowerCase()));
+    const oth=ppShuffleSeed(cand.filter(w=>!wrong.has(String(w.word).toLowerCase())),rnd);
+    pri.concat(oth).slice(0,2).forEach(w=>{used.add(String(w.word).toLowerCase());out.push(Object.assign({from:L.date},w));});
+  });
+  return out.slice(0,6);
 }

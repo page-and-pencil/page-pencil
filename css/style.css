@@ -5029,3 +5029,24 @@ html.pp-wordapp-off [data-wordapp]{display:none!important;}
 .cfg-pt-def0{min-width:1px;}
 .cfg-pt-foot{display:flex;justify-content:flex-end;margin-top:10px;}
 @media (max-width:600px){.cfg-pt-row{grid-template-columns:1fr;}}
+/* ── 단어 학습지 (2026-12-30 feat/day-sheet) — 단어장 창의 종이 고르기 · 낱말 고르기 · 교재 탭 예문 뜻 ── */
+.tu-exko{font-style:normal;font-size:var(--fs-sm);color:var(--text-muted);margin-top:2px;}
+.wb-kind{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 10px;}
+.wb-kind-l{font-size:var(--fs-md);color:var(--text-muted);margin-right:2px;}
+.wb-kind-b{min-height:32px;padding:4px 14px;border:1.5px solid var(--border);background:var(--surface,#fff);border-radius:var(--r-ctl);font-family:var(--fb);font-size:var(--fs-md);color:var(--text);cursor:pointer;}
+.wb-kind-b.on{border-color:var(--teal);background:var(--tl);color:var(--tealt);font-weight:600;}
+.wb-kind-d{font-size:var(--fs-sm);color:var(--text-muted);}
+.ds-pick{margin:4px 0 10px;border-top:1px solid var(--border);padding-top:8px;}
+.ds-pick-h{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:var(--fs-md);font-weight:600;color:var(--text);margin-bottom:4px;}
+.ds-pick-n{font-size:var(--fs-sm);color:var(--text-muted);margin-bottom:4px;}
+.ds-pick-list{max-height:260px;overflow:auto;border-bottom:1px solid var(--border);}
+.ds-pk-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:8px;align-items:center;padding:4px 0;border-top:1px solid var(--divider,var(--border));}
+.ds-pk-w{font-weight:600;font-size:var(--fs-base);color:var(--text);min-width:0;overflow-wrap:anywhere;}
+.ds-pk-wr{display:inline-block;margin-left:6px;font-size:var(--fs-xs);font-weight:600;color:var(--warnt);}
+.ds-pk-k{font-size:var(--fs-md);color:var(--text-muted);min-width:0;overflow-wrap:anywhere;}
+.ds-pk-seg{display:inline-flex;gap:0;}
+.ds-pk-b{min-height:32px;min-width:44px;padding:2px 8px;border:1.5px solid var(--border);background:var(--surface,#fff);font-family:var(--fb);font-size:var(--fs-sm);color:var(--text);cursor:pointer;}
+.ds-pk-b+.ds-pk-b{border-left:0;}
+.ds-pk-b:first-child{border-radius:var(--r-ctl) 0 0 var(--r-ctl);}.ds-pk-b:last-child{border-radius:0 var(--r-ctl) var(--r-ctl) 0;}
+.ds-pk-b.on{background:var(--tl);border-color:var(--teal);color:var(--tealt);font-weight:600;}
+@media (max-width:420px){.ds-pk-row{grid-template-columns:minmax(0,1fr) auto;}.ds-pk-k{grid-column:1/-1;grid-row:2;}}
