@@ -24,6 +24,8 @@ const D = {
     { id: 'lq-tb1', type: 'textbook', title: '지어낸 천문 STARTER 1', category: '어법', unitOrder: U24, units: Object.fromEntries(U24.map(k => [k, []])) },
     { id: 'lq-tb2', type: 'textbook', title: '지어낸 리딩그림 1', category: '리딩', unitOrder: U20, units: Object.fromEntries(U20.map(k => [k, []])), unitPages: { 'Unit 05': [20, 23], 'Unit 06': [24, 27] } },
     { id: 'lq-tb3', type: 'textbook', title: '지어낸 낱말책', category: '어휘', unitOrder: ['Day 1'], units: { 'Day 1': W } },
+    // 반에 없는 책 — 같은 이름의 다른 권 (온이름으로 적었을 때만 이 책)
+    { id: 'lq-tb4', type: 'textbook', title: '지어낸 천문 STARTER 2', category: '어법', unitOrder: U24, units: Object.fromEntries(U24.map(k => [k, []])) },
   ],
   assignments: [{ id: 'lq-a1', sid: 'lq-s1', category: 'textbook', type: 'textbook', bookTitle: '지어낸 숙제책', range: 'p.3', date: '2026-12-26', due: '2026-12-30' }],
   lessons: [{ id: 'lq-l0', sid: 'lq-s1', classId: 'lq-c1', date: '2026-12-26', att: 'normal', materials: { vocab: { book: '지어낸 낱말책', bookId: 'lq-tb3', unit: 'Day 1' } } },
@@ -178,6 +180,28 @@ const EX = '천문 Unit 12 끝. 리딩그림 08에서 10까지. 단어 18/20, pr
   ok("단원 고치기 창에 '쪽' 두 칸 — 저장하면 unitPages {'Unit 12':[66,69]} · 단원 목록에 p.66~69", r.has && r.pages === '{"Unit 12":[66,69]}' && r.shown && writes.by.global_textbooks === 1, JSON.stringify({ ...r, w: writes.by }));
   r = await page.evaluate(async () => { await __open(); await __go('천문 66~69쪽'); const u = [...document.querySelectorAll('#cl-subj-rows .sr')].find(r => (r.querySelector('[data-f="book"]') || {}).value === '지어낸 천문 STARTER 1').querySelector('input[data-f="unit"]').value; lqUndo(); return u; });
   ok("쪽을 적어 두면 '천문 66~69쪽' → Unit 12", r === 'Unit 12', r);
+
+  console.log('\n[5b] 진도만 적어도 — 쉼표 목록 · 권 번호 · 반에 없는 책 (2026-12-30)');
+  resetW(); fnCalls.length = 0;
+  r = await page.evaluate(async () => {
+    await __open();
+    const ctx = _lqCtx();
+    const P = t => { const x = ppLessonQuickParse(t, ctx); return x.items.map(i => i.f + ':' + i.bookId + ':' + (i.units || []).join('|')).join(';') + (x.left.length ? ' left' : ''); };
+    const cases = {
+      a: P('천문 Starter UNIT 15, 16'), b: P('천문 STARTER 1 Unit 15, Unit 16'), c: P('천문 Starter 15, 16'), d: P('천문 15과 16과'),
+      e: P('천문 Unit 3~5, 7'), f: P('지어낸 천문 STARTER 2 Unit 4'), g: P('천문 Starter 2 Unit 4'), h: P('천문 Unit 3 20분'),
+    };
+    await __go('천문 Starter UNIT 15, 16');
+    const row = [...document.querySelectorAll('#cl-subj-rows .sr')].find(r => (r.querySelector('[data-f="book"]') || {}).value === '지어낸 천문 STARTER 1');
+    const st = { cases, unit: row ? [...row.querySelectorAll('input[data-f="unit"]')].map(x => x.value).join(' / ') : '', out: __out() };
+    lqUndo(); return st;
+  });
+  const C = r.cases;
+  ok("'천문 Starter UNIT 15, 16' → 교재 줄 단원 'Unit 15, Unit 16' · 서버 쓰기 0 · AI 0", r.unit === 'Unit 15, Unit 16' && !writes.n && !fnCalls.length, JSON.stringify({ u: r.unit, w: writes.by, f: fnCalls.length }));
+  ok("쉼표·'과'·범위 섞기 — 'Unit 15, Unit 16' · 'Starter 15, 16' · '15과 16과' → 15|16, 'Unit 3~5, 7' → 3|4|5|7",
+    [C.a, C.b, C.c, C.d].every(x => x === 'book:lq-tb1:Unit 15|Unit 16') && C.e === 'book:lq-tb1:Unit 3|Unit 4|Unit 5|Unit 7', JSON.stringify(C));
+  ok("다른 권 — 온이름 'STARTER 2' 는 반에 없는 그 책 · 줄인 이름 'Starter 2' 는 반의 1권으로 짐작하지 않는다 · '20분' 은 단원 아님",
+    C.f === 'book:lq-tb4:Unit 4' && C.g !== 'book:lq-tb1:Unit 4' && C.h === 'book:lq-tb1:Unit 3', JSON.stringify({ f: C.f, g: C.g, h: C.h }));
 
   console.log('\n[6] 화면 — 320 · 390 · 1440px');
   for (const w of [320, 390, 1440]) {

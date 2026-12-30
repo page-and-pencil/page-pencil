@@ -19478,7 +19478,9 @@ function _lqCtx(){
     const ws=((r&&r.words)||[]).map(w=>typeof w==='string'?w:(w&&w.word)||'').filter(Boolean);
     words[line.dataset.sid]=ws;ws.forEach(w=>{if(words._all.indexOf(w)<0)words._all.push(w);});
   });
-  return {cid,date:ds,books,students,acts,libs:((_cache.library||[]).filter(b=>b&&!b._deleted).map(b=>b.title).filter(Boolean)),words};
+  // 반에 없는 책 — 교재 DB 전체(온이름으로만 찾는다). 단원 열쇠·영역은 맞은 책에서만 셈한다 (2026-12-30)
+  const allBooks=ppLive(tbs).filter(tb=>tb&&tb.title&&!seen.has(tb.id)).map(tb=>{const o={id:tb.id,title:tb.title,short:'',unitPages:tb.unitPages||null};let K=null,A=null;Object.defineProperty(o,'keys',{get:()=>K||(K=tbUnitKeys(tb))});Object.defineProperty(o,'area',{get:()=>A!=null?A:(A=(typeof pgAreaOfTb==='function'?pgAreaOfTb(tb):'')||'')});return o;});
+  return {cid,date:ds,books,allBooks,students,acts,libs:((_cache.library||[]).filter(b=>b&&!b._deleted).map(b=>b.title).filter(Boolean)),words};
 }
 // [되돌리기] 를 위한 창 상태 — 칸들의 HTML 과 입력 값 · 영역 칩
 function _lqSnapshot(){

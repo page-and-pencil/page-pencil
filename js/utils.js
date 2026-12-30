@@ -5602,7 +5602,7 @@ function ppDaySheetPast(sid,date,rnd,todayWords){
 // ── 수업 기록 말로 적기 — 읽기만 하는 순수 함수 (2026-12-30 feat/lesson-quick) ──
 // 원장이 그날 수업을 평소 말로 한 줄 적으면, 수업 기록 창의 칸에 넣을 것을 고른다. 서버에 아무것도 쓰지 않는다.
 // 1단계는 코드만(이 함수). 읽지 못한 말(left)만 2단계 AI 에 한 번 묻고, 돌아온 값은 ppLessonQuickCheckAi 가 다시 본다.
-//  ctx = {books:[{id,title,short,area,keys,unitPages}], students:[{id,name,given}], acts:[{id,label}], libs:[제목], words:{sid:[낱말]}}
+//  ctx = {books:[{id,title,short,area,keys,unitPages}], allBooks:[같은 꼴 — 반에 없는 책을 온이름으로 찾을 때], students:[{id,name,given}], acts:[{id,label}], libs:[제목], words:{sid:[낱말]}}
 //  돌려주는 값 {items:[…], left:[{text,sid}], notes:[글]}
 //   item.f: 'book'{bookId,book,area,units,src} · 'pageMiss'{bookId,book,area,pages,src} · 'reading'{sid,title,prog,src} · 'att'{sid,value,src}
 //           'wscore'{sid,correct,total,src} · 'wwrong'{sid,words,src} · 'act'{id,label,src} · 'hw'{area,book,bookId,range,src}
@@ -5630,25 +5630,60 @@ function _lqUnitsFromText(b,txt){
     if(!pick.length)pick=cand;
     return pick.map(o=>o.k);
   };
-  const rg=/(?:\b(unit|day|lesson|chapter|ch|part|review)\.?\s*)?0*(\d{1,3})\s*(?:과)?\s*(?:~|-|–|에서|부터)\s*(?:\b(?:unit|day|lesson|chapter|ch|part)\.?\s*)?0*(\d{1,3})\s*(?:과)?\s*(?:까지)?/i.exec(t);
-  if(rg){out.units=byNum(+rg[2],+rg[3],rg[1]||'');if(out.units.length)return out;}
-  const one=/\b(unit|day|lesson|chapter|ch|part|review)\.?\s*0*(\d{1,3})\b/i.exec(t)||/(?:^|\s)0*(\d{1,3})\s*과/.exec(t);
-  if(one){
-    const pre=one.length>2?one[1]:'',n=+(one.length>2?one[2]:one[1]);
-    out.units=byNum(n,n,pre);
+  // 단원 번호 — 'Unit 12' · '08에서 10까지' · 'UNIT 15, 16' · 'Unit 15, Unit 16' · '15과 16과' · 'Day 3~5, 7' (2026-12-30 쉼표 목록)
+  //  번호 하나만 덩그러니 있으면 단원으로 치지 않는다(앞말 unit/day… 나 '과' · 범위 · 목록이 있어야). 뒤에 분·점·개·쪽이 붙은 수는 빼고.
+  const UW='unit|day|lesson|chapter|ch|part|review';
+  const PRE2='(?:\\b(?:'+UW+')\\.?\\s*)?';
+  const NOT='(?!\\d|\\s*(?:분|점|개|쪽|페이지|번|문제|문항|%|/|시|권|회))';
+  const RNG='\\s*(?:~|-|–|에서|부터)\\s*';
+  const SEP='(?:\\s*(?:,|、|·|&|\\+|\\band\\b|그리고|랑|하고|와|과)\\s*|\\s+)';
+  const ITEM=PRE2+'0*\\d{1,3}'+NOT+'(?:\\s*과)?(?:'+RNG+PRE2+'0*\\d{1,3}'+NOT+'(?:\\s*과)?)?';
+  const re=new RegExp('(?:\\b('+UW+')\\.?\\s*)?0*(\\d{1,3})'+NOT+'(\\s*과)?(?:'+RNG+PRE2+'0*(\\d{1,3})'+NOT+')?((?:'+SEP+ITEM+')*)(\\s*과)?(?:\\s*까지)?','gi');
+  let m;
+  while((m=re.exec(t))){
+    if(!m[0].trim()){re.lastIndex++;continue;}
+    const pre=m[1]||'',list=!!(m[5]&&/\d/.test(m[5])),gwa=!!(m[3]||m[6]||/과/.test(m[5]||''));
+    if(!pre&&!m[4]&&!list&&!gwa)continue;              // 번호 하나뿐 — 단원이라는 표시가 없다
+    const segs=[];const sre=new RegExp('0*(\\d{1,3})(?:\\s*과)?(?:'+RNG+PRE2+'0*(\\d{1,3}))?','g');let q;
+    const body=m[0].replace(new RegExp('^\\s*(?:'+UW+')\\.?\\s*','i'),'');
+    while((q=sre.exec(body)))segs.push([+q[1],q[2]!=null?+q[2]:+q[1]]);
+    const seen=new Set();
+    segs.forEach(([a,z])=>byNum(a,z,pre).forEach(k=>{if(!seen.has(k)){seen.add(k);}}));
+    out.units=keys.filter(k=>seen.has(k));             // 교재의 단원 차례대로
+    if(out.units.length)return out;
   }
   return out;
 }
 const _LQ_GENERIC=/^(starter|reading|listening|grammar|writing|vocab|voca|word|words|book|books|level|lv|workbook|student|students|basic|plus|new|the|and|unit|day|lesson|초등|중등|고등|기초|입문|교재|워크북|단어|어휘|문법|리딩|리스닝|라이팅)$/i;
-function _lqFindBook(books,clause){
+// 글(맞춘 꼴) 안에 이름이 있는가 — 이름이 수로 끝나면 바로 뒤에 수가 더 붙은 자리('starter1' 뒤 '5')는 아니다
+function _lqHas(nc,n){
+  if(!n)return false;
+  let i=nc.indexOf(n);
+  if(!/\d$/.test(n))return i>=0;
+  while(i>=0){if(!/\d/.test(nc.charAt(i+n.length)))return true;i=nc.indexOf(n,i+1);}
+  return false;
+}
+function _lqFindBook(books,clause,all){
   const nc=_lqN(clause);let best=null;
-  (books||[]).forEach(b=>{[b.title,b.short].filter(Boolean).forEach(nm=>{const n=_lqN(nm);if(n.length>=2&&nc.indexOf(n)>=0&&(!best||n.length>best.len))best={b,len:n.length,nm};});});
+  (books||[]).forEach(b=>{[b.title,b.short].filter(Boolean).forEach(nm=>{const n=_lqN(nm);if(n.length>=2&&_lqHas(nc,n)&&(!best||n.length>best.len))best={b,len:n.length,nm};});});
   if(best)return best;
   // 이름 한 낱말 — 반의 교재 가운데 그 책에만 있는 낱말('천일문' · '리딩그라피')이면 그 책. 여러 책에 있는 낱말 · 흔한 낱말은 쓰지 않는다
+  //  다만 '천일문 Starter 2' 처럼 같은 이름에 다른 권 번호를 적었으면 그 책이 아니다 (반의 책은 'Starter 1')
   const toks=b=>String(b.title||'').split(/[\s·:()\-]+/).filter(t=>t&&!/^\d+$/.test(t)&&!_LQ_GENERIC.test(t)&&(/[가-힣]/.test(t)?t.length>=2:t.length>=4));
+  //  권 번호로 보는 수는 이름 바로 뒤의 한두 자리 수 하나뿐 — 뒤에 쉼표·범위·'과'가 오면 단원 목록('Starter 15, 16')이다
+  //  이름을 줄여 적어도('천문 Starter 2') 이름 끝 낱말들 바로 뒤의 수로 본다
+  const otherVol=b=>{const mm=/^(.*?)(\d+)\s*$/.exec(String(b.title||''));if(!mm||!mm[1].trim())return false;const ws=mm[1].trim().split(/\s+/);
+    for(let k=0;k<ws.length;k++){const re=new RegExp(ws.slice(k).map(w=>w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('\\s*')+'\\s*0*(\\d{1,2})(?!\\d)(?!\\s*(?:,|~|-|–|과|에서|부터|&|·|까지))','i');const d=re.exec(String(clause||''));if(d)return +d[1]!==+mm[2];}
+    return false;};
   const cnt={};(books||[]).forEach(b=>[...new Set(toks(b).map(_lqN))].forEach(t=>{cnt[t]=(cnt[t]||0)+1;}));
-  (books||[]).forEach(b=>toks(b).forEach(t=>{const n=_lqN(t);if(cnt[n]===1&&nc.indexOf(n)>=0&&(!best||n.length>best.len))best={b,len:n.length,nm:t};}));
-  return best;
+  //  다른 책의 더 긴 낱말 안에 든 것('지어낸' ⊂ '지어낸문')은 그 낱말로 친다
+  const allT=[...new Set((books||[]).flatMap(b=>toks(b).map(_lqN)))].filter(t=>nc.indexOf(t)>=0);
+  (books||[]).forEach(b=>{if(otherVol(b))return;toks(b).forEach(t=>{const n=_lqN(t);if(allT.some(x=>x.length>n.length&&x.indexOf(n)>=0&&!toks(b).map(_lqN).includes(x)))return;if(cnt[n]===1&&nc.indexOf(n)>=0&&(!best||n.length>best.len))best={b,len:n.length,nm:t};});});
+  if(best)return best;
+  // 반에 없는 책 — 교재 DB 전체에서 온이름(다섯 자 넘게)이 글에 그대로 있을 때만. 같은 길이로 둘이 맞으면 짐작하지 않는다
+  let tie=false;
+  (all||[]).forEach(b=>{const n=_lqN(b.title);if(n.length<5||!_lqHas(nc,n))return;if(!best||n.length>best.len){best={b,len:n.length,nm:b.title};tie=false;}else if(n.length===best.len&&best.b.id!==b.id)tie=true;});
+  return tie?null:best;
 }
 // 글에서 그 이름을 지운 나머지 (띄어쓰기 · 대소문자는 무시하고 찾는다)
 function _lqCut(clause,nm){
@@ -5675,7 +5710,7 @@ function ppLessonQuickParse(text,ctx){
       if(/다\s*해\s*(왔|옴|와)|해\s*왔|해\s*옴|다\s*했|숙제\s*완료/.test(c)){items.push({f:'hwdone',sid,src});return;}
       const body=c.replace(/^.*?숙제\s*(?:는|은|:|로)?\s*/,'').replace(/^다음\s*/,'').trim();
       if(body){
-        const bk=_lqFindBook(ctx.books,body);
+        const bk=_lqFindBook(ctx.books,body,ctx.allBooks);
         const rest=bk?_lqCut(body,bk.nm):body;
         const m=/((?:unit|day|lesson|chapter|ch|review|p)\.?\s*\d.*|\d.*)$/i.exec(rest);
         const range=m?m[1].trim():'';
@@ -5698,9 +5733,20 @@ function ppLessonQuickParse(text,ctx){
       return;
     }
     // 교재 · 단원
-    const bk=_lqFindBook(ctx.books,c);
+    const bk=_lqFindBook(ctx.books,c,ctx.allBooks);
     if(bk){
-      const rest=_lqCut(c,bk.nm);
+      let rest=_lqCut(c,bk.nm);
+      // 이름 한 낱말로 찾았으면 이름의 나머지('STARTER 1')도 떼고 단원을 읽는다 — 권 번호 1 이 단원 1 로 읽히지 않게.
+      //  뒤에 쉼표·범위·'과'가 오는 수는 단원 목록이라 두고('천문 1, 2과'), 남은 낱말은 맨 앞에 있을 때만 뗀다
+      if(_lqN(bk.nm)!==_lqN(bk.b.title)){
+        const tw=String(bk.b.title).split(/\s+/),ti=tw.findIndex(w=>_lqN(w)===_lqN(bk.nm));
+        const after=ti>=0?tw.slice(ti+1):[];
+        if(after.length){
+          const esc=w=>w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+          const pat=after.map(w=>/^\d+$/.test(w)?'(?:0*'+(+w)+'(?!\\d)(?!\\s*(?:,|~|-|–|과|에서|부터|&|·|까지)))?':'(?:'+esc(w)+')?').join('\\s*');
+          rest=rest.replace(new RegExp('^\\s*'+pat,'i'),' ').trim();
+        }
+      }
       const u=_lqUnitsFromText(bk.b,rest);
       if(u.pages&&!u.units.length){items.push({f:'pageMiss',bookId:bk.b.id,book:bk.b.title,area:bk.b.area,pages:u.pages,src});return;}
       if(u.units.length){items.push({f:'book',sid,bookId:bk.b.id,book:bk.b.title,area:bk.b.area,units:u.units,src});return;}
