@@ -19507,12 +19507,22 @@ function lqClearMarks(){document.querySelectorAll('.lq-fill').forEach(x=>x.class
 function _lqRows(sid){return [...document.querySelectorAll('#cl-students .cl-stu-row')].filter(r=>!sid||r.dataset.sid===sid);}
 function _lqStuName(sid){const s=DB.stus().find(x=>x.id===sid);return s?s.name:'';}
 // 한 항목을 칸에 — 비어 있으면 넣고, 손으로 적은 값과 다르면 '바꿀까요' 로
+// 교재 고르기 칸에 그 책을 건다 — '우리 교재' 목록에 없는 책이면 '다른 교재 찾기' 처럼 그 자리에 한 줄 더한 뒤 (2026-12-30)
+function _lqSelBook(sel,it){
+  if(!sel||!it||!it.book)return false;
+  if(sel.tagName==='SELECT'&&![...sel.options].some(o=>o.value===it.book)){
+    const op=document.createElement('option');op.value=it.book;if(it.bookId)op.dataset.bkId=it.bookId;op.textContent=it.book;
+    const f=[...sel.options].find(o=>o.value==='__find__');sel.insertBefore(op,f||null);
+  }
+  sel.value=it.book;if(sel.value!==it.book)return false;
+  sel.dispatchEvent(new Event('change',{bubbles:true}));_lqMark(sel);return true;
+}
 function _lqPut(items,ctx){
   _lqBusy=true;
   try{return _lqPutIn(items,ctx);}finally{_lqBusy=false;}
 }
 function _lqPutIn(items,ctx){
-  const done=[],conf=[],page=[],sugg=[];
+  const done=[],conf=[],page=[],sugg=[],miss=[],bpick=[];
   const lbl=a=>(SLBL&&SLBL[a])||'';
   const setOrAsk=(el,val,label,setFn)=>{
     if(!el)return false;
@@ -19532,17 +19542,19 @@ function _lqPutIn(items,ctx){
       const chip=document.querySelector('#cl-subj-chips .chip[data-s="'+area+'"]');
       if(chip&&!chip.classList.contains('active')){clTogSubj(chip);row=[...document.querySelectorAll('#cl-subj-rows .sr')].find(r=>(r.dataset.s||'').replace(/_\d+$/,'')===area);}
     }
-    if(row){const sel=row.querySelector('[data-f="book"]');if(sel&&!sel.value){sel.value=it.book;if(sel.value===it.book){sel.dispatchEvent(new Event('change',{bubbles:true}));_lqMark(sel);}}return {row};}
+    if(row){const sel=row.querySelector('[data-f="book"]');if(sel&&!sel.value)_lqSelBook(sel,it);return {row};}
     const other=rows.find(r=>(r.dataset.s||'').replace(/_\d+$/,'')===area);
     return {row:null,other};
   };
   items.forEach(it=>{
+    if(it.f==='bookPick'){bpick.push(it);return;}   // 같은 이름 여러 권 — 원장이 고른 뒤 lqPickBook 이 다시 넣는다
     if(it.f==='book'||it.f==='pageMiss'){
       const br=bookRow(it);
       if(!br.row){
         if(br.other){const sel=br.other.querySelector('[data-f="book"]');
-          conf.push({label:lbl(it.area)+' 교재 — 지금 「'+((sel||{}).value||'')+'」 → 「'+it.book+'」'+(it.units&&it.units.length?' '+it.units.join(', '):''),run:()=>{if(sel){sel.value=it.book;sel.dispatchEvent(new Event('change',{bubbles:true}));_lqMark(sel);}
+          conf.push({label:lbl(it.area)+' 교재 — 지금 「'+((sel||{}).value||'')+'」 → 「'+it.book+'」'+(it.units&&it.units.length?' '+it.units.join(', '):''),run:()=>{if(sel)_lqSelBook(sel,it);
             const ui=br.other.querySelector('input[data-f="unit"]');if(ui&&it.units&&it.units.length){ui.value=it.units.join(', ');_lqMark(ui);}}});}
+        else miss.push(it);   // 넣을 교재 줄이 없다 — 조용히 버리지 않고 알린다
         return;
       }
       // 창이 예정으로 미리 채운 단원('자동')은 손으로 적은 값이 아니다 — 조용히 바꾼다
@@ -19633,7 +19645,7 @@ function _lqPutIn(items,ctx){
       return;
     }
   });
-  return {done,conf,page,sugg};
+  return {done,conf,page,sugg,miss,bpick};
 }
 // 2단계 — 1단계가 읽지 못한 말이 있을 때만 AI 에 한 번 (학생 이름은 '학생1' 로 바꿔 보낸다 · 답은 JSON 만 · 돌아온 값은 다시 본다)
 async function _lqAskAi(text,r,ctx){
@@ -19700,7 +19712,11 @@ function _lqPaint(res,left,notes,ctx){
   const E=escAttr;
   o.innerHTML=(notes.filter(Boolean).length?'<div class="lq-note">'+notes.filter(Boolean).map(E).join(' · ')+'</div>':'')
     +(res.done.length?'<div class="lq-h">넣은 것</div>'+res.done.map(t=>'<div class="lq-row">'+E(t)+'</div>').join(''):'')
-    +(res.page.length?res.page.map((p,i)=>{const b=ctx.books.find(x=>x.id===p.bookId)||{keys:[]};
+    +((res.bpick||[]).length?res.bpick.map((p,i)=>'<div class="lq-row lq-bpick">「'+E(p.name)+'」 '+E(p.rest||'')+' — 어느 권인가요?'
+          +' <select class="filter-sel lq-book" aria-label="교재 고르기" onchange="lqPickBook('+i+',this.value)"><option value="">권 고르기</option>'
+          +p.cands.map(c=>'<option value="'+E(c.id)+'">'+E(c.title)+'</option>').join('')+'</select></div>').join(''):'')
+    +((res.miss||[]).length?res.miss.map(m=>'<div class="lq-row">「'+E(m.book)+'」 — 넣을 교재 줄을 못 찾았어요. 교재 줄을 더한 뒤 다시 [칸에 넣기]</div>').join(''):'')
+    +(res.page.length?res.page.map((p,i)=>{const b=ctx.books.find(x=>x.id===p.bookId)||(ctx.allBooks||[]).find(x=>x.id===p.bookId)||{keys:[]};
         return '<div class="lq-row lq-page">'+E(p.book)+' '+p.pages[0]+'~'+p.pages[1]+'쪽 — 쪽으로는 단원을 찾지 못했어요'
           +' <select class="filter-sel lq-unit" aria-label="단원 고르기" onchange="lqPickUnit('+i+',this.value)"><option value="">단원 고르기</option>'
           +b.keys.map(k=>'<option value="'+E(k)+'">'+E(k)+'</option>').join('')+'</select></div>';}).join(''):'')
@@ -19708,9 +19724,20 @@ function _lqPaint(res,left,notes,ctx){
     +(res.conf.length?'<div class="lq-h">바꿀까요</div>'+res.conf.map((c,i)=>'<label class="lq-row lq-conf"><input type="checkbox" data-i="'+i+'"> '+E(c.label)+'</label>').join('')
       +'<button type="button" class="btn bo bsm" onclick="lqConfApply()">고른 것 바꾸기</button>':'')
     +(left.length?'<div class="lq-h">못 읽은 말</div>'+left.map((l,i)=>'<div class="lq-row lq-left"><span>'+E(l.text)+'</span><button type="button" class="btn bo bsm" data-t="'+E(l.text)+'" data-sid="'+E(l.sid||'')+'" onclick="lqLeftToCmt(this)">코멘트에 넣기</button></div>').join(''):'');
-  _lqPage=res.page;
+  _lqPage=res.page;_lqLast={res,left,notes,ctx};
 }
-let _lqPage=[];
+let _lqPage=[],_lqLast=null;
+// 같은 이름 여러 권에서 한 권을 고르면 — 그 책의 단원으로 다시 읽어 칸에 넣는다 (서버 쓰기 없음)
+function lqPickBook(i,id){
+  const L=_lqLast;if(!L||!id)return;
+  const p=(L.res.bpick||[])[i];if(!p)return;
+  const b=L.ctx.books.find(x=>x.id===id)||(L.ctx.allBooks||[]).find(x=>x.id===id);if(!b)return;
+  const u=_lqUnitsFromText(b,p.rest||'');
+  const it={f:u.pages&&!u.units.length?'pageMiss':'book',sid:p.sid,bookId:b.id,book:b.title,area:b.area,units:u.units,pages:u.pages,src:p.src};
+  const r=_lqPut([it],L.ctx);
+  const res=Object.assign({},L.res,{done:L.res.done.concat(r.done),conf:L.res.conf.concat(r.conf),page:L.res.page.concat(r.page),miss:(L.res.miss||[]).concat(r.miss||[]),bpick:L.res.bpick.filter((_,k)=>k!==i)});
+  _lqConf=res.conf;_lqPaint(res,L.left,L.notes,L.ctx);clMarkDirty();
+}
 function lqPickUnit(i,unit){
   const p=_lqPage[i];if(!p||!unit)return;
   const row=[...document.querySelectorAll('#cl-subj-rows .sr')].find(r=>{const s=r.querySelector('[data-f="book"]');return s&&s.value===p.book;});

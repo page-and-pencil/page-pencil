@@ -5606,7 +5606,7 @@ function ppDaySheetPast(sid,date,rnd,todayWords){
 //  돌려주는 값 {items:[…], left:[{text,sid}], notes:[글]}
 //   item.f: 'book'{bookId,book,area,units,src} · 'pageMiss'{bookId,book,area,pages,src} · 'reading'{sid,title,prog,src} · 'att'{sid,value,src}
 //           'wscore'{sid,correct,total,src} · 'wwrong'{sid,words,src} · 'act'{id,label,src} · 'hw'{area,book,bookId,range,src}
-//           'hwdone'{sid,src} · 'cmt'{sid,text,src}
+//           'hwdone'{sid,src} · 'cmt'{sid,text,src} · 'bookPick'{name,cands:[{id,title}],rest,src} (같은 이름 여러 권 — 원장이 고른다)
 const PP_LQ_ATT=[['선생님 취소','teacher_cancel'],['결석','absent'],['지각','late'],['병결','sick'],['보강','makeup'],['휴강','holiday']];
 function _lqN(s){return String(s||'').toLowerCase().replace(/[\s·\-_:()'’"“”.,]/g,'');}
 // 단원 열쇠의 번호 — 'Unit 12' → 12 · 'Day 05' → 5 · 'Review 3' → 3 (앞말도 함께)
@@ -5647,6 +5647,14 @@ function _lqUnitsFromText(b,txt){
     const segs=[];const sre=new RegExp('0*(\\d{1,3})(?:\\s*과)?(?:'+RNG+PRE2+'0*(\\d{1,3}))?','g');let q;
     const body=m[0].replace(new RegExp('^\\s*(?:'+UW+')\\.?\\s*','i'),'');
     while((q=sre.exec(body)))segs.push([+q[1],q[2]!=null?+q[2]:+q[1]]);
+    // 단원을 아직 등록하지 않은 교재(단원 0개) — 적은 번호를 그대로 'Unit 15' 꼴로 (원장이 적은 기록 · 앱이 지어내는 것 아님)
+    if(!keys.length){
+      const W0={unit:'Unit',day:'Day',lesson:'Lesson',chapter:'Chapter',ch:'Chapter',part:'Part',review:'Review'}[String(pre).toLowerCase()]||'Unit';
+      const ns=[];segs.forEach(([a,z])=>{const lo=Math.min(a,z),hi=Math.max(a,z);if(hi-lo>40)return;for(let n=lo;n<=hi;n++)if(ns.indexOf(n)<0)ns.push(n);});
+      out.units=ns.map(n=>W0+' '+n);out.typed=true;
+      if(out.units.length)return out;
+      continue;
+    }
     const seen=new Set();
     segs.forEach(([a,z])=>byNum(a,z,pre).forEach(k=>{if(!seen.has(k)){seen.add(k);}}));
     out.units=keys.filter(k=>seen.has(k));             // 교재의 단원 차례대로
@@ -5666,7 +5674,7 @@ function _lqHas(nc,n){
 function _lqFindBook(books,clause,all){
   const nc=_lqN(clause);let best=null;
   (books||[]).forEach(b=>{[b.title,b.short].filter(Boolean).forEach(nm=>{const n=_lqN(nm);if(n.length>=2&&_lqHas(nc,n)&&(!best||n.length>best.len))best={b,len:n.length,nm};});});
-  if(best)return best;
+  // 여기부터는 모두 '더 길게 맞은 이름' 이 이긴다 (같은 길이면 먼저 본 것 — 반의 책 온이름 → 반의 책 한 낱말 → 같은 이름의 여러 권 → 교재 DB 온이름)
   // 이름 한 낱말 — 반의 교재 가운데 그 책에만 있는 낱말('천일문' · '리딩그라피')이면 그 책. 여러 책에 있는 낱말 · 흔한 낱말은 쓰지 않는다
   //  다만 '천일문 Starter 2' 처럼 같은 이름에 다른 권 번호를 적었으면 그 책이 아니다 (반의 책은 'Starter 1')
   const toks=b=>String(b.title||'').split(/[\s·:()\-]+/).filter(t=>t&&!/^\d+$/.test(t)&&!_LQ_GENERIC.test(t)&&(/[가-힣]/.test(t)?t.length>=2:t.length>=4));
@@ -5679,11 +5687,30 @@ function _lqFindBook(books,clause,all){
   //  다른 책의 더 긴 낱말 안에 든 것('지어낸' ⊂ '지어낸문')은 그 낱말로 친다
   const allT=[...new Set((books||[]).flatMap(b=>toks(b).map(_lqN)))].filter(t=>nc.indexOf(t)>=0);
   (books||[]).forEach(b=>{if(otherVol(b))return;toks(b).forEach(t=>{const n=_lqN(t);if(allT.some(x=>x.length>n.length&&x.indexOf(n)>=0&&!toks(b).map(_lqN).includes(x)))return;if(cnt[n]===1&&nc.indexOf(n)>=0&&(!best||n.length>best.len))best={b,len:n.length,nm:t};});});
-  if(best)return best;
-  // 반에 없는 책 — 교재 DB 전체에서 온이름(다섯 자 넘게)이 글에 그대로 있을 때만. 같은 길이로 둘이 맞으면 짐작하지 않는다
-  let tie=false;
-  (all||[]).forEach(b=>{const n=_lqN(b.title);if(n.length<5||!_lqHas(nc,n))return;if(!best||n.length>best.len){best={b,len:n.length,nm:b.title};tie=false;}else if(n.length===best.len&&best.b.id!==b.id)tie=true;});
-  return tie?null:best;
+  const put=o=>{if(o&&(!best||o.len>best.len))best=o;};
+  // 권 번호 없이 적은 이름('천일문 Starter') — 같은 이름의 여러 권(STARTER 1 · 2). 반의 책이 그중 하나면 그 책,
+  //  반에 없으면 한 권뿐일 때만 그 책, 여러 권이면 amb(어느 권인지 원장이 고른다). 권 번호를 적었으면 온이름 쪽에서 맞춘다
+  const esc=w=>w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  const fam={};
+  (books||[]).map(b=>[b,true]).concat((all||[]).map(b=>[b,false])).forEach(([b,cls])=>{
+    const mm=/^(.*\S)\s*0*(\d{1,2})\s*(?:권)?\s*$/.exec(String(b.title||''));if(!mm)return;
+    const f=_lqN(mm[1]);if(f.length<5||nc.indexOf(f)<0)return;
+    const vol=new RegExp(mm[1].trim().split(/\s+/).map(esc).join('\\s*')+'\\s*0*\\d{1,2}(?!\\d)(?!\\s*(?:,|~|-|–|과|에서|부터|&|·|까지))','i');
+    if(vol.test(String(clause||'')))return;                 // 권 번호를 적었다 — 온이름으로 맞출 일
+    (fam[f]=fam[f]||{nm:mm[1].trim(),cls:[],all:[]})[cls?'cls':'all'].push(b);
+  });
+  Object.entries(fam).forEach(([f,g])=>{
+    if(g.cls.length===1)return put({b:g.cls[0],len:f.length,nm:g.nm});
+    const L=g.cls.length?g.cls:g.all;
+    if(L.length===1)put({b:L[0],len:f.length,nm:g.nm});else if(L.length>1)put({amb:L,len:f.length,nm:g.nm});
+  });
+  // 반에 없는 책 — 교재 DB 전체에서 온이름(다섯 자 넘게)이 글에 그대로 있을 때만. 같은 길이로 둘이 맞으면 amb
+  const hits=(all||[]).filter(b=>{const n=_lqN(b.title);return n.length>=5&&_lqHas(nc,n);});
+  if(hits.length){
+    const top=Math.max(...hits.map(b=>_lqN(b.title).length)),L=hits.filter(b=>_lqN(b.title).length===top);
+    put(L.length===1?{b:L[0],len:top,nm:L[0].title}:{amb:L,len:top,nm:L[0].title});
+  }
+  return best;
 }
 // 글에서 그 이름을 지운 나머지 (띄어쓰기 · 대소문자는 무시하고 찾는다)
 function _lqCut(clause,nm){
@@ -5710,7 +5737,7 @@ function ppLessonQuickParse(text,ctx){
       if(/다\s*해\s*(왔|옴|와)|해\s*왔|해\s*옴|다\s*했|숙제\s*완료/.test(c)){items.push({f:'hwdone',sid,src});return;}
       const body=c.replace(/^.*?숙제\s*(?:는|은|:|로)?\s*/,'').replace(/^다음\s*/,'').trim();
       if(body){
-        const bk=_lqFindBook(ctx.books,body,ctx.allBooks);
+        let bk=_lqFindBook(ctx.books,body,ctx.allBooks);if(bk&&bk.amb)bk=null;   // 여러 권 중 어느 것인지 모르면 숙제는 적은 글 그대로
         const rest=bk?_lqCut(body,bk.nm):body;
         const m=/((?:unit|day|lesson|chapter|ch|review|p)\.?\s*\d.*|\d.*)$/i.exec(rest);
         const range=m?m[1].trim():'';
@@ -5734,6 +5761,11 @@ function ppLessonQuickParse(text,ctx){
     }
     // 교재 · 단원
     const bk=_lqFindBook(ctx.books,c,ctx.allBooks);
+    if(bk&&bk.amb){
+      // 같은 이름의 여러 권 — 어느 권인지 고르게 한다(짐작하지 않는다). 단원은 고른 책으로 다시 읽는다
+      const rest=_lqCut(c,bk.nm);
+      items.push({f:'bookPick',sid,name:bk.nm,cands:bk.amb.map(b=>({id:b.id,title:b.title})),rest,src});return;
+    }
     if(bk){
       let rest=_lqCut(c,bk.nm);
       // 이름 한 낱말로 찾았으면 이름의 나머지('STARTER 1')도 떼고 단원을 읽는다 — 권 번호 1 이 단원 1 로 읽히지 않게.
