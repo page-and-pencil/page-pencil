@@ -6269,6 +6269,7 @@ function tuPopulateUnitSel(tbId){
         <input id="tu-rename-sub" value="${escAttr(subtitle)}" placeholder="소제목 (선택)"
           onkeydown="if(event.key==='Enter'){event.preventDefault();tuRenameUnitSave('${jsq(tbId)}','${jsq(k)}')}else if(event.key==='Escape'){_tuRenamingUnit=null;tuPopulateUnitSel('${jsq(tbId)}')}"
           style="${iSt};font-size:var(--fs-sm)">
+        <div class="tu-pg"><span>쪽</span><input id="tu-rename-p1" type="number" min="1" inputmode="numeric" aria-label="시작 쪽" placeholder="시작" value="${escAttr(String(((tb?.unitPages||{})[k]||[])[0]||''))}"><span>~</span><input id="tu-rename-p2" type="number" min="1" inputmode="numeric" aria-label="끝 쪽" placeholder="끝" value="${escAttr(String(((tb?.unitPages||{})[k]||[])[1]||''))}"><span class="tu-pg-n">교재 목차를 보고 — 말로 적기에서 '66~69쪽' 을 단원으로</span></div>
       </div>
       <button onclick="tuRenameUnitSave('${jsq(tbId)}','${jsq(k)}')" style="background:var(--teal);color:#fff;border:none;border-radius:var(--r-ctl);padding:2px 8px;cursor:pointer;font-size:var(--fs-sm);white-space:nowrap">저장</button>
       <button onclick="_tuRenamingUnit=null;tuPopulateUnitSel('${jsq(tbId)}')" style="background:none;border:1px solid var(--border);border-radius:var(--r-ctl);padding:2px 5px;cursor:pointer;font-size:var(--fs-sm);color:var(--slate)"></button>
@@ -6280,6 +6281,7 @@ function tuPopulateUnitSel(tbId){
         <div style="font-size:var(--fs-base);font-weight:${isSel?'700':'400'};color:var(--navy);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escAttr(k)}</div>
         ${subtitle?`<div style="font-size:var(--fs-sm);color:var(--slate);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escAttr(subtitle)}</div>`:''}
       </div>
+      ${(tb?.unitPages||{})[k]?`<span class="tu-pg-v">p.${escAttr(String(tb.unitPages[k][0]))}~${escAttr(String(tb.unitPages[k][1]))}</span>`:''}
       <span style="font-size:var(--fs-sm);color:var(--slate);flex-shrink:0;white-space:nowrap">${wCnt}단어</span>
       <button onclick="event.stopPropagation();_tuRenamingUnit='${jsq(k)}';tuPopulateUnitSel('${jsq(tbId)}')" style="background:none;border:none;cursor:pointer;font-size:var(--fs-md);padding:0 3px;color:var(--slate);flex-shrink:0;line-height:1" title="이름·소제목 변경">${luIcon('pencil',14)||''}</button>
       <button onclick="event.stopPropagation();tuDeleteUnitDirect('${jsq(tbId)}','${jsq(k)}')" style="background:none;border:none;cursor:pointer;font-size:var(--fs-lg);padding:0 3px;color:var(--coral);flex-shrink:0;line-height:1" title="삭제">×</button>
@@ -6823,7 +6825,7 @@ function tuDeleteUnit(){
 // 단원 키 변경 시 그 키에 매달린 모든 데이터를 함께 이전 — 단어·소제목·원문·드릴·링크·오디오·순서.
 // renames: [[oldKey,newKey],...]. 반환: 갱신된 tb 객체 (저장은 호출부에서)
 function tuApplyRenames(tb,renames){
-  const maps=['units','unitTitles','unitTexts','unitPatterns','unitLinks','unitAudio','unitLyricsId','unitLyricsOffset'];
+  const maps=['units','unitTitles','unitTexts','unitPatterns','unitLinks','unitAudio','unitLyricsId','unitLyricsOffset','unitPages'];
   const out={...tb};
   maps.forEach(mk=>{
     if(!tb[mk])return;
@@ -6856,13 +6858,24 @@ async function tuRenameUnitSave(tbId,oldKey){
   if(!newKey)return toast('단원번호를 입력하세요');
   const tb=(_cache.globalTextbooks||[]).find(b=>b.id===tbId);if(!tb)return;
   const oldSub=tb.unitTitles?.[oldKey]||'';
-  if(newKey===oldKey&&newSub===oldSub){_tuRenamingUnit=null;tuPopulateUnitSel(tbId);return;}
+  // 쪽 — 둘 다 적었을 때만 (시작 ≤ 끝) · 둘 다 비우면 뺀다 (unitPages 는 선택 칸 · feat/lesson-quick)
+  const p1=parseInt((document.getElementById('tu-rename-p1')?.value||''),10),p2=parseInt((document.getElementById('tu-rename-p2')?.value||''),10);
+  const pgNew=(p1>0&&p2>0)?[Math.min(p1,p2),Math.max(p1,p2)]:null;
+  if((p1>0)!==(p2>0))return toast('쪽은 시작과 끝을 함께 적어 주세요');
+  const pgOld=(tb.unitPages||{})[oldKey]||null;
+  const pgSame=JSON.stringify(pgNew)===JSON.stringify(pgOld);
+  if(newKey===oldKey&&newSub===oldSub&&pgSame){_tuRenamingUnit=null;tuPopulateUnitSel(tbId);return;}
   if(newKey!==oldKey&&tb.units?.[newKey])return toast('이미 있는 단원명입니다');
   // 단어뿐 아니라 원문·드릴·링크·오디오·순서·학생 카드 연결까지 함께 이전
   const updated=tuApplyRenames(tb,[[oldKey,newKey]]);
   const unitTitles={...(updated.unitTitles||{})};
   if(newSub)unitTitles[newKey]=newSub;else delete unitTitles[newKey];
   updated.unitTitles=unitTitles;
+  if(!pgSame||(updated.unitPages&&newKey!==oldKey)){
+    const up={...(updated.unitPages||{})};
+    if(pgNew)up[newKey]=pgNew;else delete up[newKey];
+    if(Object.keys(up).length)updated.unitPages=up;else delete updated.unitPages;
+  }
   await supaUpsert('global_textbooks',tbId,updated,null);
   if(newKey!==oldKey)await tuCascadeCardUnits(tbId,[[oldKey,newKey]]);
   const idx=_cache.globalTextbooks.findIndex(b=>b.id===tbId);if(idx>=0)_cache.globalTextbooks[idx]=updated;
@@ -19412,6 +19425,302 @@ function openClassLesson(classId,dateStr){
     </div>`;}).join('')
     :'<div style="color:var(--slate);font-size:var(--fs-base)">소속 학생이 없습니다</div>';
   openClsRecord();
+  try{lqReset();}catch(e){}   // 말로 적기 상자 비우기 (feat/lesson-quick)
+}
+// ══ 수업 기록 말로 적기 (2026-12-30 feat/lesson-quick) ══
+// 글 상자에 그날 수업을 평소 말로 적고 [칸에 넣기] — 읽기는 utils.js 의 ppLessonQuickParse(코드만), 남은 말만 AI 에 한 번.
+// 칸을 채우기만 한다 — 서버에 아무것도 쓰지 않는다. 넣는 순간 저장되는 칸(숙제 상태 · 체크 · 숙제 이름 · 여기까지 띠)은 건드리지 않는다.
+let _lqSnap=null,_lqConf=[],_lqBusy=false;
+// 원장이 손으로 적은 칸 — 창이 미리 채운 값(예정 단원 · 단어 수 · 출석 '정상')과 가른다. 말로 적기가 넣는 동안(_lqBusy)은 세지 않는다
+['input','change'].forEach(ev=>document.addEventListener(ev,e=>{if(_lqBusy)return;const t=e.target;if(t&&t.closest&&t.closest('#cls-record-col')&&t.matches&&t.matches('input,select,textarea'))t.dataset.lqHand='1';},true));
+function _lqHand(el){return !!(el&&el.dataset&&el.dataset.lqHand==='1');}
+const _LQ_BOX=['cl-subj-rows','cl-acts','cl-students','cl-hw-common-rows'];
+function lqReset(){
+  _lqSnap=null;_lqConf=[];
+  const t=document.getElementById('lq-text');if(t)t.value='';
+  const o=document.getElementById('lq-out');if(o)o.innerHTML='';
+  const u=document.getElementById('lq-undo');if(u)u.disabled=true;
+}
+// 이 반의 교재 · 학생 · 활동 · 단어 테스트 범위 — 1단계 읽기에 넘긴다
+function _lqCtx(){
+  const cid=(document.getElementById('cl-class-id')||{}).value||'';
+  const ds=(document.getElementById('cl-date')||{}).value||ppToday();
+  const c=DB.classes().find(x=>x.id===cid)||{};
+  const tbs=_cache.globalTextbooks||[];
+  const seen=new Set(),books=[];
+  const addMat=(k,m)=>{
+    if(!m)return;
+    const tb=m.bookId?tbs.find(b=>b.id===m.bookId):tbs.find(b=>b.title===m.book);
+    if(!tb||seen.has(tb.id))return;seen.add(tb.id);
+    books.push({id:tb.id,title:tb.title,short:(typeof pgShortTitle==='function'?pgShortTitle(cid,tb.title,tb.id):'')||'',
+      area:String(k||'').replace(/_\d+$/,'')||((typeof pgAreaOfTb==='function')?pgAreaOfTb(tb):''),keys:tbUnitKeys(tb),unitPages:tb.unitPages||null});
+  };
+  try{const am=(typeof _pgActiveMats==='function')?_pgActiveMats(cid,c,{date:ds}):{};Object.entries(am||{}).forEach(([k,m])=>addMat(k,m));}catch(e){}
+  Object.entries(c.commonMaterials||{}).forEach(([k,m])=>addMat(k,m));
+  const students=[...document.querySelectorAll('#cl-students .cl-stu-row')].map(r=>{const s=DB.stus().find(x=>x.id===r.dataset.sid)||{};return {id:r.dataset.sid,name:s.name||'',given:(typeof givenNameOf==='function')?givenNameOf(s.name||''):''};});
+  const acts=[...document.querySelectorAll('#cl-acts input[data-act]')].map(x=>({id:x.dataset.act,label:((x.closest('label')||x.parentElement||{}).textContent||'').trim()}));
+  const words={_all:[]};
+  document.querySelectorAll('#cl-students .wt-line').forEach(line=>{
+    let parts=[];try{parts=JSON.parse(line.dataset.parts||'[]');}catch(e){}
+    const r=(typeof ppWordTestOf==='function')?ppWordTestOf(parts):null;
+    const ws=((r&&r.words)||[]).map(w=>typeof w==='string'?w:(w&&w.word)||'').filter(Boolean);
+    words[line.dataset.sid]=ws;ws.forEach(w=>{if(words._all.indexOf(w)<0)words._all.push(w);});
+  });
+  return {cid,date:ds,books,students,acts,libs:((_cache.library||[]).filter(b=>b&&!b._deleted).map(b=>b.title).filter(Boolean)),words};
+}
+// [되돌리기] 를 위한 창 상태 — 칸들의 HTML 과 입력 값 · 영역 칩
+function _lqSnapshot(){
+  const box={},vals={};
+  _LQ_BOX.forEach(id=>{const el=document.getElementById(id);if(!el)return;box[id]=el.innerHTML;
+    vals[id]=[...el.querySelectorAll('input,select,textarea')].map(f=>[f.value,f.checked]);});
+  return {box,vals,chips:[...document.querySelectorAll('#cl-subj-chips .chip.active')].map(x=>x.dataset.s),subjs:[...clSubjs]};
+}
+function _lqRestore(sn){
+  _LQ_BOX.forEach(id=>{const el=document.getElementById(id);if(!el||sn.box[id]==null)return;el.innerHTML=sn.box[id];
+    const fs=[...el.querySelectorAll('input,select,textarea')];(sn.vals[id]||[]).forEach((v,i)=>{const f=fs[i];if(!f)return;if(f.type==='checkbox'||f.type==='radio')f.checked=v[1];else f.value=v[0];});});
+  document.querySelectorAll('#cl-subj-chips .chip').forEach(x=>x.classList.toggle('active',sn.chips.indexOf(x.dataset.s)>=0));
+  clSubjs.clear();sn.subjs.forEach(x=>clSubjs.add(x));
+}
+// 채운 칸 표시 — 옅은 바탕(--tl) + 6px 점. 고치거나 저장하면 사라진다
+function _lqMark(el){
+  if(!el)return;
+  el.classList.add('lq-fill');
+  if(!(el.nextElementSibling&&el.nextElementSibling.classList.contains('lq-dot'))){const d=document.createElement('span');d.className='lq-dot';d.setAttribute('aria-hidden','true');el.insertAdjacentElement('afterend',d);}
+  const off=()=>{el.classList.remove('lq-fill');const n=el.nextElementSibling;if(n&&n.classList.contains('lq-dot'))n.remove();};
+  el.addEventListener('input',off,{once:true});el.addEventListener('change',off,{once:true});
+}
+function lqClearMarks(){document.querySelectorAll('.lq-fill').forEach(x=>x.classList.remove('lq-fill'));document.querySelectorAll('.lq-dot').forEach(x=>x.remove());}
+function _lqRows(sid){return [...document.querySelectorAll('#cl-students .cl-stu-row')].filter(r=>!sid||r.dataset.sid===sid);}
+function _lqStuName(sid){const s=DB.stus().find(x=>x.id===sid);return s?s.name:'';}
+// 한 항목을 칸에 — 비어 있으면 넣고, 손으로 적은 값과 다르면 '바꿀까요' 로
+function _lqPut(items,ctx){
+  _lqBusy=true;
+  try{return _lqPutIn(items,ctx);}finally{_lqBusy=false;}
+}
+function _lqPutIn(items,ctx){
+  const done=[],conf=[],page=[],sugg=[];
+  const lbl=a=>(SLBL&&SLBL[a])||'';
+  const setOrAsk=(el,val,label,setFn)=>{
+    if(!el)return false;
+    const cur=String(el.value||'').trim();
+    if(!cur||(!_lqHand(el)&&cur!==String(val))){(setFn||(()=>{el.value=val;}))();_lqMark(el);return true;}
+    if(cur===String(val))return true;
+    conf.push({label:label+' — 지금 「'+cur+'」 → 「'+val+'」',run:()=>{(setFn||(()=>{el.value=val;}))();_lqMark(el);}});
+    return false;
+  };
+  const bookRow=(it)=>{
+    const rows=[...document.querySelectorAll('#cl-subj-rows .sr')];
+    let row=rows.find(r=>{const s=r.querySelector('[data-f="book"]');return s&&s.value===it.book;});
+    if(row)return {row};
+    const area=it.area||'';
+    row=rows.find(r=>(r.dataset.s||'').replace(/_\d+$/,'')===area&&!((r.querySelector('[data-f="book"]')||{}).value||''));
+    if(!row&&area&&!rows.some(r=>(r.dataset.s||'').replace(/_\d+$/,'')===area)){
+      const chip=document.querySelector('#cl-subj-chips .chip[data-s="'+area+'"]');
+      if(chip&&!chip.classList.contains('active')){clTogSubj(chip);row=[...document.querySelectorAll('#cl-subj-rows .sr')].find(r=>(r.dataset.s||'').replace(/_\d+$/,'')===area);}
+    }
+    if(row){const sel=row.querySelector('[data-f="book"]');if(sel&&!sel.value){sel.value=it.book;if(sel.value===it.book){sel.dispatchEvent(new Event('change',{bubbles:true}));_lqMark(sel);}}return {row};}
+    const other=rows.find(r=>(r.dataset.s||'').replace(/_\d+$/,'')===area);
+    return {row:null,other};
+  };
+  items.forEach(it=>{
+    if(it.f==='book'||it.f==='pageMiss'){
+      const br=bookRow(it);
+      if(!br.row){
+        if(br.other){const sel=br.other.querySelector('[data-f="book"]');
+          conf.push({label:lbl(it.area)+' 교재 — 지금 「'+((sel||{}).value||'')+'」 → 「'+it.book+'」'+(it.units&&it.units.length?' '+it.units.join(', '):''),run:()=>{if(sel){sel.value=it.book;sel.dispatchEvent(new Event('change',{bubbles:true}));_lqMark(sel);}
+            const ui=br.other.querySelector('input[data-f="unit"]');if(ui&&it.units&&it.units.length){ui.value=it.units.join(', ');_lqMark(ui);}}});}
+        return;
+      }
+      // 창이 예정으로 미리 채운 단원('자동')은 손으로 적은 값이 아니다 — 조용히 바꾼다
+      const uis=[...br.row.querySelectorAll('input[data-f="unit"]')];
+      const auto=uis.length&&!uis.some(x=>x.value.trim()&&_lqHand(x));   // 손으로 적은 단원이 없으면 바꿔도 된다
+      const setUnit=v=>{br.row.querySelectorAll('.unit-irow').forEach((r,i)=>{if(i)r.remove();});const u2=br.row.querySelector('input[data-f="unit"]');if(!u2)return;u2.value=v;u2.dispatchEvent(new Event('input',{bubbles:true}));if(v)_lqMark(u2);};
+      if(it.f==='pageMiss'){if(auto)setUnit('');page.push(it);return;}   // 쪽으로 단원을 못 찾으면 단원 칸은 비운다
+      const ui=uis[0];
+      const all=auto?'':uis.map(x=>x.value.trim()).filter(Boolean).join(', ');
+      if(!all){setUnit(it.units.join(', '));done.push([lbl(it.area),it.book,it.units.join(', ')].filter(Boolean).join(', '));}
+      else if(all!==it.units.join(', '))conf.push({label:it.book+' 단원 — 지금 「'+all+'」 → 「'+it.units.join(', ')+'」',run:()=>{br.row.querySelectorAll('.unit-irow').forEach((r,i)=>{if(i)r.remove();});const u2=br.row.querySelector('input[data-f="unit"]');if(u2){u2.value=it.units.join(', ');_lqMark(u2);}}});
+      else done.push([lbl(it.area),it.book,it.units.join(', ')].filter(Boolean).join(', '));
+      return;
+    }
+    if(it.f==='reading'){
+      _lqRows(it.sid).forEach(r=>{
+        const br=[...r.querySelectorAll('.cl-book-row')];
+        let row=br.find(x=>!(x.querySelector('.cl-rd-title')||{}).value)||null;
+        const same=br.find(x=>_lqN((x.querySelector('.cl-rd-title')||{}).value)===_lqN(it.title));
+        if(same)row=same;
+        if(!row){conf.push({label:_lqStuName(r.dataset.sid)+' 원서 — 원서 칸이 차 있어요 → 「'+it.title+'」 줄 더하기',run:()=>{const b=[...r.querySelectorAll('button')].find(x=>/원서 추가/.test(x.textContent));if(b){addClBookRow(b);const nr=[...r.querySelectorAll('.cl-book-row')].pop();const t=nr.querySelector('.cl-rd-title');t.value=it.title;_lqMark(t);if(it.prog){const p=nr.querySelector('.cl-rd-prog');p.value=it.prog;_lqMark(p);}}}});return;}
+        const t=row.querySelector('.cl-rd-title');if(t&&!t.value){t.value=it.title;_lqMark(t);}
+        if(it.prog)setOrAsk(row.querySelector('.cl-rd-prog'),it.prog,_lqStuName(r.dataset.sid)+' 원서 진행');
+        done.push('원서, '+_lqStuName(r.dataset.sid)+', '+it.title+(it.prog?', '+it.prog:''));
+      });
+      return;
+    }
+    if(it.f==='att'){
+      const ATT_L={absent:'결석',late:'지각',sick:'병결',makeup:'보강',holiday:'휴강',teacher_cancel:'선생님 취소'};
+      _lqRows(it.sid).forEach(r=>{const sel=r.querySelector('.cl-att');if(!sel)return;
+        if(sel.value==='normal'||sel.value===it.value||!_lqHand(sel)){if(sel.value!==it.value){sel.value=it.value;_lqMark(sel);}done.push('출석, '+_lqStuName(r.dataset.sid)+', '+ATT_L[it.value]);}
+        else conf.push({label:_lqStuName(r.dataset.sid)+' 출석 — 지금 「'+(ATT_L[sel.value]||sel.value)+'」 → 「'+ATT_L[it.value]+'」',run:()=>{sel.value=it.value;_lqMark(sel);}});});
+      return;
+    }
+    if(it.f==='wscore'){
+      _lqRows(it.sid).forEach(r=>{const line=r.querySelector('.wt-line');if(!line)return;
+        const c=line.querySelector('.wt-c'),t=line.querySelector('.wt-t');
+        const okC=setOrAsk(c,it.correct,_lqStuName(r.dataset.sid)+' 단어 맞은 수');
+        const okT=setOrAsk(t,it.total,_lqStuName(r.dataset.sid)+' 단어 전체',()=>{t.value=it.total;t.dataset.touched='1';});
+        if(okC&&okT)done.push('단어 테스트, '+_lqStuName(r.dataset.sid)+', '+it.correct+'/'+it.total);});
+      return;
+    }
+    if(it.f==='wwrong'){
+      _lqRows(it.sid).forEach(r=>{const line=r.querySelector('.wt-line');if(!line)return;
+        const cur=_wtWrong(line);const add=it.words.filter(w=>cur.map(x=>String(x).toLowerCase()).indexOf(w.toLowerCase())<0);
+        line.dataset.wrong=JSON.stringify(cur.concat(add));
+        try{_wtChipsPaint(line);}catch(e){}
+        const fb=line.querySelector('.wt-fold');if(fb){fb.textContent='틀린 단어 '+(cur.length+add.length);_lqMark(fb);}
+        done.push('틀린 낱말, '+_lqStuName(r.dataset.sid)+', '+it.words.join(', '));});
+      return;
+    }
+    if(it.f==='act'){
+      const x=document.querySelector('#cl-acts input[data-act="'+CSS.escape(it.id)+'"]');
+      if(x&&!x.checked){x.checked=true;_lqMark(x.closest('label')||x);}
+      if(x)done.push('수업 활동, '+it.label);
+      return;
+    }
+    if(it.f==='hw'){
+      const before=new Set(document.querySelectorAll('#cl-hw-common-rows .cl-hw-row'));
+      clHwAddCommonRow();
+      const row=[...document.querySelectorAll('#cl-hw-common-rows .cl-hw-row')].filter(x=>!before.has(x)).pop();if(!row)return;   // 새로 더한 공통 줄 (요일 묶음이 함께 생기면 그 가운데 마지막)
+      const cat=row.querySelector('.cl-hw-cat');if(cat&&it.area&&[...cat.options].some(o=>o.value===it.area)){cat.value=it.area;cat.dispatchEvent(new Event('change',{bubbles:true}));_lqMark(cat);}
+      const bk=row.querySelector('.cl-hw-book');if(bk&&it.book){bk.value=it.book;_lqMark(bk);}
+      const rg=row.querySelector('.cl-hw-range');if(rg&&it.range){rg.value=it.range;_lqMark(rg);}
+      try{if(typeof clHwSetOpen==='function')clHwSetOpen(true);}catch(e){}
+      done.push('다음 숙제, '+[it.book,it.range].filter(Boolean).join(', '));
+      return;
+    }
+    if(it.f==='hwdone'){
+      const sids=new Set(_lqRows(it.sid).map(r=>r.dataset.sid));
+      document.querySelectorAll('.cl-hw-st').forEach(sel=>{
+        if(sel.value==='done')return;
+        const a=(_cache.assignments||[]).find(x=>x.id===(sel.closest('[data-aid]')||{}).dataset?.aid);
+        if(a&&!sids.has(a.sid))return;
+        if(sel.parentElement.querySelector('.lq-sug'))return;
+        const b=document.createElement('button');b.type='button';b.className='btn bo bsm lq-sug';b.textContent='완료로 바꾸기';
+        b.title='누르면 이 숙제 상태를 완료로 바꿔요 (바로 저장돼요)';
+        b.onclick=()=>{sel.value='done';sel.dispatchEvent(new Event('change',{bubbles:true}));b.remove();};
+        sel.insertAdjacentElement('afterend',b);sugg.push(1);
+      });
+      return;
+    }
+    if(it.f==='cmt'){
+      _lqRows(it.sid).forEach(r=>{const ta=r.querySelector('.cl-ind-cmt');if(!ta)return;
+        if(ta.value.indexOf(it.text)>=0)return;
+        ta.value=ta.value.trim()?ta.value.trim()+'\n'+it.text:it.text;_lqMark(ta);
+        done.push('코멘트, '+_lqStuName(r.dataset.sid)+', '+it.text);});
+      return;
+    }
+  });
+  return {done,conf,page,sugg};
+}
+// 2단계 — 1단계가 읽지 못한 말이 있을 때만 AI 에 한 번 (학생 이름은 '학생1' 로 바꿔 보낸다 · 답은 JSON 만 · 돌아온 값은 다시 본다)
+async function _lqAskAi(text,r,ctx){
+  const keep=r.left;
+  if(!keep.length)return null;
+  if(typeof ppLimited==='function'&&ppLimited())return {items:[],left:keep,note:'지금은 AI 를 부를 수 없어 코드로 읽은 것만 넣었어요'};
+  if(typeof callClaudeProxy!=='function'||!(typeof DB!=='undefined'&&DB.api&&DB.api()))return {items:[],left:keep,note:''};
+  const names=[];ctx.students.forEach((s,i)=>{[s.name,s.given].filter(x=>x&&x.length>=2).forEach(n=>names.push([n,'학생'+(i+1)]));});
+  names.sort((a,b)=>b[0].length-a[0].length);
+  const mask=t=>{let o=String(t||'');names.forEach(([n,m])=>{o=o.split(n).join(m);});return o;};
+  const sent={text:mask(text),left:keep.map(l=>mask(l.text)),
+    books:ctx.books.map(b=>({id:b.id,title:b.title,short:b.short,units:b.keys})),
+    students:ctx.students.map((s,i)=>'학생'+(i+1)),
+    fields:['unit','reading_title','reading_prog','attendance','word_score','wrong_words','activity','homework','comment']};
+  const ask='영어 학원 선생님이 수업 기록을 한 줄로 적었다. "left" 에 있는 말만 읽어 아래 칸 가운데 하나로 나눠라.\n'
+    +'규칙: 글에 있는 것만. 글에 없는 교재 · 단원 · 점수를 만들지 않는다. 교재를 적지 않았으면 교재 칸을 쓰지 않는다. bookId 와 단원은 books 목록 안의 값만. '
+    +'attendance 값은 normal · absent · late · sick · makeup · holiday · teacher_cancel 가운데 하나. word_score 값은 {"correct":정수,"total":정수}. '
+    +'항목마다 src 에 그 값을 읽은 글의 일부를 바꾸지 않고 그대로 적는다. 학생이 정해지지 않으면 student 는 null.\n'
+    +'답은 JSON 하나만: {"items":[{"field":"…","student":"학생1"|null,"bookId":"…"|null,"value":…,"src":"…"}]}\n\n'+JSON.stringify(sent);
+  try{
+    const d=await callClaudeProxy({model:'claude-haiku-4-5-20251001',max_tokens:600,messages:[{role:'user',content:ask}]});
+    const raw=String(((d&&d.content&&d.content[0]&&d.content[0].text)||'')).replace(/^\s*```(?:json)?/,'').replace(/```\s*$/,'');
+    const js=JSON.parse(raw);
+    const chk=ppLessonQuickCheckAi(js.items,{text:sent.text,books:sent.books.map(b=>({id:b.id,units:b.units})),students:sent.students});
+    const unSid=st=>{const m=/^학생(\d+)$/.exec(String(st||''));return m?((ctx.students[+m[1]-1]||{}).id||null):null;};
+    const out=[];
+    chk.items.forEach(it=>{
+      const sid=unSid(it.student),b=ctx.books.find(x=>x.id===it.bookId);
+      const unmask=v=>{let o=String(v);names.forEach(([n,m])=>{o=o.split(m).join(n);});return o;};
+      if((it.field==='unit'||it.field==='book')&&b)out.push({f:'book',sid,bookId:b.id,book:b.title,area:b.area,units:(Array.isArray(it.value)?it.value:[it.value]).map(String).filter(u=>b.keys.indexOf(u)>=0),src:it.src});
+      else if(it.field==='word_score')out.push({f:'wscore',sid,correct:it.value.correct,total:it.value.total,src:it.src});
+      else if(it.field==='wrong_words')out.push({f:'wwrong',sid,words:(Array.isArray(it.value)?it.value:String(it.value).split(/[,\s]+/)).map(String).filter(Boolean),src:it.src});
+      else if(it.field==='attendance')out.push({f:'att',sid,value:String(it.value),src:it.src});
+      else if(it.field==='reading_title')out.push({f:'reading',sid,title:unmask(it.value),prog:'',src:it.src});
+      else if(it.field==='activity'){const a=ctx.acts.find(x=>_lqN(x.label)===_lqN(it.value)||_lqN(String(it.value)).indexOf(_lqN(x.label))>=0);if(a)out.push({f:'act',id:a.id,label:a.label,src:it.src});}
+      else if(it.field==='homework'){const v=it.value;out.push({f:'hw',sid,area:b?b.area:'',book:b?b.title:(typeof v==='object'&&v?String(v.book||''):String(v)),bookId:b?b.id:'',range:typeof v==='object'&&v?String(v.range||''):'',src:it.src});}
+      else if(it.field==='comment')out.push({f:'cmt',sid,text:unmask(it.value),src:it.src});
+    });
+    const used=chk.items.map(x=>x.src);
+    const left=keep.filter((l,i)=>!used.some(s=>sent.left[i].indexOf(s)>=0||s.indexOf(sent.left[i])>=0));
+    return {items:out.filter(x=>x.f!=='book'||x.units.length),left,note:chk.drop.length?'AI 가 돌려준 '+chk.drop.length+'개는 맞지 않아 넣지 않았어요':''};
+  }catch(e){console.warn('lq ai:',e);return {items:[],left:keep,note:'AI 가 답하지 못해 코드로 읽은 것만 넣었어요'};}
+}
+async function lqApply(){
+  const ta=document.getElementById('lq-text');const text=((ta&&ta.value)||'').trim();
+  if(!text){toast('적은 말이 없어요');return;}
+  const go=document.getElementById('lq-go');if(go)go.disabled=true;
+  try{
+    const ctx=_lqCtx();
+    if(!_lqSnap)_lqSnap=_lqSnapshot();
+    const r=ppLessonQuickParse(text,ctx);
+    const ai=await _lqAskAi(text,r,ctx);
+    const items=r.items.concat(ai?ai.items:[]);
+    const left=ai?ai.left:r.left;
+    const res=_lqPut(items,ctx);
+    _lqConf=res.conf;
+    _lqPaint(res,left,r.notes.concat(ai&&ai.note?[ai.note]:[]),ctx);
+    if(res.done.length||res.page.length)clMarkDirty();
+    const u=document.getElementById('lq-undo');if(u)u.disabled=false;
+  }finally{if(go)go.disabled=false;}
+}
+function _lqPaint(res,left,notes,ctx){
+  const o=document.getElementById('lq-out');if(!o)return;
+  const E=escAttr;
+  o.innerHTML=(notes.filter(Boolean).length?'<div class="lq-note">'+notes.filter(Boolean).map(E).join(' · ')+'</div>':'')
+    +(res.done.length?'<div class="lq-h">넣은 것</div>'+res.done.map(t=>'<div class="lq-row">'+E(t)+'</div>').join(''):'')
+    +(res.page.length?res.page.map((p,i)=>{const b=ctx.books.find(x=>x.id===p.bookId)||{keys:[]};
+        return '<div class="lq-row lq-page">'+E(p.book)+' '+p.pages[0]+'~'+p.pages[1]+'쪽 — 쪽으로는 단원을 찾지 못했어요'
+          +' <select class="filter-sel lq-unit" aria-label="단원 고르기" onchange="lqPickUnit('+i+',this.value)"><option value="">단원 고르기</option>'
+          +b.keys.map(k=>'<option value="'+E(k)+'">'+E(k)+'</option>').join('')+'</select></div>';}).join(''):'')
+    +(res.sugg.length?'<div class="lq-row">숙제 확인 — 해당 숙제 줄 옆의 [완료로 바꾸기] 를 누르면 바뀌어요</div>':'')
+    +(res.conf.length?'<div class="lq-h">바꿀까요</div>'+res.conf.map((c,i)=>'<label class="lq-row lq-conf"><input type="checkbox" data-i="'+i+'"> '+E(c.label)+'</label>').join('')
+      +'<button type="button" class="btn bo bsm" onclick="lqConfApply()">고른 것 바꾸기</button>':'')
+    +(left.length?'<div class="lq-h">못 읽은 말</div>'+left.map((l,i)=>'<div class="lq-row lq-left"><span>'+E(l.text)+'</span><button type="button" class="btn bo bsm" data-t="'+E(l.text)+'" data-sid="'+E(l.sid||'')+'" onclick="lqLeftToCmt(this)">코멘트에 넣기</button></div>').join(''):'');
+  _lqPage=res.page;
+}
+let _lqPage=[];
+function lqPickUnit(i,unit){
+  const p=_lqPage[i];if(!p||!unit)return;
+  const row=[...document.querySelectorAll('#cl-subj-rows .sr')].find(r=>{const s=r.querySelector('[data-f="book"]');return s&&s.value===p.book;});
+  const ui=row&&row.querySelector('input[data-f="unit"]');if(!ui)return;
+  ui.value=unit;_lqMark(ui);clMarkDirty();
+}
+function lqConfApply(){
+  const picks=[...document.querySelectorAll('#lq-out .lq-conf input:checked')].map(x=>+x.dataset.i);
+  if(!picks.length){toast('바꿀 것을 골라 주세요');return;}
+  picks.forEach(i=>{const c=_lqConf[i];if(c)c.run();});
+  document.querySelectorAll('#lq-out .lq-conf input:checked').forEach(x=>{x.closest('label').classList.add('done');x.disabled=true;});
+  clMarkDirty();
+}
+function lqLeftToCmt(btn){
+  const t=btn.dataset.t||'';if(!t)return;
+  _lqRows(btn.dataset.sid||'').forEach(r=>{const ta=r.querySelector('.cl-ind-cmt');if(!ta||ta.value.indexOf(t)>=0)return;ta.value=ta.value.trim()?ta.value.trim()+'\n'+t:t;_lqMark(ta);});
+  btn.closest('.lq-left').remove();clMarkDirty();
+}
+function lqUndo(){
+  if(!_lqSnap)return;
+  _lqRestore(_lqSnap);_lqSnap=null;_lqConf=[];
+  const o=document.getElementById('lq-out');if(o)o.innerHTML='';
+  const u=document.getElementById('lq-undo');if(u)u.disabled=true;
+  toast('[칸에 넣기] 전으로 돌렸어요');
 }
 // 지난 수업에서 못 끝낸 숙제 (B7) — 미완·미지참·일부·연기를 수업 기록 맨 위에 보여 준다.
 // 연기분은 이번 수업 확인 목록(_clAutoHwFor)에도 들어가므로 여기서는 '무엇이 남았는지'만 알린다.
@@ -20325,6 +20634,7 @@ function addClHwRow(dateStr,isCommon,prefillCat='',prefillBook='',prefillRange='
 }
 
 async function saveClassLesson(){
+  try{lqClearMarks();}catch(e){}   // 저장하면 채운 칸 표시는 사라진다 (feat/lesson-quick)
   if(typeof clClearDirty==='function')setTimeout(clClearDirty,0);
   const classId=document.getElementById('cl-class-id').value;
   const c=DB.classes().find(x=>x.id===classId);if(!c)return;
