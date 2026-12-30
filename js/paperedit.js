@@ -106,6 +106,7 @@ function ppvPaint(){
   f.onload=()=>{
     const d=f.contentDocument;if(!d)return;
     try{f.contentWindow.scrollTo(0,sy);}catch(e){}
+    try{d.documentElement.setAttribute('data-ppv','1');}catch(e){}   // 고치기 준비가 끝난 문서 (검사가 기다리는 표시)
     d.addEventListener('keydown',e=>{const t=e.target;if(t&&t.isContentEditable&&e.key==='Enter'){e.preventDefault();t.blur();}});
     d.addEventListener('focusout',e=>{
       const t=e.target;if(!t||!t.dataset)return;

@@ -6416,7 +6416,7 @@ function tuRenderWords(tbId,unitKey){
     <td style="padding:6px 8px;font-weight:600;font-family:var(--fd);white-space:nowrap"><button onclick="speakWord('${(w.word||'').replace(/'/g,"\\'")}')" title="발음 듣기" aria-label="발음 듣기" class="ico-btn" style="background:none;border:none;cursor:pointer;font-size:var(--fs-md);padding:0 4px 0 0;vertical-align:1px">${luIcon('volume-2',14)||''}</button>${w.word}${(w.v2||w.v3)?`<div style="font-size:var(--fs-sm);color:var(--slate);margin-top:1px">${[w.v2,w.v3].filter(Boolean).join(' · ')}</div>`:''}</td>
     <td style="padding:6px 8px">${w.ko||'<span style="color:var(--slate)">—</span>'}</td>
     <td style="padding:6px 8px"><span style="font-size:var(--fs-sm);background:var(--cream2);padding:1px 5px;border-radius:var(--r-ctl);white-space:nowrap">${POS_KO[w.pos]||w.pos||'—'}</span></td>
-    <td style="padding:6px 8px;font-size:var(--fs-sm);color:var(--slate);font-style:italic">${w.example||'—'}</td>
+    <td style="padding:6px 8px;font-size:var(--fs-sm);color:var(--slate);font-style:italic">${w.example||'—'}${w.example_ko?`<div class="tu-exko">${escAttr(w.example_ko)}</div>`:''}</td>
     <td style="padding:6px 8px;font-size:var(--fs-sm);color:var(--text-muted);max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escAttr(w.en_def)}">${w.en_def||'<span style="color:var(--slate)">—</span>'}</td>
     <td style="padding:4px;white-space:nowrap">
       <button onclick="tuWordImg('${tbId}','${escAttr(unitKey)}',${i})" title="${w.img===false?'그림 끔':(w.img&&w.img.url?'그림 있음 — 바꾸기':'그림 넣기')}" style="background:none;border:none;cursor:pointer;font-size:var(--fs-lg);padding:0 3px;opacity:${w.img===false?'.35':(w.img&&w.img.url?'1':'.5')}">${w.img&&w.img.url?`<img src="${w.img.url}" style="width:21px;height:21px;object-fit:cover;border-radius:var(--r-ctl);vertical-align:-5px">`:(w.img===false?'🚫':'🖼')}</button>
@@ -6529,7 +6529,7 @@ async function tuEditInline(tbId,unitKey,idx,focusId){
     </td>`;
   const tuV2v3Tr=document.createElement('tr');tuV2v3Tr.id='tu-v2v3-row';
   const tuISt2='padding:3px 6px;border:1.5px solid var(--border);border-radius:var(--r-ctl);font-size:var(--fs-md);font-family:var(--fd);outline:none;box-sizing:border-box;width:110px';
-  tuV2v3Tr.innerHTML=`<td colspan="6" style="padding:2px 8px 6px;background:var(--cream2)"><div style="display:flex;gap:8px;align-items:center"><span style="font-size:var(--fs-sm);color:var(--slate)">동사 변화</span><label style="font-size:var(--fs-sm);color:var(--slate)">과거형</label><input id="tu-ie-v2" value="${escAttr(w.v2||'')}" placeholder="went (불규칙만)" style="${tuISt2}"><label style="font-size:var(--fs-sm);color:var(--slate)">과거분사</label><input id="tu-ie-v3" value="${escAttr(w.v3||'')}" placeholder="gone (불규칙만)" style="${tuISt2}"></div></td>`;
+  tuV2v3Tr.innerHTML=`<td colspan="6" style="padding:2px 8px 6px;background:var(--cream2)"><div style="display:flex;gap:8px;align-items:center"><span style="font-size:var(--fs-sm);color:var(--slate)">동사 변화</span><label style="font-size:var(--fs-sm);color:var(--slate)">과거형</label><input id="tu-ie-v2" value="${escAttr(w.v2||'')}" placeholder="went (불규칙만)" style="${tuISt2}"><label style="font-size:var(--fs-sm);color:var(--slate)">과거분사</label><input id="tu-ie-v3" value="${escAttr(w.v3||'')}" placeholder="gone (불규칙만)" style="${tuISt2}"></div><div style="display:flex;gap:8px;align-items:center;margin-top:4px"><label for="tu-ie-exko" style="font-size:var(--fs-sm);color:var(--slate);white-space:nowrap">예문 뜻</label><input id="tu-ie-exko" value="${escAttr(w.example_ko||'')}" placeholder="예문의 우리말 뜻 — 교재 해석에 있는 것만" style="${tuISt2};width:100%;font-family:var(--fb)"></div></td>`;
   tr.insertAdjacentElement('afterend',tuV2v3Tr);
   [...tr.querySelectorAll('input'),...tuV2v3Tr.querySelectorAll('input')].forEach(inp=>inp.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();tuSaveInline(tbId,unitKey,idx);}if(e.key==='Escape'){tuRenderWords(tbId,unitKey);}}));
   tr.dataset.editing='1';_tuEditing={tbId,unitKey,idx};
@@ -6544,10 +6544,12 @@ async function tuSaveInline(tbId,unitKey,idx){
   const en_def=document.getElementById('tu-ie-endef')?.value.trim()||'';
   const v2=document.getElementById('tu-ie-v2')?.value.trim().toLowerCase()||'';
   const v3=document.getElementById('tu-ie-v3')?.value.trim().toLowerCase()||'';
+  const exkoEl=document.getElementById('tu-ie-exko');
   const tb=(_cache.globalTextbooks||[]).find(b=>b.id===tbId);if(!tb)return;
   const words=tuNormWords(tb.units?.[unitKey]||[]);
   const oldExample=(words[idx]?.example)||'';
   words[idx]={...words[idx],word,ko,pos,example,en_def,v2,v3};
+  if(exkoEl){const ek=exkoEl.value.trim();if(ek)words[idx].example_ko=ek;else delete words[idx].example_ko;}   // 예문 뜻 (선택 칸 — 비우면 칸을 뺀다)
   const updated={...tb,units:{...(tb.units||{}),[unitKey]:words}};
   try{
     await supaUpsert('global_textbooks',tbId,updated,null);
@@ -6779,24 +6781,33 @@ function tuWordlistMerge(tbId,parsedUnits){
     const add=ws.map(w=>{
       const raw=String(w.word||'').trim();
       const word=/[A-Z]/.test(raw)?raw:fixWordCase(raw.toLowerCase(),w.ko);
-      return {word,ko:w.ko||'',pos:w.pos||'',example:w.example||''};
+      return Object.assign({word,ko:w.ko||'',pos:w.pos||'',example:w.example||''},w.example_ko?{example_ko:w.example_ko}:{});
     }).filter(w=>w.word&&/^[a-zA-Z]/.test(w.word)&&!existSet.has(w.word.toLowerCase()));
+    // 이미 있는 낱말 — 예문 뜻이 비어 있을 때만 채운다 (있는 글은 덮지 않는다 · 원장 2026-12-30)
+    const fill=ws.filter(w=>w&&w.example_ko&&existSet.has(String(w.word||'').trim().toLowerCase()))
+      .map(w=>({word:String(w.word).trim().toLowerCase(),example_ko:w.example_ko}))
+      .filter(f=>{const e=existing.find(x=>String(x.word||'').toLowerCase()===f.word);return e&&!String(e.example_ko||'').trim();});
     const isNewUnit=!match.get(name)&&!existKeys.includes(target);
-    return{name,target,isNew:isNewUnit,add,skip:ws.length-add.length,empty:!ws.length&&isNewUnit};
-  }).filter(p=>p.add.length||p.empty);      // 빈 새 단원도 계획에 남긴다
+    return{name,target,isNew:isNewUnit,add,fill,skip:ws.length-add.length,empty:!ws.length&&isNewUnit};
+  }).filter(p=>p.add.length||p.empty||p.fill.length);      // 빈 새 단원도 계획에 남긴다
   if(!plan.length){toast('추가할 새 단어가 없습니다 (모두 이미 있음)');return;}
   const total=plan.reduce((s,p)=>s+p.add.length,0);
+  const nFill=plan.reduce((s,p)=>s+p.fill.length,0);
   const nEmpty=plan.filter(p=>p.empty).length;
   const lines=plan.slice(0,12).map(p=>p.empty
     ?`· ${p.target} (새 단원 — 단어 0개)`
-    :`· ${p.target}${match.get(p.name)&&p.target!==p.name?` (인식명: ${p.name})`:!match.get(p.name)?' (새 단원)':''}: +${p.add.length}단어${p.skip?` · 중복 ${p.skip} 건너뜀`:''}`);
+    :`· ${p.target}${match.get(p.name)&&p.target!==p.name?` (인식명: ${p.name})`:!match.get(p.name)?' (새 단원)':''}: +${p.add.length}단어${p.skip?` · 중복 ${p.skip} 건너뜀`:''}${p.fill.length?` · 예문 뜻 ${p.fill.length}개 채움`:''}`);
   if(plan.length>12)lines.push(`외 ${plan.length-12}개 단원`);
-  askConfirm('워드리스트 가져오기',`단어 ${total}개를 추가합니다${nEmpty?` · 빈 단원 ${nEmpty}개 생성`:''}. 기존 단어·단원은 그대로 유지됩니다.\n\n${lines.join('\n')}\n\n적용할까요?`,'적용','bt',async()=>{
+  askConfirm('워드리스트 가져오기',`단어 ${total}개를 추가합니다${nEmpty?` · 빈 단원 ${nEmpty}개 생성`:''}${nFill?` · 이미 있는 낱말의 빈 예문 뜻 ${nFill}개 채움`:''}. 기존 단어·단원은 그대로 유지됩니다.\n\n${lines.join('\n')}\n\n적용할까요?`,'적용','bt',async()=>{
     try{
       const units={...(tb.units||{})};
       const noVocab={...(tb.unitNoVocab||{})};
       plan.forEach(p=>{
-        units[p.target]=[...tuNormWords(units[p.target]||[]),...p.add];
+        const cur=tuNormWords(units[p.target]||[]).map(w=>{
+          const f=(p.fill||[]).find(x=>x.word===String(w.word||'').toLowerCase());
+          return (f&&!String(w.example_ko||'').trim())?{...w,example_ko:f.example_ko}:w;
+        });
+        units[p.target]=[...cur,...p.add];
         if(p.empty)noVocab[p.target]='목차에만 있는 단원 (가져오기 단어 0개)';
       });
       const newKeys=plan.map(p=>p.target).filter(k=>!existKeys.includes(k));
@@ -6804,7 +6815,7 @@ function tuWordlistMerge(tbId,parsedUnits){
       await supaUpsert('global_textbooks',tbId,updated,null);
       const ci=_cache.globalTextbooks.findIndex(b=>b.id===tbId);if(ci>=0)_cache.globalTextbooks[ci]=updated;
       tuPopulateUnitSel(tbId);tuRenderWords(tbId,_tuCurUnit);renderTbookTable();
-      toast(`단어 ${total}개 추가 완료${nEmpty?` · 빈 단원 ${nEmpty}개 생성`:''}`);
+      toast(`단어 ${total}개 추가 완료${nEmpty?` · 빈 단원 ${nEmpty}개 생성`:''}${nFill?` · 예문 뜻 ${nFill}개 채움`:''}`);
     }catch(err){toast('저장 실패: '+(err.message||''));}
   });
 }
@@ -7010,7 +7021,7 @@ async function tuImportCsvRaw(e){
     const rows=_ppCsvRows(text);
     if(!rows.length)throw new Error('빈 파일입니다');
     const head=rows[0].map(h=>String(h).trim().toLowerCase());
-    const iU=head.indexOf('unit'),iW=head.indexOf('word'),iK=head.indexOf('ko'),iP=head.indexOf('pos');
+    const iU=head.indexOf('unit'),iW=head.indexOf('word'),iK=head.indexOf('ko'),iP=head.indexOf('pos'),iEK=head.indexOf('example_ko');   // example_ko 열은 있을 때만 (2026-12-30)
     if(iW<0)throw new Error('헤더에 word 칸이 필요합니다 (unit,word,ko,pos)');
     const units={};
     let skipped=0,emptyUnits=0;
@@ -7029,7 +7040,8 @@ async function tuImportCsvRaw(e){
         word,
         ko:iK>=0?String(r[iK]||'').trim():'',
         pos:iP>=0?String(r[iP]||'').trim():'',
-        example:''            // 예문은 만들지 않는다 — 원문에 있을 때만 교재 쪽에서 채운다
+        example:'',           // 예문은 만들지 않는다 — 원문에 있을 때만 교재 쪽에서 채운다
+        ...(iEK>=0&&String(r[iEK]||'').trim()?{example_ko:String(r[iEK]).trim()}:{})
       });
     });
     // 단어가 들어온 단원은 '빈 단원' 이 아니다
@@ -30903,6 +30915,13 @@ function wbOpen(classId,date,sid){
     got.groups.forEach(g=>g.units.forEach(u=>{const k=(g.bookId||g.book)+'|'+u.unit;if(!on.has(k))off.add(k);}));
   }
   _wb={classId:c?c.id:'',date,sids:stus.map(s=>s.id),pick:sid||'all',planned:got.planned,groups:got.groups,off,open:new Set(),showMiss:false};
+  // 종이 고르기 — [단어장](기본) · [학습지]. 그 날 숙제 줄이 학습지로 뽑힌 것이면 학습지로 열고 그때 고른 낱말을 되살린다 (feat/day-sheet)
+  _wb.kind=(hw&&hw.wb&&hw.wb.kind==='sheet')?'sheet':'book';
+  _wb.manual={};
+  if(_wb.kind==='sheet'){
+    const W=new Set(hw.wb.write||[]),S=new Set(hw.wb.skim||[]);
+    _dsWordsOf(_wbPicked()).forEach(w=>{_wb.manual[w.key]=W.has(w.key)?'w':(S.has(w.key)?'s':'x');});
+  }
   let m=document.getElementById('m-wb');
   if(!m){
     m=document.createElement('div');m.id='m-wb';m.className='mo';
@@ -30929,6 +30948,7 @@ function wbPaint(){
   const n=_wbCountOf(picked);
   const words=picked.flatMap(g=>g.units.flatMap(u=>u.words.map(w=>({...w,book:g.book,unit:u.unit}))));
   const noDef=words.filter(w=>!String(w.en_def||'').trim()),noEx=words.filter(w=>!String(w.example||'').trim());
+  const noExKo=words.filter(w=>String(w.example||'').trim()&&!String(w.example_ko||'').trim());   // 학습지 STEP 4 에 못 들어가는 문장 (feat/day-sheet)
   let hwOn=true;try{hwOn=localStorage.getItem(WB_HW_KEY)!=='0';}catch(e){}
   const nextD=_wbNextDay(c||_wbClassOf('',_wb.sids[0]),_wb.date);
   const _cn=c||_wbClassOf('',_wb.sids[0]);
@@ -30942,6 +30962,9 @@ function wbPaint(){
         +stus.map(s=>'<option value="'+escAttr(s.id)+'"'+(_wb.pick===s.id?' selected':'')+'>'+escAttr(s.name||'')+'</option>').join('')+'</select>'
         :'<span class="wb-cls">'+escAttr((stus[0]||{}).name||'')+'</span>')
       +'</div>'
+    +'<div class="wb-kind" role="group" aria-label="종이 고르기"><span class="wb-kind-l">종이</span>'
+      +[['book','단어장'],['sheet','학습지']].map(([k,l])=>'<button type="button" class="wb-kind-b'+(_wb.kind===k?' on':'')+'" aria-pressed="'+(_wb.kind===k)+'" onclick="wbKindSet(\''+k+'\')">'+l+'</button>').join('')
+      +'<span class="wb-kind-d">'+(_wb.kind==='sheet'?'익히기와 스스로 시험 보기 — 앞면 · 뒷면 · 답지':'낱말 표 한 장')+'</span></div>'
     +(_wb.planned?'<div class="wb-note">아직 수업 기록이 없어 진도 캘린더의 <b>예정</b> 단원으로 모았어요.</div>':'')
     +'<div class="wb-list">'+(_wb.groups.length?_wb.groups.map((g,gi)=>{
         const on=g.units.filter(u=>!_wb.off.has(_wbKey(g,u)));
@@ -30961,12 +30984,14 @@ function wbPaint(){
             return '<div class="wb-u"><button type="button" class="pl-cb wb-c'+(uon?' on':'')+'" role="checkbox" aria-checked="'+uon+'" aria-label="'+escAttr(u.unit)+' 고르기" onclick="wbToggleUnit('+gi+','+ui+','+(!uon)+')"><span></span></button>'
             +'<span class="wb-ut">'+escAttr(u.unit)+(u.title?' · '+escAttr(u.title):'')+'</span><span class="wb-n">'+u.words.length+'개</span></div>';}).join('')+'</div>':'');
       }).join(''):'<div class="wb-none">이 날 나간 교재가 없어요</div>')+'</div>'
-    +'<div class="wb-sum"><span><b>모두 '+n+'개</b>'+(n?' · A4 약 '+_wbPages(n)+'장':'')+(stus.length>1&&_wb.pick==='all'?' · 학생마다 한 부':'')+'</span>'
-      +((noDef.length||noEx.length)?'<button type="button" class="pl-textbtn wb-miss" aria-expanded="'+_wb.showMiss+'" onclick="_wb.showMiss=!_wb.showMiss;wbPaint()">'
-        +[noDef.length?'영어 뜻 없음 '+noDef.length+'개':'',noEx.length?'예문 없음 '+noEx.length+'개':''].filter(Boolean).join(' · ')+'</button>':'')+'</div>'
-    +(_wb.showMiss&&(noDef.length||noEx.length)?'<div class="wb-miss-box">'
+    +(_wb.kind==='sheet'?_dsPickHtml():'')
+    +'<div class="wb-sum"><span><b>모두 '+n+'개</b>'+(n?(_wb.kind==='sheet'?' · A4 앞면 · 뒷면 · 답지':' · A4 약 '+_wbPages(n)+'장'):'')+(stus.length>1&&_wb.pick==='all'?' · 학생마다 한 부':'')+'</span>'
+      +((noDef.length||noEx.length||(_wb.kind==='sheet'&&noExKo.length))?'<button type="button" class="pl-textbtn wb-miss" aria-expanded="'+_wb.showMiss+'" onclick="_wb.showMiss=!_wb.showMiss;wbPaint()">'
+        +[noDef.length?'영어 뜻 없음 '+noDef.length+'개':'',noEx.length?'예문 없음 '+noEx.length+'개':'',(_wb.kind==='sheet'&&noExKo.length)?'예문 뜻 없음 '+noExKo.length+'개':''].filter(Boolean).join(' · ')+'</button>':'')+'</div>'
+    +(_wb.showMiss&&(noDef.length||noEx.length||(_wb.kind==='sheet'&&noExKo.length))?'<div class="wb-miss-box">'
       +(noDef.length?'<div><span class="wb-miss-l">영어 뜻 없음</span> '+escAttr(noDef.map(w=>w.word).join(', '))+'</div>':'')
       +(noEx.length?'<div><span class="wb-miss-l">예문 없음</span> '+escAttr(noEx.map(w=>w.word).join(', '))+'</div>':'')
+      +((_wb.kind==='sheet'&&noExKo.length)?'<div><span class="wb-miss-l">예문 뜻 없음</span> '+escAttr(noExKo.map(w=>w.word).join(', '))+'</div>':'')
       +'<div class="wb-miss-n">빈 칸은 비워 두고 찍어요. 교재 탭에서 채우면 다음에 뽑을 때 들어갑니다.</div></div>':'')
     +'<label class="wb-hw"><input type="checkbox" id="wb-hw"'+(hwOn?' checked':'')+' onchange="try{localStorage.setItem(\''+WB_HW_KEY+'\',this.checked?\'1\':\'0\')}catch(e){}">'
       +'<span>숙제로 남기기'+(nextD?' — '+_wbMD(nextD)+'까지 외워 오기':'')+'</span></label>'
@@ -31071,6 +31096,19 @@ async function wbPrint(preview){
     return {sid,name:s.name||'',date:_wb.date,due,groups:g,txt:_wbTxtLoad(sid,_wb.date)};
   }).filter(sh=>_wbCountOf(sh.groups));
   if(!sheets.length){toast('뽑을 단어가 없어요');return;}
+  if(_wb.kind==='sheet'){   // 단어 학습지 — 학생마다 앞면 · 뒷면 · 답지 (feat/day-sheet)
+    sheets.forEach(sh=>_dsFill(sh));
+    const ok=sheets.filter(sh=>sh.write.length||sh.skim.length);
+    if(!ok.length){toast('학습지에 넣을 낱말을 골라 주세요 (쓰기 · 눈으로)');return;}
+    if(preview&&typeof ppPaperView==='function'){_dsView(ok);return;}
+    const w2=window.open('','_blank');
+    if(!w2){toast('팝업이 막혔어요 — 이 사이트의 팝업을 허용해 주세요');return;}
+    w2.document.open();w2.document.write(_dsPrintHtml(ok));w2.document.close();
+    if(preview)return;
+    ppPaperPrint(w2);
+    if((document.getElementById('wb-hw')||{}).checked)await _wbSaveHw(ok,c);
+    return;
+  }
   if(preview&&typeof ppPaperView==='function'){_wbView(sheets);return;}   // 미리 보기는 앱 안 창에서 — 거기서 글을 고친다 (feat/paper-edit)
   const w=window.open('','_blank');
   if(!w){toast('팝업이 막혔어요 — 이 사이트의 팝업을 허용해 주세요');return;}
@@ -31097,7 +31135,8 @@ async function _wbSaveHw(sheets,c){
     const a={...(old||{}),id:old?old.id:uid(),sid:sh.sid,date:sh.date,due,classId:c?c.id:(old&&old.classId)||'',
       type:'textbook',category:'vocab',bookTitle:'단어장 외우기',range:lbl,text:'단어장 외우기',
       schedule:[{date:due,book:'단어장 외우기',unit:lbl,...keepDone}],
-      wb:Object.assign({lessonDate:sh.date,items,count},(sh.txt&&Object.keys(sh.txt).length)?{txt:sh.txt}:{}),common:true};   // txt — 그 장에서 고친 글 (feat/paper-edit)
+      wb:Object.assign({lessonDate:sh.date,items,count},(sh.txt&&Object.keys(sh.txt).length)?{txt:sh.txt}:{},
+        sh.write?{kind:'sheet',write:sh.write.map(w=>w.key),skim:(sh.skim||[]).map(w=>w.key)}:{}),common:true};   // txt — 그 장에서 고친 글 (feat/paper-edit) · kind · write · skim — 학습지로 뽑은 줄 (feat/day-sheet)
     try{await supaUpsert('assignments',a.id,a,a.sid);}
     catch(e){console.error('_wbSaveHw:',e);toast('숙제 저장 실패 — 네트워크를 확인해 주세요');return;}
     if(!_cache.assignments)_cache.assignments=[];
@@ -31122,6 +31161,208 @@ function _wbView(sheets){
   const shOf=el=>{const sec=el.closest&&el.closest('section.sheet');const id=sec&&sec.dataset.sid;return sheets.find(x=>x.sid===id)||sheets[0];};
   ppPaperView({title:'단어장 미리 보기 — '+_wbMD(sheets[0].date),
     build:ui=>_wbPrintHtml(sheets,{ui}),
+    ctxOf:el=>{const sh=shOf(el);return {sheet:sh.txt,save:()=>save(sh),repaint:ppvPaint};},
+    onWord:el=>{const sh=shOf(el);const k=el.dataset.pw;const v=ppPaperClean(el.innerText);
+      if(v===String(el.dataset.o||''))delete sh.txt[k];else sh.txt[k]=v;
+      save(sh);ppvPaint();},
+    onTbFix:el=>{ppvClose();closeM('m-wb');openTbookUnits(el.dataset.tb);setTimeout(()=>{try{tuSelectUnit(el.dataset.u);}catch(e){}},150);},
+    onPrint:()=>{ppvClose();wbPrint(false);},
+    onReset:()=>{sheets.forEach(sh=>{sh.txt={};save(sh);});},
+    count:()=>sheets.reduce((n,sh)=>n+ppeCount(sh.txt),0)});
+}
+// ══ 단어 학습지 (2026-12-30 feat/day-sheet) ══
+// 단어장 창의 [학습지]. 낱말 모으기는 지금의 _wbGroupsFor · ppDayWords 하나. 낱말마다 쓰기 · 눈으로 · 빼기.
+// 처음 값은 학생마다(최근 틀린 낱말 먼저 · 교재 차례) — 손으로 고른 것(_wb.manual)은 모든 학생에게 같다.
+function _dsWordsOf(groups){
+  const out=[],seen=new Set();
+  (groups||[]).forEach(g=>g.units.forEach(u=>u.words.forEach(w=>{
+    const lw=String(w.word||'').toLowerCase();if(!lw||seen.has(lw))return;seen.add(lw);
+    out.push(Object.assign({},w,{key:ppSheetKey(g.bookId||g.book,u.unit,w.word),bookId:g.bookId||'',book:g.book,unit:u.unit}));
+  })));
+  return out;
+}
+function _dsPicksFor(sid,words){
+  const d=ppDaySheetDefault(sid,_wb.date,words,ppSheetMix());
+  Object.keys(_wb.manual||{}).forEach(k=>{if(k in d)d[k]=_wb.manual[k];});
+  return d;
+}
+function wbKindSet(k){if(!_wb)return;_wb.kind=k==='sheet'?'sheet':'book';wbPaint();}
+function wbPickSet(key,how){
+  if(!_wb)return;
+  const words=_dsWordsOf(_wbPicked());
+  const sid=_wb.pick!=='all'?_wb.pick:_wb.sids[0];
+  const cur=_dsPicksFor(sid,words);
+  const mix=ppSheetMix();
+  if(how!=='x'&&cur[key]!==how){
+    const n=Object.keys(cur).filter(k=>cur[k]===how).length;
+    const lim=how==='w'?mix.write:mix.skim;
+    if(n>=lim){toast((how==='w'?'쓰기':'눈으로')+'는 '+lim+'개까지예요 — 한 쪽에 들어가는 양이에요');return;}
+  }
+  _wb.manual[key]=how;wbPaint();
+}
+function wbPickReset(){if(!_wb)return;_wb.manual={};wbPaint();}
+function _dsPickHtml(){
+  const words=_dsWordsOf(_wbPicked());
+  if(!words.length)return '';
+  const sid=_wb.pick!=='all'?_wb.pick:_wb.sids[0];
+  const pk=_dsPicksFor(sid,words);
+  const wrong=new Set(ppRecentWrong(sid,_wb.date));
+  const nW=words.filter(w=>pk[w.key]==='w').length,nS=words.filter(w=>pk[w.key]==='s').length,nX=words.length-nW-nS;
+  const mix=ppSheetMix();
+  const seg=(w,how,l)=>'<button type="button" class="ds-pk-b'+(pk[w.key]===how?' on':'')+'" aria-pressed="'+(pk[w.key]===how)+'" onclick="wbPickSet(\''+escJsA(w.key)+'\',\''+how+'\')">'+l+'</button>';
+  return '<div class="ds-pick"><div class="ds-pick-h"><span>낱말 고르기 · 쓰기 '+nW+'/'+mix.write+' · 눈으로 '+nS+'/'+mix.skim+' · 빼기 '+nX+'</span>'
+    +(Object.keys(_wb.manual).length?'<button type="button" class="pl-textbtn" onclick="wbPickReset()">처음대로</button>':'')+'</div>'
+    +(_wb.sids.length>1&&_wb.pick==='all'?'<div class="ds-pick-n">처음 값은 학생마다 — 최근 테스트에서 틀린 낱말이 먼저 쓰기에 들어가요. 손으로 고른 것은 모든 학생에게 같아요.</div>':'')
+    +(nX&&!Object.keys(_wb.manual).length?'<div class="ds-pick-n">남은 낱말 '+nX+'개는 이번 종이에 넣지 않았어요</div>':'')
+    +'<div class="ds-pick-list">'+words.map(w=>'<div class="ds-pk-row"><span class="ds-pk-w">'+escAttr(w.word)+(wrong.has(String(w.word).toLowerCase())?'<span class="ds-pk-wr">틀린 낱말</span>':'')+'</span>'
+      +'<span class="ds-pk-k">'+escAttr(w.ko||'')+'</span>'
+      +'<span class="ds-pk-seg" role="group" aria-label="'+escAttr(w.word)+'">'+seg(w,'w','쓰기')+seg(w,'s','눈으로')+seg(w,'x','빼기')+'</span></div>').join('')+'</div></div>';
+}
+// 한 학생의 학습지 자료 — 쓰기 · 눈으로 · STEP 4 문장 · STEP 5 지난 낱말 (같은 학생 · 같은 날이면 늘 같다)
+function _dsFill(sh){
+  const words=_dsWordsOf(sh.groups);
+  const pk=_dsPicksFor(sh.sid,words);
+  sh.words=words;
+  sh.write=words.filter(w=>pk[w.key]==='w');
+  sh.skim=words.filter(w=>pk[w.key]==='s');
+  sh.past=ppDaySheetPast(sh.sid,sh.date,ppSeedRand(sh.sid+'|'+sh.date+'|past'),words);
+  return sh;
+}
+// 그 장의 예문 뜻 — 고친 글(sheet txt) > 교재
+function _dsExKo(sh,w){const k='w|'+(w.bookId||w.book)+'|'+w.unit+'|'+w.word+'|example_ko';return (sh.txt&&Object.prototype.hasOwnProperty.call(sh.txt,k))?String(sh.txt[k]):String(w.example_ko||'');}
+// 학습지 HTML — 학생마다 앞면 · 뒷면을 차례로, 답지는 맨 뒤에 모아서(양면 인쇄에서 학생 종이와 따로 떨어지게)
+function _dsPrintHtml(sheets,o){
+  o=o||{};const ui=!!o.ui;
+  const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  const pages=[],answers=[];
+  sheets.forEach(sh=>{
+    const T=sh.txt||{};
+    const O={ui,sheet:T},P=(k,v)=>ppPT(k,v,O);
+    const given=(typeof givenNameOf==='function')?givenNameOf(sh.name||''):'';
+    const callName=given?given+ppJosa(given,'이',''):(sh.name||'');
+    const rnd=ppSeedRand(sh.sid+'|'+sh.date);
+    const write=sh.write,skim=sh.skim,past=sh.past||[];
+    // STEP 4 — 예문에서 그 낱말 자리를 빈칸으로 · 우리말 뜻이 있는 문장만 (미리 보기에서는 뜻이 빈 문장도 적을 칸으로 보인다)
+    const fills=[],need=[];
+    write.forEach(w=>{const b=ppWbBlank(w.example,w);if(!b)return;const ko=_dsExKo(sh,w);(ko.trim()?fills:need).push({w,b,ko});});
+    const fillsS=ppShuffleSeed(fills,rnd);
+    const s3=ppShuffleSeed(write,rnd);
+    let stepN=0;const st=()=>'STEP '+(++stepN);
+    const roomy=write.length&&write.length<=5;
+    const exkoCell=(w,v)=>{
+      const k='w|'+(w.bookId||w.book)+'|'+w.unit+'|'+w.word+'|example_ko';
+      const has=Object.prototype.hasOwnProperty.call(T,k);
+      if(!ui)return esc(ppNoEmoji(v));
+      return '<span class="pp-w'+(has?' pp-ed':'')+'" data-pw="'+esc(k)+'" data-o="'+esc(w.example_ko||'')+'" contenteditable="true" spellcheck="false">'+esc(ppNoEmoji(v))+'</span>'
+        +(has&&w.bookId?'<button type="button" class="pp-tb-fix" data-tb="'+esc(w.bookId)+'" data-u="'+esc(w.unit)+'">교재에도 고치기</button>':'');
+    };
+    const head=(dk)=>ppPaperHead('',Object.assign({dk},O));
+    const who=ppPaperWho({smallHtml:P('ds.small',{날짜:ppKoDate(sh.date)}),titleHtml:P('ds.title',{이름:callName}),
+      right:['쓰기 '+write.length+'개'+(skim.length?' · 눈으로 '+skim.length+'개':'')]});
+    const foot=ppPaperFoot('',Object.assign({fk:'ds.foot',vals:{날짜:ppKoDate(sh.date,false)}},O));
+    // ── 앞면
+    let f='';
+    if(write.length){
+      const s1=st(),s2=st();
+      f+='<h2 class="ds-h"><span class="ds-n">'+s1+'</span>'+P('ds.s1')+'</h2>'
+        +'<p class="ds-sub"><span class="ds-n">'+s2+'</span>'+P('ds.s2')+'</p>'
+        +'<table class="ds-w'+(roomy?' ds-roomy':'')+'"><thead><tr><th class="n"></th><th class="w">낱말</th><th class="t">따라 쓰기</th><th class="b">쓰기</th>'+(roomy?'<th class="b">한 번 더</th>':'')+'<th class="c">외움</th><th class="k">뜻</th></tr></thead><tbody>'
+        +write.map((w,i)=>'<tr><td class="n">'+(i+1)+'</td>'
+          +'<td class="w"><b>'+esc(w.word)+'</b>'+(ppPosKo1(w.pos)?' <i>'+esc(ppPosKo1(w.pos))+'</i>':'')+(w.example?'<div class="ex">'+ppWbBoldEx(w.example,w)+'</div>':'')+'</td>'
+          +'<td class="t"><span class="gray">'+esc(w.word)+'</span></td><td class="b"></td>'+(roomy?'<td class="b"></td>':'')
+          +'<td class="c"><span class="bx"></span><span class="bx"></span><span class="bx"></span></td>'
+          +'<td class="k">'+esc(w.ko||'')+'</td></tr>').join('')
+        +'</tbody></table>';
+    }
+    if(skim.length){
+      f+='<h2 class="ds-h ds-h2">'+P('ds.skim')+'</h2><div class="ds-skim">'
+        +skim.map(w=>'<div><b>'+esc(w.word)+'</b>'+(ppPosKo1(w.pos)?' <i>'+esc(ppPosKo1(w.pos))+'</i>':'')+'<span>'+esc(w.ko||'')+'</span></div>').join('')+'</div>';
+    }
+    pages.push('<section class="sheet ds-front" data-sid="'+esc(sh.sid)+'">'+head('ds.doc')+who+'<div class="ds-body">'+f+'</div>'+foot+'</section>');
+    // ── 뒷면
+    let b='';const ans=[];let total=0;
+    if(write.length){
+      const s=st();
+      b+='<h2 class="ds-h"><span class="ds-n">'+s+'</span>'+P('ds.s3')+'</h2><ol class="ds-q ds-two">'
+        +s3.map(w=>'<li><span class="m">'+esc(w.ko||'')+(ppPosKo1(w.pos)?' <i>'+esc(ppPosKo1(w.pos))+'</i>':'')+'</span><span class="a">'+esc(String(w.word).charAt(0))+'<u></u></span></li>').join('')+'</ol>';
+      ans.push({s,items:s3.map(w=>w.word)});total+=s3.length;
+    }
+    if(fillsS.length||(ui&&need.length)){
+      const s=fillsS.length?st():'';
+      b+='<h2 class="ds-h"'+(fillsS.length?'':' data-only="ui"')+'>'+(s?'<span class="ds-n">'+s+'</span>':'')+P('ds.s4')+'</h2><ol class="ds-q ds-fill">'
+        +fillsS.map(x=>'<li><div class="en">'+esc(x.b.text)+'</div><div class="ko">'+exkoCell(x.w,x.ko)+'</div></li>').join('')+'</ol>'
+        +(ui&&need.length?'<div class="ds-need"><div class="ds-need-h">예문 뜻이 없어 빠진 문장 — 뜻을 적으면 이 장에 들어가요 (인쇄에는 안 보여요)</div>'
+          +need.map(x=>'<div class="ds-need-r"><div class="en">'+esc(x.b.text)+'</div><div class="ko">'+exkoCell(x.w,'')+'</div></div>').join('')+'</div>':'');
+      if(fillsS.length){ans.push({s,items:fillsS.map(x=>x.b.answers.join(', '))});total+=fillsS.length;}
+    }
+    if(past.length){
+      const s=st();
+      b+='<h2 class="ds-h"><span class="ds-n">'+s+'</span>'+P('ds.s5')+'</h2><ol class="ds-q ds-two">'
+        +past.map(w=>'<li><span class="m">'+esc(w.ko||'')+(ppPosKo1(w.pos)?' <i>'+esc(ppPosKo1(w.pos))+'</i>':'')+'</span><span class="a"><u></u></span></li>').join('')+'</ol>';
+      ans.push({s,items:past.map(w=>w.word)});total+=past.length;
+    }
+    {const s=st();b+='<h2 class="ds-h"><span class="ds-n">'+s+'</span>'+P('ds.s6')+'</h2><div class="ds-lines"><i></i><i></i></div>';}
+    b+='<div class="ds-end"><div class="ds-retry"><div class="ds-retry-h">'+P('ds.retry')+'</div>'
+      +'<div class="ds-retry-r"><i></i><i></i><i></i><i></i></div><div class="ds-retry-r"><i></i><i></i><i></i><i></i></div><div class="ds-retry-r"><i></i><i></i><i></i><i></i></div></div>'
+      +'<div class="ds-score"><span>'+P('ds.score')+'</span><b data-pv="1"><u></u> / '+total+'</b></div></div>';
+    pages.push('<section class="sheet ds-back" data-sid="'+esc(sh.sid)+'">'+head('ds.doc')
+      +'<div class="ds-who2"><span>'+esc(sh.name||'')+'</span><span>'+esc(ppKoDate(sh.date))+'</span></div><div class="ds-body">'+b+'</div>'+foot+'</section>');
+    // ── 답지
+    answers.push('<section class="sheet ds-ans" data-sid="'+esc(sh.sid)+'">'+head('ds.ans')
+      +'<div class="ds-who2"><span>'+esc(sh.name||'')+'</span><span>'+esc(ppKoDate(sh.date))+'</span></div>'
+      +ans.map(a=>'<h2 class="ds-h"><span class="ds-n">'+a.s+'</span></h2><ol class="ds-q ds-ansl">'+a.items.map(t=>'<li>'+esc(t)+'</li>').join('')+'</ol>').join('')
+      +foot+'</section>');
+  });
+  const body=pages.concat(answers).map((p,i)=>i?p.replace('<section class="sheet','<section class="sheet ds-brk'):p).join('');
+  return '<!doctype html><html lang="ko"><head>'+ppPaperDocHead('단어 학습지',
+    '@page{size:A4 portrait;margin:12mm 13mm}'
+    +'*{box-sizing:border-box}body{margin:0;background:#fff;font-size:10pt;line-height:1.4;-webkit-print-color-adjust:exact;print-color-adjust:exact}'
+    +'.ds-brk{break-before:page;page-break-before:always}'
+    +'.pp-paper .who{margin:9pt 0 6pt}.pp-paper .who h1{font-size:17pt}'
+    +'.ds-who2{display:flex;justify-content:space-between;font-size:9pt;color:var(--sub);margin:6pt 0 2pt}'
+    +'.pp-paper h2.ds-h{font-size:10.5pt;margin:9pt 0 4pt;justify-content:flex-start;gap:6pt;font-family:'+PP_PAPER_SANS+';color:var(--ink);font-weight:400}'
+    +'.pp-paper h2.ds-h2{font-family:'+PP_PAPER_SERIF+';font-weight:600;color:var(--c)}'
+    +'.ds-n{font-family:'+PP_PAPER_SERIF+';font-weight:600;color:var(--c);white-space:nowrap}'
+    +'.ds-sub{font-size:10pt;margin:0 0 4pt;display:flex;gap:6pt}'
+    +'table.ds-w{width:100%;border-collapse:collapse;table-layout:fixed}'
+    +'.ds-w th{font-weight:600;font-size:8pt;color:var(--c);text-align:left;padding:2pt 4pt;border-top:1px solid var(--c);border-bottom:1px solid var(--c);white-space:nowrap}'
+    +'.ds-w td{vertical-align:top;padding:4pt 4pt;border-bottom:1px solid var(--line);height:17mm}'
+    +'.ds-w.ds-roomy td{height:24mm}'
+    +'.ds-w tbody tr:last-child td{border-bottom:1px solid var(--c)}'
+    +'.ds-w tr{break-inside:avoid}'
+    +'.ds-w .n{width:6mm;color:var(--mute);font-size:8.5pt;text-align:right}'
+    +'.ds-w .w{width:55mm}.ds-w .w b{font-size:12pt;font-weight:600}.ds-w .w i{font-style:normal;color:var(--sub);font-size:8.5pt}'
+    +'.ds-w .ex{font-size:8.5pt;color:var(--sub);margin-top:2pt;line-height:1.35}.ds-w .ex b{font-size:inherit;color:var(--ink)}'
+    +'.ds-w .t,.ds-w .b{width:30mm;border-left:1px solid var(--line)}'
+    +'.ds-w .gray{display:block;font-size:15pt;color:#C9C6BF;letter-spacing:.03em;padding-top:5pt}'
+    +'.ds-w td.t,.ds-w td.b{background-image:linear-gradient(var(--line),var(--line));background-size:100% 1px;background-position:0 70%;background-repeat:no-repeat}'
+    +'.ds-w .c{width:18mm;text-align:center;white-space:nowrap}.ds-w .c .bx{display:inline-block;width:3.6mm;height:3.6mm;margin:0 .3mm;vertical-align:middle}'
+    +'.ds-w .k{border-left:1.2px dashed var(--sub);font-size:9.5pt}'
+    +'.ds-skim{display:grid;grid-template-columns:1fr 1fr;gap:0 12pt;border-top:1px solid var(--line)}'
+    +'.ds-skim div{display:flex;gap:5pt;align-items:baseline;padding:3pt 0;border-bottom:1px solid var(--line);font-size:9.5pt}'
+    +'.ds-skim b{font-weight:600}.ds-skim i{font-style:normal;color:var(--sub);font-size:8.5pt}.ds-skim span{margin-left:auto;color:var(--ink)}'
+    +'ol.ds-q{margin:0;padding:0 0 0 18pt;font-size:10pt}'
+    +'.ds-two{display:grid;grid-template-columns:1fr 1fr;gap:5pt 14pt}'
+    +'.ds-two li{display:flex;gap:6pt;align-items:baseline;min-height:8mm}'
+    +'.ds-two .m{flex:1 1 auto}.ds-two .m i{font-style:normal;color:var(--sub);font-size:8.5pt}'
+    +'.ds-two .a{flex:0 0 36mm;display:flex;align-items:baseline;gap:2pt;font-size:11pt}.ds-two .a u{flex:1;border-bottom:1px solid var(--ink);height:6mm;text-decoration:none}'
+    +'.ds-fill li{margin-bottom:5pt}.ds-fill .en{font-size:10.5pt;line-height:1.6}.ds-fill .ko{font-size:9pt;color:var(--sub)}'
+    +'.ds-lines i{display:block;height:9mm;border-bottom:1px solid var(--line)}'
+    +'.ds-end{display:flex;gap:12pt;align-items:flex-end;margin-top:9pt}'
+    +'.ds-retry{flex:1}.ds-retry-h{font-size:9pt;color:var(--sub);margin-bottom:2pt}'
+    +'.ds-retry-r{display:grid;grid-template-columns:repeat(4,1fr);gap:6pt}.ds-retry-r i{display:block;height:8mm;border-bottom:1px solid var(--line)}'
+    +'.ds-score{flex:0 0 38mm;text-align:right;font-size:9.5pt;color:var(--sub)}.ds-score b{display:block;font-weight:600;font-size:14pt;color:var(--ink)}.ds-score u{display:inline-block;width:14mm;border-bottom:1px solid var(--ink);text-decoration:none}'
+    +'.ds-ansl{columns:3;column-gap:14pt}.ds-ansl li{break-inside:avoid;padding:2pt 0;font-size:10.5pt}'
+    +'.ds-need{margin-top:6pt;padding-top:4pt;border-top:1px dashed var(--line)}.ds-need-h{font-size:8.5pt;color:var(--sub)}.ds-need-r{margin:3pt 0}.ds-need-r .en{font-size:10pt}.ds-need-r .ko{font-size:9pt;color:var(--sub);min-height:1.3em;border-bottom:1px dotted var(--line)}'
+    +'@media screen{body{background:#F1EFEA;padding:18px}.sheet{background:#fff;width:210mm;min-height:297mm;padding:12mm 13mm;border:1px solid var(--line);margin:0 auto 18px}}')
+    +'</head><body class="pp-paper">'+body+'</body></html>';
+}
+// 학습지 미리 보기 — 앱 안 창 (정해진 글 · 예문 뜻을 눌러 고친다 · [교재에도 고치기])
+function _dsView(sheets){
+  const save=sh=>ppeDraftSet('wb_'+sh.sid+'_'+sh.date,sh.txt);
+  const shOf=el=>{const sec=el.closest&&el.closest('section.sheet');const id=sec&&sec.dataset.sid;return sheets.find(x=>x.sid===id)||sheets[0];};
+  ppPaperView({title:'단어 학습지 미리 보기 — '+_wbMD(sheets[0].date),
+    build:ui=>_dsPrintHtml(sheets,{ui}),
     ctxOf:el=>{const sh=shOf(el);return {sheet:sh.txt,save:()=>save(sh),repaint:ppvPaint};},
     onWord:el=>{const sh=shOf(el);const k=el.dataset.pw;const v=ppPaperClean(el.innerText);
       if(v===String(el.dataset.o||''))delete sh.txt[k];else sh.txt[k]=v;
