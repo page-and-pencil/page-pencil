@@ -1125,6 +1125,7 @@ function stopAllStudentMedia(){
   stopSpeak(); // 통합 정지: TTS + ElevenLabs 오디오 + WebAudio 구간 재생 + 진행 중 생성 취소
   document.querySelectorAll('audio').forEach(a=>{try{a.pause();}catch(e){}});
   if(typeof ppSongPause==='function')ppSongPause();   // 앱 안 유튜브도 멈춘다
+  if(typeof rsStopAll==='function')rsStopAll();       // 청독과 섀도잉 — 소리 · 녹음 · 마이크
 }
 const STU_TAB_ORDER=['st-home','st-vocab','st-library'];
 // 아이가 단어를 풀다가 [나가기] 를 눌러 바로 로그아웃되면, 다시 이름·PIN 을 넣어야 한다.
@@ -4490,6 +4491,7 @@ function renderStudentHome(sid){
   }
   setTimeout(()=>_vocabHwAutoCheck(sid).catch(()=>{}),400); // 이미 20개 채웠는데 미체크면 보정 (다른 기기 학습 등)
   if(typeof ppRevealScan==='function')ppRevealScan('#stu-hw-card .hw-check-card'); // 퀘스트 카드가 차례로 올라오게
+  if(typeof rsHomeHook==='function')rsHomeHook(sid);   // 청독과 섀도잉 — 열린 묶음이 있을 때만 카드 (readshadow.js)
 }
 function stuRdLogMore(){
   const m=document.getElementById('stu-rdlog-more');if(!m)return;

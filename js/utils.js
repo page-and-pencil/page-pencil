@@ -2852,6 +2852,7 @@ function ppLimitModal(m){
 }
 function closeM(id){
   if(id==='m-unit-read'&&typeof ppSongDestroy==='function')ppSongDestroy();   // 노래 플레이어 정리
+  if(id==='m-rs'&&typeof rsStopAll==='function')rsStopAll();                  // 청독과 섀도잉 — 뒤로 가기로 닫아도 소리 · 마이크를 놓는다
   const m=document.getElementById(id);
   if(m)m.style.display='none';
   document.getElementById('modal-overlay')?.classList.remove('open');

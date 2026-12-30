@@ -834,6 +834,7 @@ function renderSpRdlog(sid){
         </div>
       </div>`;}).join('')}
     </div>${logs.length>_spLogShow?`<div class="sp-more-row"><button type="button" class="pl-textbtn" onclick="_spLogShow+=50;renderSpRdlog('${sid}')">더 보기 (${logs.length-_spLogShow}건 남음)</button></div>`:''}`:'<div class="pl-row pl-row-static"><span class="pl-row-main"><span class="pl-row-t pl-muted">리딩로그 없음</span></span></div>'}`;
+  if(typeof rsTeacherLog==='function')rsTeacherLog(sid);   // 청독과 섀도잉 기록 — 있을 때만 맨 아래에 (readshadow.js)
 }
 // 읽은 원서 (2026-12-06 feat/orig-one) — 리딩앤으로 읽은 책 · 종이책 · 수업에서 읽은 책을 한 목록으로 (ppOrigReads)
 // 어디서 읽었는지는 줄 끝의 작은 글로만. 그 책의 리딩로그 사진이 있으면 [사진]
