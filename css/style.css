@@ -3995,6 +3995,8 @@ button.class-stu-chip{min-height:var(--h-btn);font-family:var(--fb);cursor:point
 .bk-find-i span{font-size:var(--fs-xs);color:var(--text-muted);}
 .bk-find-n{font-size:var(--fs-sm);color:var(--text-muted);padding:6px 4px;}
 .bk-find-f{display:flex;justify-content:flex-end;}
+.bk-find-more{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.bk-find-nu{color:var(--teal);text-decoration:underline;}
 /* [4] 자료에서 온 교재 */
 .tb-frombank{display:inline-block;font-size:var(--fs-xs);font-weight:700;color:var(--tealt);background:var(--tl);
   border-radius:var(--rpill);padding:0 7px;line-height:1.6;vertical-align:1px;}
