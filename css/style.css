@@ -5124,3 +5124,15 @@ html.pp-wordapp-off [data-wordapp]{display:none!important;}
 .rs-tlog{margin-top:16px;}
 .rs-tn{font-size:var(--fs-sm);color:var(--text-muted);font-weight:400;}
 .rs-ttable{width:100%;}
+/* 청독과 섀도잉 — 질문 (feat/read-quiz) */
+.rs-dim{opacity:.5;}
+.rs-qq{font-size:var(--fs-xl);line-height:1.5;color:var(--text);margin-top:8px;overflow-wrap:anywhere;}
+.rs-qko{font-size:var(--fs-base);}
+.rs-qopts{display:flex;flex-direction:column;gap:8px;margin-top:12px;}
+.rs-qo{display:block;width:100%;min-height:44px;padding:10px 14px;text-align:left;white-space:normal;overflow-wrap:anywhere;font:inherit;font-size:var(--fs-lg);color:var(--text);
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--r-ctl);cursor:pointer;}
+.rs-qo.on{background:var(--tl);border-color:var(--teal);color:var(--tealt);font-weight:600;}
+.rs-qwl{margin-top:12px;border-top:1px solid var(--border);}
+.rs-qw{padding:8px 2px;border-bottom:1px solid var(--border);min-width:0;}
+.rs-qwq{font-size:var(--fs-base);color:var(--text);overflow-wrap:anywhere;}
+.rs-qwa{font-size:var(--fs-md);color:var(--text-muted);margin-top:2px;overflow-wrap:anywhere;}

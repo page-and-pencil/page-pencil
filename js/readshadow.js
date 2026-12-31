@@ -16,6 +16,12 @@ const RS_SIGN_SEC=7200;                          // 서명 주소 유효 시간 
 const RS_MIN_KEY='pp_rs_min';                    // 하루 청독 시간(분) — 기기에 기억
 const RS_POS_KEY='pp_rs_pos';                    // 중간에 나간 자리 {sid,key,date,i,t} — 주소는 넣지 않는다
 const RS_WHATSNEW={date:'2026-12-30',title:'학생 화면에 청독과 섀도잉이 생겼어요. 열어 준 학생에게만 보여요.',where:'학생 화면 → 오늘',tab:'t-stu',go:['swTab','t-stu']};
+// 질문 (2026-12-31 feat/read-quiz) — 하루 순서는 청독 → 섀도잉 → 읽은 부분 질문. 80점부터 통과, 통과해야 다음 챕터로.
+// 질문은 묶음 자료의 qs 에서만 온다(코드 · 저장소에는 없다). qs 가 없는 범위는 예전과 똑같이 돈다.
+const RS_QUIZ_N=10;
+const RS_QUIZ_PASS=0.8;
+const RS_QZ_WHATSNEW={date:'2026-12-31',title:'청독과 섀도잉에 질문 10개가 생겼어요. 80점부터 통과이고, 통과해야 다음 챕터로 넘어가요.',where:'학생 화면 → 오늘',tab:'t-stu',go:['swTab','t-stu']};
+let _rsQz=null;          // 푸는 중인 질문 — 고른 답은 메모리에만(닫으면 버린다)
 let _rsMemo={};          // sid|날짜 → Promise<상태|null> (메모리에만)
 let _rsGone=false;       // 표가 없는 서버 — 이번 실행에서는 더 묻지 않는다
 let _rsSigned={};        // 버킷 경로 → {url, at} (메모리에만)
@@ -80,12 +86,69 @@ function rsCut(chs,from,targetSec){
   for(let k=1;from+k<=chs.length;k++){sum+=_rsSec(chs[from+k-1]);const d=Math.abs(sum-targetSec);if(d<bestD){bestD=d;best=k;}}
   return best;
 }
+// ── 질문 자료 — 꼴이 맞는 줄만 (q 있음 · 보기 2개 이상 · 정답 자리가 보기 안 · 챕터가 묶음에 있음) ──
+const _rsQsMemo=new WeakMap();
+function _rsQs(pack){
+  if(!pack||!Array.isArray(pack.qs)||!pack.qs.length)return [];
+  const c=_rsQsMemo.get(pack);if(c&&c.src===pack.qs)return c.list;
+  const ns=new Set((pack.ch||[]).map(x=>+x.n));
+  const list=[];
+  pack.qs.forEach((x,i)=>{
+    if(!x||typeof x.q!=='string'||!x.q.trim()||!Array.isArray(x.opts)||x.opts.length<2)return;
+    const a=+x.ans;if(!Number.isInteger(a)||a<0||a>=x.opts.length||!ns.has(+x.c))return;
+    list.push({id:String(x.id!=null&&x.id!==''?x.id:('c'+x.c+'#'+i)),c:+x.c,q:x.q,ko:typeof x.ko==='string'?x.ko:'',opts:x.opts.map(o=>String(o==null?'':o)),ans:a});
+  });
+  _rsQsMemo.set(pack,{src:pack.qs,list});
+  return list;
+}
+// 범위(from~to 챕터 번호)에 질문이 하나라도 있는가 — 넘어가기 · 동그라미 · 카드가 모두 이것 하나로 가른다
+function rsHasQs(pack,fromN,toN){
+  const qs=_rsQs(pack);if(!qs.length)return false;
+  const i0=pack.ch.findIndex(c=>+c.n===+fromN),i1=pack.ch.findIndex(c=>+c.n===+toN);
+  if(i0<0||i1<0)return false;
+  const ns=new Set(pack.ch.slice(Math.min(i0,i1),Math.max(i0,i1)+1).map(c=>+c.n));
+  return qs.some(q=>ns.has(q.c));
+}
+// 고정 난수 — 같은 씨앗이면 같은 차례
+function _rsRng(seed){
+  let h=2166136261>>>0;const s=String(seed);
+  for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)>>>0;}
+  return ()=>{h=(h+0x6D2B79F5)>>>0;let t=h;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return ((t^(t>>>14))>>>0)/4294967296;};
+}
+function _rsShuf(arr,rnd){const a=arr.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));const t=a[i];a[i]=a[j];a[j]=t;}return a;}
+// 오늘 질문 — 범위 챕터마다 고르게(몫 + 나머지는 앞 챕터부터), 모자란 챕터 몫은 다른 챕터가 채운다.
+// 그날 앞 시도에 나온 질문(seen)은 뒤로. 내는 차례는 챕터 차례, 챕터 안과 보기 차례는 씨앗으로 섞는다.
+function rsPickQs(pack,chs,seed,seen){
+  const ns=(chs||[]).map(c=>+c.n);
+  const qs=_rsQs(pack);
+  const rnd=_rsRng(seed);
+  const old=new Set(seen||[]);
+  const by=ns.map(n=>{const s=_rsShuf(qs.filter(q=>q.c===n),rnd);return s.filter(q=>!old.has(q.id)).concat(s.filter(q=>old.has(q.id)));});
+  const total=by.reduce((t,a)=>t+a.length,0);
+  const N=Math.min(RS_QUIZ_N,total);
+  if(!N)return [];
+  const k=ns.length,base=Math.floor(RS_QUIZ_N/k),rem=RS_QUIZ_N%k;
+  const want=by.map((a,i)=>Math.min(a.length,base+(i<rem?1:0)));
+  let left=N-want.reduce((t,x)=>t+x,0);
+  while(left>0){let moved=false;for(let i=0;i<k&&left>0;i++)if(want[i]<by[i].length){want[i]++;left--;moved=true;}if(!moved)break;}
+  const out=[];
+  by.forEach((a,i)=>{
+    _rsShuf(a.slice(0,want[i]),rnd).forEach(q=>{
+      const ord=_rsShuf(q.opts.map((_,j)=>j),rnd);
+      out.push({id:q.id,c:q.c,q:q.q,ko:q.ko,opts:ord.map(j=>q.opts[j]),ans:ord.indexOf(q.ans)});
+    });
+  });
+  return out;
+}
+// 그 줄을 '끝낸 줄' 로 셀까 — 질문이 있는 범위면 청독과 질문 통과 둘 다, 없으면 청독만 (예전 그대로)
+function _rsRowDone(pack,r){return !!(r&&r.listen&&(!rsHasQs(pack,r.from,r.to)||(r.quiz&&r.quiz.pass)));}
+
 // 오늘의 묶음과 범위 — 오늘 기록이 있으면 그 범위, 없으면 청독을 끝낸 마지막 챕터의 다음부터
 function rsPlan(st,today){
   today=today||ppToday();
   const nIdx=(p,n)=>p.ch.findIndex(c=>+c.n===+n);
   const rowsOf=p=>st.prog.filter(r=>r.pack===p.key);
-  const doneTo=p=>{let t=-1;rowsOf(p).filter(r=>r.listen&&r.date<today).forEach(r=>{const i=nIdx(p,r.to);if(i>t)t=i;});return t;};
+  const doneTo=p=>{let t=-1;rowsOf(p).filter(r=>r.date<today&&_rsRowDone(p,r)).forEach(r=>{const i=nIdx(p,r.to);if(i>t)t=i;});return t;};
   let pack=st.packs.find(p=>rowsOf(p).some(r=>r.date===today));
   if(!pack)pack=st.packs.find(p=>doneTo(p)<p.ch.length-1);
   if(!pack)return {wait:true};
@@ -102,8 +165,14 @@ function rsPlan(st,today){
   const chs=pack.ch.slice(from,to+1);
   const last=to===pack.ch.length-1;
   const nextPack=last?st.packs.find(p=>p!==pack&&doneTo(p)<p.ch.length-1):null;
+  // 질문 — 이 범위에 질문이 있을 때만. 지난 줄이 청독은 했고 질문을 통과하지 못했으면 '같은 곳부터 다시' 한 줄
+  const hasQ=rsHasQs(pack,chs[0].n,chs[chs.length-1].n);
+  const quiz=(row&&row.quiz)||null;
+  const past=rowsOf(pack).filter(r=>r.date<today).sort((a,b)=>String(b.date).localeCompare(String(a.date)))[0];
+  const again=hasQ&&!(quiz&&quiz.pass)&&!!(past&&past.listen&&rsHasQs(pack,past.from,past.to)&&!(past.quiz&&past.quiz.pass));
   return {pack,row,from,to,chs,sec:chs.reduce((s,c)=>s+_rsSec(c),0),listen:!!(row&&row.listen),shadow:!!(row&&row.shadow),
-    shadowN:(row&&row.shadowN)||0,last,waitAfter:last&&!nextPack,locked:!!row};
+    shadowN:(row&&row.shadowN)||0,last,waitAfter:last&&!nextPack,locked:!!row,
+    hasQ,quiz,quizPass:!!(quiz&&quiz.pass),again};
 }
 function rsLabel(P){
   if(!P||P.wait)return '';
@@ -116,7 +185,8 @@ function rsWeek(st,today){
   today=today||ppToday();
   const d=new Date(today+'T12:00:00');const mon=ppShiftDate(today,-((d.getDay()+6)%7));
   const days=Array.from({length:7},(_,i)=>ppShiftDate(mon,i));
-  const full=new Set(st.prog.filter(r=>r.listen&&r.shadow).map(r=>r.date));
+  // 질문이 있는 범위의 줄은 질문 통과까지 셋이 다 되어야 (없는 범위는 예전처럼 둘)
+  const full=new Set(st.prog.filter(r=>r.listen&&r.shadow&&(()=>{const p=st.packs.find(x=>x.key===r.pack);return !p||!rsHasQs(p,r.from,r.to)||!!(r.quiz&&r.quiz.pass);})()).map(r=>r.date));
   return {days,on:days.map(x=>full.has(x)),n:days.filter(x=>full.has(x)).length};
 }
 
@@ -148,20 +218,27 @@ function _rsCardHtml(st){
   const m=rsMinutes();
   const mins=[10,15,20,25,30,35,40,45].map(x=>'<option value="'+x+'"'+(x===m?' selected':'')+'>'+x+'분</option>').join('');
   const stLine='<div class="rs-st"><span class="rs-pill'+(P.listen?' on':'')+'">청독 '+(P.listen?'했어요':'아직')+'</span>'
-    +'<span class="rs-pill'+(P.shadow?' on':'')+'">섀도잉 '+(P.shadow?'했어요':(P.shadowN?P.shadowN+'문장':'아직'))+'</span></div>';
+    +'<span class="rs-pill'+(P.shadow?' on':'')+'">섀도잉 '+(P.shadow?'했어요':(P.shadowN?P.shadowN+'문장':'아직'))+'</span>'
+    +(P.hasQ?'<span class="rs-pill'+(P.quizPass?' on':'')+'">'+_rsE(_rsQzPill(P))+'</span>':'')+'</div>';
   const adj=P.locked?'':'<div class="rs-adj"><button type="button" class="btn bo bsm" onclick="rsAdjust(-1)">한 챕터 덜</button>'
     +'<button type="button" class="btn bo bsm" onclick="rsAdjust(1)">한 챕터 더</button>'
     +'<label class="rs-min">하루 청독 시간 <select class="filter-sel" aria-label="하루 청독 시간" onchange="rsSetMinutes(this.value)">'+mins+'</select></label></div>';
   return '<div class="rs-h">청독과 섀도잉</div>'
     +'<div class="rs-range">'+_rsE(rsLabel(P))+'</div>'
+    +(P.again?'<div class="rs-sub">'+RS_AGAIN+'</div>':'')
     +stLine
     +(P.last?'<div class="rs-sub">오늘 분량이 이 책의 마지막이에요.</div>':'')
-    +(P.last&&P.listen&&P.shadow&&P.waitAfter?'<div class="rs-sub">다음 책을 기다리는 중이에요.</div>':'')
+    +(P.last&&P.listen&&P.shadow&&(!P.hasQ||P.quizPass)&&P.waitAfter?'<div class="rs-sub">다음 책을 기다리는 중이에요.</div>':'')
     +adj
     +'<div class="rs-go"><button type="button" class="btn bt" onclick="rsOpen(currentStudentSid,\'listen\')">청독</button>'
-    +'<button type="button" class="btn bt" onclick="rsOpen(currentStudentSid,\'shadow\')">섀도잉</button></div>'
+    +'<button type="button" class="btn bt" onclick="rsOpen(currentStudentSid,\'shadow\')">섀도잉</button>'
+    +(P.hasQ?_rsQzBtn(P,'rsOpen(currentStudentSid,\'quiz\')'):'')+'</div>'
     +dots;
 }
+const RS_AGAIN='지난번 질문을 통과하지 못해서 같은 곳부터 다시 해요.';
+function _rsQzPill(P){const q=P.quiz;if(P.quizPass)return '질문 '+q.pct+'점 통과';if(q&&q.tries)return '질문 '+q.pct+'점, 다시';return '질문 아직';}
+// [질문] 단추 — 청독 전에는 흐리게(눌리기는 하고 '청독을 먼저 해요' 알림만)
+function _rsQzBtn(P,on){return '<button type="button" class="btn bt'+(P.listen?'':' rs-dim')+'"'+(P.listen?'':' aria-disabled="true"')+' onclick="'+on+'">질문</button>';}
 function rsAdjust(d){
   const sid=typeof currentStudentSid!=='undefined'?currentStudentSid:'';
   _rsLoad(sid).then(st=>{
@@ -197,11 +274,14 @@ async function rsOpen(sid,view){
   if(typeof ppSandbox==='function'&&ppSandbox())return;
   const st=await _rsLoad(sid);if(!st)return;
   const P=rsPlan(st);
+  // 청독 전의 [질문] — 화면은 그대로, 알림 한 줄만
+  if(view==='quiz'&&!P.wait&&P.hasQ&&!P.listen){if(typeof toast==='function')toast('청독을 먼저 해요');return;}
   _rsCur={sid,st,P};
   _rsModal();
   document.getElementById('rs-msub').textContent=P.wait?'':rsLabel(P);
   if(view==='listen'&&!P.wait)rsListen();
   else if(view==='shadow'&&!P.wait)rsShadow();
+  else if(view==='quiz'&&!P.wait&&P.hasQ)rsQuiz();
   else _rsHome();
   openM('m-rs');
 }
@@ -211,13 +291,17 @@ function _rsHome(){
   const P=_rsCur.P;
   if(P.wait){b.innerHTML='<div class="rs-sub">다음 책을 기다리는 중이에요.</div>';return;}
   b.innerHTML='<div class="rs-range">'+_rsE(rsLabel(P))+'</div>'
+    +(P.again?'<div class="rs-sub">'+RS_AGAIN+'</div>':'')
+    +(P.hasQ?'<div class="rs-st"><span class="rs-pill'+(P.quizPass?' on':'')+'">'+_rsE(_rsQzPill(P))+'</span></div>':'')
     +'<div class="rs-go"><button type="button" class="btn bt" onclick="rsListen()">청독'+(P.listen?' (했어요)':'')+'</button>'
-    +'<button type="button" class="btn bt" onclick="rsShadow()">섀도잉'+(P.shadow?' (했어요)':'')+'</button></div>';
+    +'<button type="button" class="btn bt" onclick="rsShadow()">섀도잉'+(P.shadow?' (했어요)':'')+'</button>'
+    +(P.hasQ?_rsQzBtn(P,'rsQuiz()'):'')+'</div>';
 }
 function rsClose(){rsStopAll();if(typeof closeM==='function')closeM('m-rs');_rsRefresh();}
 // 탭을 옮기거나 나가면 — 소리 · 녹음 · 마이크를 모두 놓는다 (stopAllStudentMedia · closeM 이 부른다)
 function rsStopAll(){
   _rsRunId++;
+  if(_rsQz&&!_rsQz.res)_rsQz=null;          // 풀다가 나가면 고른 답은 버린다 (시도 횟수에 세지 않는다)
   if(_rsL)_rsSavePos();
   ['rs-audio','rs-clip'].forEach(id=>{const a=document.getElementById(id);if(a){try{a.pause();}catch(e){}}});
   if(_rsL)_rsL.playing=false;
@@ -237,14 +321,16 @@ function _rsSavePos(){
   const t=(A&&A.currentTime)||L.lastT||0;
   try{localStorage.setItem(RS_POS_KEY,JSON.stringify({sid:_rsCur.sid,key:_rsCur.P.pack.key,date:ppToday(),i:L.i,t:Math.round(t*10)/10}));}catch(e){}
 }
-function rsListen(){
+function rsListen(re){
   if(!_rsCur||_rsCur.P.wait)return;
   rsStopAll();
   const P=_rsCur.P;
   const pos=_rsPos();
   const resume=pos&&pos.sid===_rsCur.sid&&pos.key===P.pack.key&&pos.date===ppToday()&&pos.i>=0&&pos.i<P.chs.length?pos:null;
   const A0=document.getElementById('rs-audio');if(A0)A0.dataset.src='';   // 다시 열면 주소를 다시 확인한다(메모리의 서명 주소가 살아 있으면 그대로)
-  _rsL={chs:P.chs,i:resume?resume.i:0,t:resume?resume.t:null,started:!!resume,playing:false,done:P.listen,retry:0,lastT:resume?resume.t:0,err:''};
+  // re: 질문을 통과하지 못해 [청독 다시 듣기] — 이미 들은 날이라 다시 들을 수 있게 열고, 끝나도 기록은 다시 쓰지 않는다
+  _rsL={chs:P.chs,i:resume?resume.i:0,t:resume?resume.t:null,started:!!resume,playing:false,done:re?false:P.listen,retry:0,lastT:resume?resume.t:0,err:''};
+  if(re)_rsL.re=true;
   _rsPaintListen();
 }
 function _rsElapsed(){
@@ -260,6 +346,7 @@ function _rsPaintListen(){
   if(L.done){
     b.innerHTML='<div class="rs-done">다 읽었어요</div><div class="rs-sub">오늘 음원은 '+rsDur(tot)+'였어요.</div>'
       +'<div class="rs-go"><button type="button" class="btn bt" onclick="rsShadow()">섀도잉 하러 가기</button>'
+      +(L.re&&_rsCur&&_rsCur.P.hasQ?'<button type="button" class="btn bt" onclick="rsQuiz()">질문 풀기</button>':'')
       +'<button type="button" class="btn bo" onclick="rsBackHome()">처음으로</button></div>';
     return;
   }
@@ -364,13 +451,14 @@ async function _rsFinishListen(){
   L.playing=false;L.done=true;
   try{localStorage.removeItem(RS_POS_KEY);}catch(e){}
   _rsPaintListen();
+  if(L.re)return;
   await _rsSave({listen:true});
 }
 function rsBackHome(){if(_rsCur){_rsCur.P=rsPlan(_rsCur.st);}_rsHome();}
 
 // ── 기록 — read_progress 에 학생마다 하루 한 줄 (logs 에는 쓰지 않는다) ──
 async function _rsSave(patch){
-  const C=_rsCur;if(!C||C.P.wait)return;
+  const C=_rsCur;if(!C||C.P.wait)return false;
   const today=ppToday(),P=C.P;
   const id=C.sid+'|'+today+'|'+P.pack.key;
   const old=C.st.prog.find(r=>r.id===id)||{};
@@ -381,7 +469,76 @@ async function _rsSave(patch){
     if(ok===false)throw new Error('blocked');
     C.st.prog=C.st.prog.filter(r=>r.id!==id).concat([Object.assign({id},row)]);
     C.P=rsPlan(C.st);
-  }catch(e){if(typeof toast==='function')toast('기록을 저장하지 못했어요. 잠시 뒤 다시 해 주세요.');}
+    return true;
+  }catch(e){if(typeof toast==='function')toast('기록을 저장하지 못했어요. 잠시 뒤 다시 해 주세요.');return false;}
+}
+
+// ── 질문 — 한 화면에 하나, 소리 없음. 정답 자리는 메모리에만 두고 채점 전에는 화면 · 속성에 적지 않는다 ──
+function rsQuiz(){
+  const C=_rsCur;if(!C||C.P.wait||!C.P.hasQ)return;
+  const P=C.P;
+  if(!P.listen){if(typeof toast==='function')toast('청독을 먼저 해요');return;}
+  rsStopAll();
+  const q=P.quiz||{};
+  if(q.pass){_rsQz={res:{n:q.n,ok:q.ok,pct:q.pct,pass:true,wrong:null},saved:true};_rsPaintQuiz();return;}   // 통과한 뒤에는 결과만
+  const tryN=(+q.tries||0)+1;
+  const list=rsPickQs(P.pack,P.chs,[C.sid,ppToday(),P.pack.key,tryN].join('|'),q.seen||[]);
+  if(!list.length)return;
+  _rsQz={list,i:0,pick:list.map(()=>-1),ko:false,tryN,res:null};
+  _rsPaintQuiz();
+}
+function _rsPaintQuiz(){
+  const b=document.getElementById('rs-body');const Z=_rsQz;if(!b||!Z)return;
+  if(Z.res){b.innerHTML=_rsQuizResHtml(Z);return;}
+  const x=Z.list[Z.i],n=Z.list.length,last=Z.i===n-1,picked=Z.pick[Z.i]>=0;
+  b.innerHTML='<div class="rs-sh-h">'+(Z.i+1)+' / '+n+'</div>'
+    +'<div class="rs-qq">'+_rsE(x.q)+'</div>'
+    +(x.ko?(Z.ko?'<div class="rs-ko rs-qko">'+_rsE(x.ko)+'</div>':'<div class="rs-ctl"><button type="button" class="btn bo bsm" onclick="rsQuizKo()">우리말로 보기</button></div>'):'')
+    +'<div class="rs-qopts">'+x.opts.map((o,k)=>'<button type="button" class="rs-qo'+(Z.pick[Z.i]===k?' on':'')+'" aria-pressed="'+(Z.pick[Z.i]===k?'true':'false')+'" onclick="rsQuizPick('+k+')">'+_rsE(o)+'</button>').join('')+'</div>'
+    +'<div class="rs-ctl"><button type="button" class="btn bo" onclick="rsQuizMove(-1)"'+(Z.i?'':' disabled')+'>이전</button>'
+    +(last?'<button type="button" class="btn bt" onclick="rsQuizGrade()"'+(picked?'':' disabled')+'>채점하기</button>'
+      :'<button type="button" class="btn bt" onclick="rsQuizMove(1)"'+(picked?'':' disabled')+'>다음</button>')+'</div>';
+}
+function rsQuizKo(){if(_rsQz&&!_rsQz.res){_rsQz.ko=true;_rsPaintQuiz();}}
+function rsQuizPick(k){const Z=_rsQz;if(!Z||Z.res)return;const x=Z.list[Z.i];if(!x||k<0||k>=x.opts.length)return;Z.pick[Z.i]=k;_rsPaintQuiz();}
+function rsQuizMove(d){
+  const Z=_rsQz;if(!Z||Z.res)return;
+  if(d>0&&Z.pick[Z.i]<0)return;
+  const i=Z.i+d;if(i<0||i>=Z.list.length)return;
+  Z.i=i;Z.ko=false;_rsPaintQuiz();
+}
+async function rsQuizGrade(){
+  const Z=_rsQz,C=_rsCur;if(!Z||Z.res||!C)return;
+  if(Z.pick.some(p=>p<0))return;
+  const n=Z.list.length;
+  const wrong=Z.list.map((x,i)=>({x,p:Z.pick[i]})).filter(w=>w.p!==w.x.ans);
+  const ok=n-wrong.length;
+  const pass=ok>=Math.ceil(n*RS_QUIZ_PASS);
+  const pct=Math.round(ok/n*100);
+  const old=(C.P.row&&C.P.row.quiz)||{};
+  const seen=[...new Set([...(old.seen||[]),...Z.list.map(x=>x.id)])];
+  const tries=(+old.tries||0)+1;
+  Z.quiz={n,ok,pct,pass,tries,first:old.first!=null?old.first:pct,wrong:wrong.map(w=>w.x.id),seen};
+  Z.res={n,ok,pct,pass,wrong};Z.saved=null;   // 저장하는 동안은 null
+  _rsPaintQuiz();
+  Z.saved=await _rsSave({quiz:Z.quiz});
+  if(_rsQz===Z)_rsPaintQuiz();
+}
+async function rsQuizResave(){const Z=_rsQz;if(!Z||!Z.res||Z.saved||!Z.quiz)return;Z.saved=await _rsSave({quiz:Z.quiz});if(_rsQz===Z)_rsPaintQuiz();}
+function _rsQuizResHtml(Z){
+  const R=Z.res;
+  let h='<div class="rs-done">'+R.ok+' / '+R.n+', '+R.pct+'점. '+(R.pass?'통과했어요.':'80점부터 통과예요.')+'</div>';
+  if(R.wrong&&R.wrong.length){
+    // 통과했으면 내 답과 정답까지, 통과 못 했으면 질문과 챕터만 (정답 글은 보여 주지 않는다)
+    h+='<div class="rs-qwl">'+R.wrong.map(w=>'<div class="rs-qw"><div class="rs-qwq">'+_rsE(w.x.q)+'</div>'
+      +(R.pass?'<div class="rs-qwa">내 답: '+_rsE(w.x.opts[w.p])+'</div><div class="rs-qwa">정답: '+_rsE(w.x.opts[w.x.ans])+'</div>'
+        :'<div class="rs-qwa">Ch.'+_rsE(w.x.c)+'</div>')+'</div>').join('')+'</div>';
+  }
+  if(Z.saved===false&&Z.quiz)h+='<div class="rs-err">기록을 저장하지 못했어요.</div><div class="rs-ctl"><button type="button" class="btn bt" onclick="rsQuizResave()">다시 저장</button></div>';
+  h+='<div class="rs-go">'
+    +(!R.pass&&Z.saved?'<button type="button" class="btn bo" onclick="rsListen(1)">청독 다시 듣기</button><button type="button" class="btn bt" onclick="rsQuiz()">다시 풀기</button>':'')
+    +'<button type="button" class="btn bo" onclick="rsBackHome()">처음으로</button></div>';
+  return h;
 }
 
 // ── 섀도잉 ──
@@ -415,7 +572,8 @@ function _rsPaintShadow(){
   if(S.finished){
     b.innerHTML='<div class="rs-done">오늘 섀도잉 끝</div><div class="rs-sub">문장 '+S.list.length+'개를 따라 말했어요.</div>'
       +(_rsCur&&!_rsCur.P.listen?'<div class="rs-sub">청독도 해야 오늘 동그라미가 채워져요.</div>':'')
-      +'<div class="rs-go"><button type="button" class="btn bo" onclick="rsBackHome()">처음으로</button></div>';
+      +'<div class="rs-go">'+(_rsCur&&_rsCur.P.hasQ&&!_rsCur.P.quizPass?_rsQzBtn(_rsCur.P,'rsQuiz()'):'')
+      +'<button type="button" class="btn bo" onclick="rsBackHome()">처음으로</button></div>';
     return;
   }
   const s=S.list[S.i],st=RS_STEPS[S.step];
@@ -539,21 +697,28 @@ function rsShStop(){
 
 // ── 선생님 화면 — 학생 상세의 리딩로그 아래, 읽기만 되는 목록 (기록이 없거나 표가 없으면 없다) ──
 let _rsTMemo={};
+// '90점' · '60점, 통과 못 함' · '—' — 두 번 이상 채점했으면 ' (2번, 처음 60점)'
+function _rsQzCell(q){
+  if(!q||!q.n)return '—';
+  return q.pct+'점'+(q.pass?'':', 통과 못 함')+((+q.tries||0)>=2?' ('+q.tries+'번, 처음 '+q.first+'점)':'');
+}
 async function rsTeacherLog(sid){
   try{
     if(!sid)return;
     if(!_rsTMemo[sid])_rsTMemo[sid]=_rsGet('read_progress?select=id,data&sid=eq.'+_rsQ(sid)+'&order=id.desc&limit=14');
     const rows=await _rsTMemo[sid];
     if(rows&&typeof PP_WHATSNEW!=='undefined'&&Array.isArray(PP_WHATSNEW)&&!PP_WHATSNEW.some(x=>x&&x.title===RS_WHATSNEW.title))PP_WHATSNEW.unshift(RS_WHATSNEW);   // 표가 생긴 서버에서만
+    if(rows&&typeof PP_WHATSNEW!=='undefined'&&Array.isArray(PP_WHATSNEW)&&!PP_WHATSNEW.some(x=>x&&x.title===RS_QZ_WHATSNEW.title))PP_WHATSNEW.unshift(RS_QZ_WHATSNEW);
     if(!rows||!rows.length)return;
     const el=document.getElementById('sp-rdlog');if(!el||typeof _spLogSid!=='undefined'&&_spLogSid!==sid)return;
     el.querySelector('.rs-tlog')?.remove();
     const D=rows.map(r=>r.data||{}).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))).slice(0,14);
     const box=document.createElement('div');box.className='rs-tlog pl-sec';
+    const hasQz=D.some(d=>d.quiz&&d.quiz.n);   // 질문 기록이 한 줄도 없으면 '질문' 열을 만들지 않는다 (예전 표 그대로)
     box.innerHTML='<div class="pl-head"><span>청독과 섀도잉</span><span class="rs-tn">최근 '+D.length+'줄</span></div>'
-      +'<table class="pl-table rs-ttable"><thead><tr><th>날짜</th><th>범위</th><th>청독</th><th>섀도잉</th></tr></thead><tbody>'
+      +'<table class="pl-table rs-ttable"><thead><tr><th>날짜</th><th>범위</th><th>청독</th><th>섀도잉</th>'+(hasQz?'<th>질문</th>':'')+'</tr></thead><tbody>'
       +D.map(d=>'<tr><td>'+_rsE(d.date||'')+'</td><td>'+_rsE((d.no!==''&&d.no!=null?d.no+'권 ':'')+'Ch.'+(d.from||'')+(d.to&&d.to!==d.from?'~'+d.to:''))+'</td>'
-        +'<td>'+(d.listen?'했어요':'—')+'</td><td>'+(d.shadowN?d.shadowN+'문장':'—')+'</td></tr>').join('')
+        +'<td>'+(d.listen?'했어요':'—')+'</td><td>'+(d.shadowN?d.shadowN+'문장':'—')+'</td>'+(hasQz?'<td>'+_rsE(_rsQzCell(d.quiz))+'</td>':'')+'</tr>').join('')
       +'</tbody></table>';
     el.appendChild(box);
   }catch(e){}

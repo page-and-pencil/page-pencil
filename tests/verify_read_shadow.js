@@ -1,5 +1,5 @@
 require('./_guard_assert');                 // 막음 장치 없이는 돌지 않는다
-// 청독과 섀도잉 (2026-12-30 feat/read-shadow) — 지어낸 묶음 · 지어낸 문장 · 코드로 만든 신호음만 쓴다.
+// 청독과 섀도잉 (2026-12-30 feat/read-shadow · 질문 2026-12-31 feat/read-quiz) — 지어낸 묶음 · 지어낸 문장 · 지어낸 질문 · 코드로 만든 신호음만 쓴다.
 // 서버 응답은 모두 가짜(표 · 서명 주소 · 음원). 책 문장 · 챕터 제목 · 음원 파일은 이 검사에도 없다.
 const path = require('path');
 const fs = require('fs');
@@ -54,6 +54,17 @@ const D = {
   read_packs: [{ id: PK, data: PACK }],
   read_progress: [],
 };
+// ── 질문이 있는 지어낸 묶음 (feat/read-quiz) — 챕터마다 질문 10개, Ch.2 만 4개. 꼴이 틀린 줄 넷은 버려져야 한다 ──
+const PACKQ = JSON.parse(JSON.stringify(PACK));
+PACKQ.qs = [];
+[1, 2, 3, 4].forEach(c => { for (let k = 1; k <= (c === 2 ? 4 : 10); k++) {
+  PACKQ.qs.push({ id: 'q' + c + '-' + k, c, q: '지어낸 질문 ' + c + '.' + k, ko: k === 10 ? '' : '지어낸 우리말 ' + c + '.' + k,
+    opts: ['Made up A ' + c + '.' + k, 'Made up B ' + c + '.' + k, 'Made up C ' + c + '.' + k, 'Made up D ' + c + '.' + k], ans: k % 4 });
+} });
+PACKQ.qs.push({ id: 'bad1', c: 1, q: '', opts: ['a', 'b'], ans: 0 }, { id: 'bad2', c: 1, q: '지어낸 나쁜 줄', opts: ['a'], ans: 0 },
+  { id: 'bad3', c: 1, q: '지어낸 나쁜 줄', opts: ['a', 'b'], ans: 2 }, { id: 'bad4', c: 9, q: '지어낸 나쁜 줄', opts: ['a', 'b'], ans: 0 });
+// 메인(efba29d, 질문을 넣기 전)의 readshadow.js — qs 가 없는 묶음에서 그리는 것이 한 글자도 다르지 않은지 견준다
+const OLD_RS = execSync('git show efba29d:js/readshadow.js', { cwd: ROOT, encoding: 'utf8' });
 let MODE = 'ok';                 // 'ok' | 'missing'(표 없음 404)
 const net = { rest: [], writes: [], sign: 0, signPaths: [], media: 0, upload: 0, cloud: 0 };
 const dead = new Set();          // 끝난 서명 주소(token)
@@ -183,7 +194,8 @@ function serveStorage(route) {
       rsBack10();
       const back = A.currentTime;
       // ch1 → ch2 는 같은 파일 — src 를 바꾸지 않고 이어진다
-      await new Promise(r => setTimeout(r, 1300));
+      // (고정 1.3초를 기다리면 음원이 늦게 시작하는 날 Ch.1 에 머문 채로 재서 흔들렸다 — Ch.2 에 들어설 때까지, 길어야 3초)
+      await new Promise(r => { const t0 = Date.now(); const h = setInterval(() => { if ((_rsL && _rsL.i >= 1) || Date.now() - t0 > 3000) { clearInterval(h); r(); } }, 40); });
       const inCh2 = { i: _rsL.i, src: A.dataset.src, swaps: srcSwaps };
       await new Promise(r => { const t0 = Date.now(); const h = setInterval(() => { if ((_rsL && _rsL.done) || Date.now() - t0 > 9000) { clearInterval(h); r(); } }, 100); });
       clearInterval(tick);
@@ -370,6 +382,315 @@ function serveStorage(route) {
       ok(w + 'px — 카드 · 청독 · 섀도잉 화면이 넘치지 않는다', m.card === '' && m.listen === '' && m.shadow === '' && m.docW, JSON.stringify(m));
       await o.ctx.close();
     }
+
+    // ── [10] 질문 (feat/read-quiz) ──
+    console.log('\n[10] 질문 — qs 없는 묶음은 메인과 같다 · 고르기 · 채점 · 넘어가기');
+    // (가) qs 가 없는 묶음 — 메인의 함수와 그린 결과를 견준다
+    D.read_progress = [];
+    {
+      const o = await open({ role: 'student', sid: 'rs-s1' });
+      const cmp = await o.page.evaluate(async OLD => {
+        const old = new Function(OLD + '\n;return {card:_rsCardHtml, plan:rsPlan, week:rsWeek, home:c=>{_rsCur=c;_rsHome();return document.getElementById("rs-body").innerHTML;}};')();
+        const st = await _rsLoad('rs-s1');
+        const T0 = ppToday(), y = ppShiftDate(T0, -1), y2 = ppShiftDate(T0, -2);
+        const cases = [
+          [],
+          [{ id: 'a', date: y, pack: 'rs-pack-1', from: 1, to: 3, listen: true, shadow: false, shadowN: 0 }],
+          [{ id: 'a', date: y, pack: 'rs-pack-1', from: 1, to: 3, listen: false, shadow: true, shadowN: 6 }],
+          [{ id: 'a', date: y2, pack: 'rs-pack-1', from: 1, to: 2, listen: true, shadow: true, shadowN: 4 }, { id: 'b', date: T0, pack: 'rs-pack-1', from: 3, to: 3, listen: true, shadow: true, shadowN: 2 }],
+          [{ id: 'a', date: y, pack: 'rs-pack-1', from: 1, to: 3, listen: true, shadow: true, shadowN: 6 }, { id: 'b', date: T0, pack: 'rs-pack-1', from: 4, to: 4, listen: true, shadow: true, shadowN: 2 }],
+          [{ id: 'a', date: y, pack: 'rs-pack-1', from: 1, to: 4, listen: true, shadow: true, shadowN: 6 }],
+        ];
+        const keep = st.prog; const diff = [];
+        await rsOpen('rs-s1');
+        cases.forEach((pr, i) => {
+          st.prog = pr;
+          const oP = old.plan(st), nP = rsPlan(st);
+          const pick = o => JSON.stringify(Object.keys(oP).reduce((m, k) => (m[k] = o[k], m), {}));
+          if (old.card(st) !== _rsCardHtml(st)) diff.push(i + ' card');
+          if (pick(oP) !== pick(nP)) diff.push(i + ' plan');
+          if (JSON.stringify(old.week(st)) !== JSON.stringify(rsWeek(st))) diff.push(i + ' week');
+          const oh = old.home({ sid: 'rs-s1', st, P: oP });
+          _rsCur = { sid: 'rs-s1', st, P: nP }; _rsHome();
+          if (oh !== document.getElementById('rs-body').innerHTML) diff.push(i + ' home');
+          if (nP.hasQ || /질문/.test(_rsCardHtml(st))) diff.push(i + ' q');
+        });
+        st.prog = keep; rsClose();
+        return { n: cases.length, diff };
+      }, OLD_RS);
+      ok('qs 없는 묶음 — 카드 · 첫 화면 · 넘어가기(rsPlan) · 이번 주 동그라미가 메인 함수와 한 글자도 같다 (경우 6가지 · 셋째 알약 · [질문] 없음)', cmp.diff.length === 0, JSON.stringify(cmp));
+      await o.ctx.close();
+    }
+    {
+      D.read_progress = [{ id: 'rs-s1|' + today + '|' + PK, sid: 'rs-s1', data: { date: today, pack: PK, no: 3, from: 1, to: 3, listen: true, shadow: true, shadowN: 6 } }];
+      const o = await open({ role: 'teacher' }, { width: 1440, height: 900 });
+      const t = await o.page.evaluate(async OLD => {
+        const old = new Function(OLD + '\n;return {tlog:rsTeacherLog};')();
+        renderSpRdlog('rs-s1'); await new Promise(r => setTimeout(r, 700));
+        const a = (document.querySelector('#sp-rdlog .rs-tlog') || {}).outerHTML || '';
+        document.querySelector('#sp-rdlog .rs-tlog')?.remove();
+        await old.tlog('rs-s1');
+        const b = (document.querySelector('#sp-rdlog .rs-tlog') || {}).outerHTML || '';
+        return { same: a && a === b, q: /질문/.test(a) };
+      }, OLD_RS);
+      ok("qs 없는 기록 — 선생님 표가 메인 함수와 같다 · '질문' 열 없음", t.same && !t.q, JSON.stringify(t));
+      await o.ctx.close();
+    }
+
+    // (나) 질문이 있는 묶음
+    D.read_packs = [{ id: PK, data: PACKQ }];
+    D.read_progress = [];
+    {
+      const { ctx, page } = await open({ role: 'student', sid: 'rs-s1' });
+      const pk = await page.evaluate(async () => {
+        const st = await _rsLoad('rs-s1'); const p = st.packs[0];
+        const cnt = (chs, seed) => { const l = rsPickQs(p, chs, seed || 'x', []); return chs.map(c => l.filter(q => q.c === +c.n).length); };
+        const ordOk = l => l.every((q, i) => !i || l[i - 1].c <= q.c);
+        const l3 = rsPickQs(p, p.ch.slice(0, 3), 's1', []);
+        const orig = Object.fromEntries(p.qs.map(q => [q.id, q]));
+        const ansOk = l3.every(q => q.opts[q.ans] === orig[q.id].opts[orig[q.id].ans] && q.opts.length === 4);
+        return { valid: _rsQs(p).length, c3: cnt(p.ch.slice(0, 3)), c1: cnt(p.ch.slice(0, 1)), c23: cnt(p.ch.slice(1, 3)), c2: cnt(p.ch.slice(1, 2)),
+          ord: ordOk(l3), ansOk, need4: Math.ceil(4 * RS_QUIZ_PASS), need10: Math.ceil(10 * RS_QUIZ_PASS),
+          same: JSON.stringify(rsPickQs(p, p.ch.slice(0, 3), 's1', [])) === JSON.stringify(l3), other: JSON.stringify(rsPickQs(p, p.ch.slice(0, 3), 's2', [])) !== JSON.stringify(l3),
+          has: [rsHasQs(p, 1, 3), rsHasQs(p, 2, 2)] };
+      });
+      ok('꼴이 틀린 질문 줄(q 없음 · 보기 1개 · 정답 자리 밖 · 없는 챕터)은 버린다 — 34개', pk.valid === 34, String(pk.valid));
+      ok('챕터마다 고르게 — 세 챕터 4·3·3 · 한 챕터 10 · 질문 4개 챕터가 낀 두 챕터 4+6 · 4개뿐인 범위는 4문항(통과 4개, ceil(3.2))',
+        pk.c3.join() === '4,3,3' && pk.c1.join() === '10' && pk.c23.join() === '4,6' && pk.c2.join() === '4' && pk.need4 === 4 && pk.need10 === 8, JSON.stringify(pk));
+      ok('내는 차례는 챕터 차례 · 보기를 섞어도 정답 글이 같다 · 같은 씨앗이면 같은 차례, 다른 씨앗이면 다르다', pk.ord && pk.ansOk && pk.same && pk.other, JSON.stringify({ ord: pk.ord, ans: pk.ansOk, same: pk.same, other: pk.other }));
+
+      // 청독 전의 [질문]
+      const pre = await page.evaluate(async () => {
+        renderStudentHome('rs-s1'); await new Promise(r => setTimeout(r, 700));
+        const card = document.getElementById('rs-card');
+        const btn = [...card.querySelectorAll('button')].find(b => b.textContent === '질문');
+        const calls = []; const o = window.toast; window.toast = m => { calls.push(m); return o(m); };
+        btn.click(); await new Promise(r => setTimeout(r, 400));
+        window.toast = o;
+        const m = document.getElementById('m-rs');
+        return { text: card.innerText.replace(/\s+/g, ' '), dim: btn.classList.contains('rs-dim'), open: !!(m && m.classList.contains('open') && m.style.display !== 'none'), calls };
+      });
+      ok("청독 전 — 카드에 '질문 아직' · [질문] 이 흐리고, 누르면 '청독을 먼저 해요' 알림만(화면은 그대로)", /질문 아직/.test(pre.text) && pre.dim && !pre.open && pre.calls.join() === '청독을 먼저 해요', JSON.stringify(pre));
+
+      // 청독을 끝내면 열린다 — 같은 시도는 같은 질문 · 같은 보기 차례, 닫으면 고른 답은 버린다
+      net.writes.length = 0;
+      const same = await page.evaluate(async () => {
+        await rsOpen('rs-s1', 'listen'); await rsListenDone(); await new Promise(r => setTimeout(r, 200)); rsClose();
+        await new Promise(r => setTimeout(r, 400));
+        const btn = [...document.querySelectorAll('#rs-card button')].find(b => b.textContent === '질문');
+        const dim = btn.classList.contains('rs-dim');
+        btn.click(); await new Promise(r => setTimeout(r, 300));
+        const snap = () => _rsQz.list.map(x => x.id + ':' + x.opts.join('/')).join('|');
+        const a = snap();
+        document.querySelectorAll('#rs-body .rs-qo')[1].click();
+        const nextOn = !([...document.querySelectorAll('#rs-body .rs-ctl button')].find(b => b.textContent === '다음') || {}).disabled;
+        rsClose(); const gone = _rsQz === null;
+        await rsOpen('rs-s1', 'quiz');
+        const b = snap();
+        const fresh = _rsQz.i === 0 && _rsQz.pick.every(p => p < 0);
+        const nextOff = !!([...document.querySelectorAll('#rs-body .rs-ctl button')].find(b => b.textContent === '다음') || {}).disabled;
+        // 정답 표시가 DOM 에 없다 — 보기 단추의 속성 · 클래스가 모두 같다 (onclick 의 자리 번호만 다르다)
+        const sig = [...document.querySelectorAll('#rs-body .rs-qo')].map(x => x.getAttributeNames().map(n => n + '=' + (n === 'onclick' ? x.getAttribute(n).replace(/\d+/, '#') : x.getAttribute(n))).join(' '));
+        const html = document.getElementById('m-rs').outerHTML;
+        const ls = Object.keys(localStorage).map(k => k + '=' + localStorage.getItem(k)).join(' ');
+        // 우리말로 보기 — 그 질문만, 다음 질문에서는 다시 가려진다
+        const koBtn = [...document.querySelectorAll('#rs-body button')].find(x => x.textContent === '우리말로 보기');
+        koBtn && koBtn.click();
+        const ko1 = !!document.querySelector('#rs-body .rs-qko') && /지어낸 우리말/.test(document.getElementById('rs-body').innerText);
+        document.querySelectorAll('#rs-body .rs-qo')[0].click(); rsQuizMove(1);
+        const ko2 = !document.querySelector('#rs-body .rs-qko');
+        const head = document.querySelector('#rs-body .rs-sh-h').textContent;
+        const qSize = parseFloat(getComputedStyle(document.querySelector('#rs-body .rs-qq')).fontSize);
+        rsClose();
+        return { dim, a, b, gone, fresh, nextOn, nextOff, sig: [...new Set(sig)], ansAttr: /data-ans|correct|data-ok/.test(html), lsQ: /q\d-\d/.test(ls), ko1, ko2, head, qSize };
+      });
+      const w0 = net.writes.filter(x => /^read_progress /.test(x));
+      ok('청독을 끝내면 [질문] 이 눌린다 (청독 기록 한 번)', !same.dim && w0.length === 1 && /"listen":true/.test(w0[0]), JSON.stringify(w0.map(x => x.slice(0, 100))));
+      ok('같은 시도를 닫았다 열면 같은 질문 · 같은 보기 차례 · 처음부터(고른 답은 버림)', same.a === same.b && same.gone && same.fresh, JSON.stringify({ gone: same.gone, fresh: same.fresh }));
+      ok('고르기 전에는 [다음] 이 눌리지 않고, 고르면 눌린다', same.nextOff && same.nextOn, JSON.stringify({ off: same.nextOff, on: same.nextOn }));
+      ok('채점 전 — 보기 단추의 속성 · 클래스가 모두 같다 · 정답 표시 속성 없음 · 기기 저장에 질문 없음', same.sig.length === 1 && !same.ansAttr && !same.lsQ, JSON.stringify(same.sig));
+      ok("'2 / 10' · 질문 글 18px 이상 · [우리말로 보기] 는 그 질문만(다음 질문에서는 가려짐)", same.head === '2 / 10' && same.qSize >= 18 && same.ko1 && same.ko2, JSON.stringify({ h: same.head, px: same.qSize, ko1: same.ko1, ko2: same.ko2 }));
+
+      // 7개 맞음 → 70점, 통과 못 함
+      net.writes.length = 0;
+      const answer = async n => page.evaluate(async n => {
+        for (let i = 0; i < _rsQz.list.length; i++) {
+          const x = _rsQz.list[i];
+          document.querySelectorAll('#rs-body .rs-qo')[i < n ? x.ans : (x.ans + 1) % x.opts.length].click();
+          [...document.querySelectorAll('#rs-body .rs-ctl button')].find(b => /^(다음|채점하기)$/.test(b.textContent)).click();
+        }
+        await new Promise(r => setTimeout(r, 500));
+        const wrong = _rsQz.list.slice(n).map(x => ({ q: x.q, right: x.opts[x.ans], mine: x.opts[(x.ans + 1) % x.opts.length], c: x.c }));
+        return { body: document.getElementById('rs-body').innerText, wrong, ids: _rsQz.list.map(x => x.id),
+          btns: [...document.querySelectorAll('#rs-body button')].map(b => b.textContent) };
+      }, n);
+      const r7 = await page.evaluate(async () => { await rsOpen('rs-s1', 'quiz'); return true; }) && await answer(7);
+      const w7 = net.writes.filter(x => /^read_progress /.test(x));
+      ok("7개 맞음 → '7 / 10, 70점. 80점부터 통과예요.' · 틀린 질문과 Ch. 표시만 · 정답 글 없음 · [청독 다시 듣기] [다시 풀기]",
+        /7 \/ 10, 70점\. 80점부터 통과예요\./.test(r7.body) && r7.wrong.every(w => r7.body.indexOf(w.q) >= 0 && r7.body.indexOf(w.right) < 0) && /Ch\.\d/.test(r7.body)
+        && r7.btns.includes('다시 풀기') && r7.btns.includes('청독 다시 듣기'), r7.body.replace(/\s+/g, ' ').slice(0, 220));
+      ok('채점 기록 한 번 — quiz.pass false · tries 1 · first 70 · 틀린 id 3개 · logs 0',
+        w7.length === 1 && /"pass":false/.test(w7[0]) && /"tries":1/.test(w7[0]) && /"first":70/.test(w7[0]) && !net.writes.some(x => /^logs /.test(x)), JSON.stringify(w7.map(x => x.slice(0, 300))));
+      const card7 = await page.evaluate(async () => { rsClose(); await new Promise(r => setTimeout(r, 400)); return (document.getElementById('rs-card') || {}).innerText || ''; });
+      ok("카드 — '질문 70점, 다시'", /질문 70점, 다시/.test(card7), card7.replace(/\s+/g, ' ').slice(0, 160));
+
+      // 다시 풀기 — 앞에 안 나온 질문이 먼저, 8개 맞음 → 통과
+      net.writes.length = 0;
+      const again = await page.evaluate(async ids0 => {
+        await rsOpen('rs-s1', 'quiz');
+        const by = {}; _rsQz.list.forEach(x => { (by[x.c] = by[x.c] || []).push(x.id); });
+        const st = _rsCur.st; const p = st.packs[0];
+        // Ch.1 · Ch.3 은 질문이 넉넉해 모두 새 질문, Ch.2 는 4개뿐이라 앞에 안 나온 1개가 먼저 들어간다
+        const unseen2 = p.qs.filter(q => q.c === 2 && ids0.indexOf(q.id) < 0).map(q => q.id);
+        return { newOnly13: [...(by[1] || []), ...(by[3] || [])].every(id => ids0.indexOf(id) < 0), has2: unseen2.every(id => (by[2] || []).includes(id)), tryN: _rsQz.tryN, n: _rsQz.list.length };
+      }, r7.ids);
+      ok('[다시 풀기] — 시도 2 · 그날 앞에 안 나온 질문이 먼저 (모자라면 나온 질문으로 채움)', again.newOnly13 && again.has2 && again.tryN === 2 && again.n === 10, JSON.stringify(again));
+      const r8 = await answer(8);
+      const w8 = net.writes.filter(x => /^read_progress /.test(x));
+      ok("8개 맞음 → '8 / 10, 80점. 통과했어요.' · 틀린 질문에 내 답과 정답 · [다시 풀기] 없음",
+        /8 \/ 10, 80점\. 통과했어요\./.test(r8.body) && r8.wrong.every(w => r8.body.indexOf(w.right) >= 0 && r8.body.indexOf(w.mine) >= 0) && !r8.btns.includes('다시 풀기'), r8.body.replace(/\s+/g, ' ').slice(0, 260));
+      let row8 = {}; try { row8 = JSON.parse(w8[0] ? w8[0].slice(w8[0].indexOf(' ') + 1) : '{}'); } catch (e) { row8 = { cut: true }; }
+      const dq = (D.read_progress.find(x => x.id === 'rs-s1|' + today + '|' + PK) || {}).data || {};
+      ok('채점 기록 한 번 — pass true · tries 2 · first 70 · 줄의 listen · shadow · shadowN · from · to 그대로',
+        w8.length === 1 && dq.quiz && dq.quiz.pass === true && dq.quiz.tries === 2 && dq.quiz.first === 70 && dq.quiz.pct === 80 && dq.listen === true && dq.shadow === false && dq.shadowN === 0 && dq.from === 1 && dq.to === 3
+        && dq.quiz.seen.length >= 10 && dq.quiz.wrong.length === 2, JSON.stringify(dq).slice(0, 300));
+      const after = await page.evaluate(async () => {
+        rsClose(); await rsOpen('rs-s1', 'quiz');
+        const body = document.getElementById('rs-body').innerText;
+        const btns = [...document.querySelectorAll('#rs-body button')].map(b => b.textContent);
+        rsClose(); await new Promise(r => setTimeout(r, 400));
+        return { body, btns, card: (document.getElementById('rs-card') || {}).innerText || '' };
+      });
+      ok("통과한 뒤 [질문] → 결과만('80점. 통과했어요.', [다시 풀기] 없음) · 카드 '질문 80점 통과'", /80점\. 통과했어요\./.test(after.body) && !after.btns.includes('다시 풀기') && /질문 80점 통과/.test(after.card), JSON.stringify(after).slice(0, 260));
+
+      // 넘어가기 · 이번 주 동그라미 · 마지막 범위
+      const fl = await page.evaluate(async () => {
+        const st = await _rsLoad('rs-s1'); const keep = st.prog;
+        const T0 = ppToday(), y = ppShiftDate(T0, -1);
+        const row = (d, f, t, o) => Object.assign({ id: d + f, date: d, pack: 'rs-pack-1', from: f, to: t, listen: true, shadow: true, shadowN: 6 }, o || {});
+        const out = {};
+        st.prog = [row(y, 1, 3, { quiz: { n: 10, ok: 6, pct: 60, pass: false, tries: 1, first: 60 } })];
+        let P = rsPlan(st); out.failFrom = P.from; out.failLine = /지난번 질문을 통과하지 못해서 같은 곳부터 다시 해요\./.test(_rsCardHtml(st));
+        await rsOpen('rs-s1'); out.homeLine = /지난번 질문을 통과하지 못해서/.test(document.getElementById('rs-body').innerText); rsClose();
+        st.prog = [row(y, 1, 3, { quiz: { n: 10, ok: 9, pct: 90, pass: true, tries: 1, first: 90 } })];
+        P = rsPlan(st); out.passFrom = P.from; out.passLine = /지난번 질문을/.test(_rsCardHtml(st));
+        st.prog = [row(T0, 1, 3)]; out.dotOff = rsWeek(st).n;
+        st.prog = [row(T0, 1, 3, { quiz: { n: 10, ok: 8, pct: 80, pass: true, tries: 1, first: 80 } })]; out.dotOn = rsWeek(st).n;
+        st.prog = [row(y, 1, 3, { quiz: { pass: true, n: 10, ok: 10, pct: 100, tries: 1, first: 100 } }), row(T0, 4, 4)];
+        out.lastNoPass = /다음 책을 기다리는 중이에요/.test(_rsCardHtml(st));
+        st.prog = [row(ppShiftDate(T0, -2), 1, 3, { quiz: { pass: true, n: 10, ok: 10, pct: 100, tries: 1, first: 100 } }), row(y, 4, 4, { quiz: { pass: false, n: 10, ok: 5, pct: 50, tries: 1, first: 50 } })];
+        P = rsPlan(st); out.lastFail = { wait: !!P.wait, from: P.from };
+        st.prog = [row(ppShiftDate(T0, -2), 1, 3, { quiz: { pass: true, n: 10, ok: 10, pct: 100, tries: 1, first: 100 } }), row(y, 4, 4, { quiz: { pass: true, n: 10, ok: 9, pct: 90, tries: 1, first: 90 } })];
+        P = rsPlan(st); out.lastPass = !!P.wait;
+        st.prog = keep;
+        return out;
+      });
+      ok("넘어가기 — 어제 청독은 했고 질문 통과 못 함 → 오늘도 Ch.1 부터 · 카드와 첫 화면에 '지난번 질문을 통과하지 못해서 같은 곳부터 다시 해요.'",
+        fl.failFrom === 0 && fl.failLine && fl.homeLine, JSON.stringify(fl));
+      ok('넘어가기 — 어제 통과 → 다음 챕터(Ch.4)부터 · 그 줄 없음', fl.passFrom === 3 && !fl.passLine, JSON.stringify(fl));
+      ok('이번 주 동그라미 — 질문 있는 범위에서 청독 · 섀도잉만 한 날은 꺼짐, 통과하면 켜짐', fl.dotOff === 0 && fl.dotOn === 1, JSON.stringify({ off: fl.dotOff, on: fl.dotOn }));
+      ok("책의 마지막 범위 — 통과 전에는 '다음 책을 기다리는 중' 이 아니고, 통과 못 한 다음 날은 Ch.4 다시, 통과하면 기다림", !fl.lastNoPass && !fl.lastFail.wait && fl.lastFail.from === 3 && fl.lastPass, JSON.stringify(fl));
+
+      // 범위 전체가 4문항 — 3개 맞음은 통과 못 함(ceil(3.2)=4)
+      net.writes.length = 0;
+      const r4 = await page.evaluate(async () => {
+        const st = await _rsLoad('rs-s1'); const keep = st.prog;
+        st.prog = [{ id: 'z', date: ppToday(), pack: 'rs-pack-1', from: 2, to: 2, listen: true, shadow: false, shadowN: 0 }];
+        await rsOpen('rs-s1', 'quiz');
+        const n = _rsQz.list.length;
+        for (let i = 0; i < n; i++) { const x = _rsQz.list[i]; rsQuizPick(i < 3 ? x.ans : (x.ans + 1) % 4); if (i < n - 1) rsQuizMove(1); }
+        await rsQuizGrade();
+        const body = document.getElementById('rs-body').innerText;
+        rsClose(); st.prog = keep;
+        return { n, body };
+      });
+      ok("범위에 질문이 4개뿐 → 4문항 · 3개 맞음은 '3 / 4, 75점. 80점부터 통과예요.'", r4.n === 4 && /3 \/ 4, 75점\. 80점부터 통과예요\./.test(r4.body), r4.body.replace(/\s+/g, ' ').slice(0, 120));
+
+      // 저장 실패 — 결과 그대로 · [다시 저장] → 같은 값으로 한 번 더
+      const sv = await page.evaluate(async () => {
+        const st = await _rsLoad('rs-s1'); const keep = st.prog;
+        st.prog = [{ id: 'z2', date: ppToday(), pack: 'rs-pack-1', from: 1, to: 1, listen: true, shadow: false, shadowN: 0 }];
+        await rsOpen('rs-s1', 'quiz');
+        const o = window.supaUpsert; let calls = []; let fail = true;
+        window.supaUpsert = async (t, id, row) => { calls.push(JSON.stringify(row.quiz)); if (fail) throw new Error('down'); return true; };
+        for (let i = 0; i < _rsQz.list.length; i++) { const x = _rsQz.list[i]; rsQuizPick(x.ans); if (i < _rsQz.list.length - 1) rsQuizMove(1); }
+        await rsQuizGrade();
+        const b1 = document.getElementById('rs-body').innerText;
+        fail = false;
+        [...document.querySelectorAll('#rs-body button')].find(b => b.textContent === '다시 저장').click();
+        await new Promise(r => setTimeout(r, 300));
+        const b2 = document.getElementById('rs-body').innerText;
+        window.supaUpsert = o; rsClose(); st.prog = keep;
+        return { b1, b2, calls };
+      });
+      ok('저장 실패 — 결과 화면 그대로 · [다시 저장] → 같은 값으로 한 번 더 · 저장되면 단추가 사라진다',
+        /10 \/ 10, 100점\. 통과했어요\./.test(sv.b1) && /다시 저장/.test(sv.b1) && sv.calls.length === 2 && sv.calls[0] === sv.calls[1] && !/다시 저장/.test(sv.b2), JSON.stringify(sv).slice(0, 300));
+
+      // 체험 모드 — 카드 없음 · 요청 없음
+      const sb = await page.evaluate(async () => {
+        const o = window.ppSandbox; window.ppSandbox = () => true;
+        document.getElementById('rs-card')?.remove();
+        await rsHomeHook('rs-s1'); await rsOpen('rs-s1', 'quiz'); await new Promise(r => setTimeout(r, 300));
+        const m = document.getElementById('m-rs');
+        const out = { card: !!document.getElementById('rs-card'), open: !!(m && m.classList.contains('open') && m.style.display !== 'none') };   // closeM 은 display 만 끈다
+        window.ppSandbox = o;
+        return out;
+      });
+      ok('체험 모드 — 카드 없음 · 질문 화면도 열리지 않는다', !sb.card && !sb.open, JSON.stringify(sb));
+      await ctx.close();
+    }
+
+    // (다) 화면 — 320 · 390 · 1440 에서 질문 화면 · 결과 화면
+    for (const w of [320, 390, 1440]) {
+      D.read_progress = [{ id: 'rs-s1|' + today + '|' + PK, sid: 'rs-s1', data: { date: today, pack: PK, no: 3, from: 1, to: 3, listen: true, shadow: true, shadowN: 6 } }];
+      const o = await open({ role: 'student', sid: 'rs-s1' }, { width: w, height: 800 });
+      const m = await o.page.evaluate(async () => {
+        const over = sel => { const el = document.querySelector(sel); if (!el) return 'none'; const bad = [...el.querySelectorAll('*')].filter(x => { const r = x.getBoundingClientRect(); return r.width && (r.right > window.innerWidth + 1 || r.left < -1); }); return bad.length ? bad.slice(0, 3).map(x => x.className || x.tagName).join(',') : ''; };
+        renderStudentHome('rs-s1'); await new Promise(r => setTimeout(r, 700));
+        const res = { card: over('#rs-card') };
+        await rsOpen('rs-s1', 'quiz'); await new Promise(r => setTimeout(r, 200));
+        res.quiz = over('#m-rs .mdl');
+        res.small = [...document.querySelectorAll('#rs-body .rs-qo')].filter(b => b.getBoundingClientRect().height < 44).length;
+        res.nOpt = document.querySelectorAll('#rs-body .rs-qo').length;
+        for (let i = 0; i < _rsQz.list.length; i++) { const x = _rsQz.list[i]; rsQuizPick(i < 5 ? x.ans : (x.ans + 1) % 4); if (i < _rsQz.list.length - 1) rsQuizMove(1); }
+        await rsQuizGrade(); await new Promise(r => setTimeout(r, 200));
+        res.result = over('#m-rs .mdl');
+        res.docW = document.documentElement.scrollWidth <= window.innerWidth + 1;
+        rsClose();
+        return res;
+      });
+      ok(w + 'px — 카드 · 질문 화면 · 결과 화면이 넘치지 않는다 · 44px 미만 보기 단추 0', m.card === '' && m.quiz === '' && m.result === '' && m.small === 0 && m.nOpt === 4 && m.docW, JSON.stringify(m));
+      await o.ctx.close();
+    }
+
+    // (라) 선생님 표 · 새 기능 줄
+    D.read_progress = [
+      { id: 'rs-s1|' + shift(today, -1) + '|' + PK, sid: 'rs-s1', data: { date: shift(today, -1), pack: PK, no: 3, from: 1, to: 3, listen: true, shadow: true, shadowN: 6, quiz: { n: 10, ok: 6, pct: 60, pass: false, tries: 1, first: 60 } } },
+      { id: 'rs-s1|' + today + '|' + PK, sid: 'rs-s1', data: { date: today, pack: PK, no: 3, from: 1, to: 3, listen: true, shadow: true, shadowN: 6, quiz: { n: 10, ok: 8, pct: 80, pass: true, tries: 2, first: 70 } } },
+      { id: 'rs-s2|' + today + '|' + PK, sid: 'rs-s2', data: { date: today, pack: PK, no: 3, from: 1, to: 2, listen: true, shadow: false, shadowN: 0 } },
+    ];
+    {
+      const o = await open({ role: 'teacher' }, { width: 1440, height: 900 });
+      const t = await o.page.evaluate(async () => {
+        const out = {};
+        for (const sid of ['rs-s1', 'rs-s2']) { renderSpRdlog(sid); await new Promise(r => setTimeout(r, 700)); const b = document.querySelector('#sp-rdlog .rs-tlog'); out[sid] = b ? b.innerText.replace(/\s+/g, ' ') : ''; out[sid + 'th'] = b ? [...b.querySelectorAll('th')].map(x => x.textContent) : []; }
+        out.wn = PP_WHATSNEW.filter(x => /질문 10개가 생겼어요/.test(x.title)).length;
+        out.wnOld = PP_WHATSNEW.some(x => /학생 화면에 청독과 섀도잉이 생겼어요/.test(x.title));
+        out.bk = PP_WHATSNEW.some(x => /^다른 교재 찾기/.test(x.title));
+        return out;
+      });
+      ok("선생님 표 — '질문' 열 · '80점 (2번, 처음 70점)' · '60점, 통과 못 함'", t['rs-s1th'].includes('질문') && /80점 \(2번, 처음 70점\)/.test(t['rs-s1']) && /60점, 통과 못 함/.test(t['rs-s1']), t['rs-s1']);
+      ok('질문 기록이 없는 학생 — 열이 없다(예전 표 그대로)', t['rs-s2th'].length === 4 && !t['rs-s2th'].includes('질문'), JSON.stringify(t['rs-s2th']));
+      ok('새 기능 줄 — 표가 답하면 한 줄 · 청독과 섀도잉 줄 · 다른 교재 찾기 줄은 그대로', t.wn === 1 && t.wnOld && t.bk, JSON.stringify({ wn: t.wn, old: t.wnOld, bk: t.bk }));
+      await o.ctx.close();
+      MODE = 'missing';
+      const o2 = await open({ role: 'teacher' }, { width: 1440, height: 900 });
+      const t2 = await o2.page.evaluate(async () => { renderSpRdlog('rs-s1'); await new Promise(r => setTimeout(r, 600)); return PP_WHATSNEW.some(x => /질문 10개가 생겼어요/.test(x.title)); });
+      ok('표가 없는 서버(404) — 질문 새 기능 줄 없음', !t2, String(t2));
+      await o2.ctx.close();
+      MODE = 'ok';
+    }
+    D.read_packs = [{ id: PK, data: PACK }];
 
     // ── [9] 저장소 — SQL · 책 자료 ──
     console.log('\n[9] 저장소');
