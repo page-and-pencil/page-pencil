@@ -4116,6 +4116,92 @@ function bookIsRecurHw(sid,book){
     return (a.schedule||[]).some(s=>_hwKeyNorm(s.book)===b);
   });
 }
+// ── 교재 찾기 하나 (2026-12-31) — '다른 교재 찾기…' 칸과 글자로 치는 교재 칸(datalist)이 같이 쓴다 ──
+// 예전엔 저장된 순서대로 20개에서 멈춰서 '천일문' 74권 가운데 47번째인 STARTER 1 이 끝내 안 나왔다.
+// 이제 다 모은 뒤 줄 세운다. 붙여 써도(천일문STARTER) · 한글로 써도(스타터) 찾는다.
+const PP_BOOK_READ={'스타터':'starter','그래머':'grammar','리딩':'reading','리스닝':'listening','라이팅':'writing',
+  '보카':'voca','센텐스':'sentence','베이직':'basic','인트로':'intro','에센셜':'essential','마스터':'master',
+  '레벨':'level','스마트':'smart','링크':'link','워크북':'workbook','파닉스':'phonics'};
+const _BK_READ_PAIRS=(()=>{const o=[];for(const k in PP_BOOK_READ){o.push([k,PP_BOOK_READ[k]]);o.push([PP_BOOK_READ[k],k]);}
+  return o.sort((a,b)=>b[0].length-a[0].length);})();
+function _bkNs(s){return String(s||'').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu,'');}
+// 낱말 하나의 비교 꼴들 — 원래 꼴 + 읽기표로 바꾼 꼴 (한→영, 영→한)
+function _bkVariants(w){
+  const out=[w];
+  for(const dir of [0,1]){
+    let s=w,ch=false;
+    for(const [a,b] of _BK_READ_PAIRS){
+      if(/[a-z]/.test(a)!==(dir===1))continue;   // dir 0: 한글 → 영어, dir 1: 영어 → 한글
+      if(s.indexOf(a)>=0){s=s.split(a).join(b);ch=true;}
+    }
+    if(ch&&out.indexOf(s)<0)out.push(s);
+  }
+  return out;
+}
+const _bkSC=new WeakMap();   // 책마다 비교 꼴은 한 번만 짓는다 (제목·시리즈·출판사·짧은 이름이 바뀌면 다시)
+function _bkKey(b){
+  let c=_bkSC.get(b);
+  if(c&&c.t===b.title&&c.s===b.series&&c.p===b.publisher&&c.n===b.nick)return c;
+  const title=String(b.title||'');
+  c={t:b.title,s:b.series,p:b.publisher,n:b.nick,
+    ns:_bkNs([title,b.series,b.publisher,b.nick].filter(Boolean).join(' ')),
+    tns:_bkNs(title),tlen:title.length,
+    nat:title.toLowerCase().replace(/\d+/g,d=>d.padStart(8,'0')),   // 제목 자연 순서 꼴 (1 < 2 < 10) — 한글은 글자 번호가 가나다 순
+    nums:new Set(title.match(/\d+(?:\.\d+)*/g)||[]),
+    oop:/절판|구판/.test(title)||!!b.outOfPrint};
+  _bkSC.set(b,c);
+  return c;
+}
+// 비교 꼴을 미리 지어 둔다 — 3,200권이면 20~50ms 라 첫 글자 치기 전에 (찾기 칸을 열 때 · datalist 를 채울 때)
+// 제목 자연 순서도 여기서 한 번 매겨 둔다(og 같은 묶음끼리는 숫자만 비교) — 찾을 때 줄 세우기가 가벼워진다
+let _bkOg=0;
+function ppBookSearchWarm(pool){
+  pool=pool||(typeof _cache!=='undefined'&&_cache.globalTextbooks)||[];
+  const ks=[];
+  for(const b of pool)if(b&&!b._deleted)ks.push(_bkKey(b));
+  ks.sort((x,y)=>x.nat<y.nat?-1:x.nat>y.nat?1:0);
+  const g=++_bkOg;
+  ks.forEach((k,i)=>{k.og=g;k.ord=i;});
+  ppBookSearch('a',{pool:pool.slice(0,300),our:new Set()});   // 첫 글자 때 느리지 않게 한 번 돌려 둔다 (결과는 버림)
+}
+function _bkHasUnits(b){const u=b&&b.units;if(!u||typeof u!=='object')return false;for(const k in u)return true;return false;}
+// q: 친 글, o.pool: 후보(없으면 교재 DB 전체), o.area: 이 줄의 영역(어법 등 · 모르면 비움),
+// o.needUnits: 단원 있는 책만 고르는 칸, o.skip: 빼고 셀 책(fn) · o.our: 우리 교재 id Set
+// → {hits:[줄 세운 전부], noUnits:[단원이 없어 뺀 책]}
+function ppBookSearch(q,o){
+  o=o||{};
+  const res={hits:[],noUnits:[]};
+  const words=String(q||'').toLowerCase().split(/\s+/).map(_bkNs).filter(Boolean);
+  if(!words.length)return res;
+  const whole=_bkNs(q);
+  const wv=words.map(_bkVariants),qv=_bkVariants(whole);
+  const numW=words.filter(w=>/^\d+(?:\.\d+)*$/.test(w));
+  const pool=o.pool||(typeof _cache!=='undefined'&&_cache.globalTextbooks)||[];
+  const our=o.our||((typeof ppOurBookIds==='function')?ppOurBookIds():null);
+  const area=o.area||'',skip=o.skip;
+  const rows=[];
+  for(const b of pool){
+    if(!b||b._deleted)continue;
+    if(skip&&skip(b))continue;
+    const k=_bkKey(b);
+    let ok=true;
+    for(const vs of wv){let f=false;for(const v of vs){if(k.ns.indexOf(v)>=0){f=true;break;}}if(!f){ok=false;break;}}
+    if(!ok){   // 낱말마다 안 맞아도 붙여 쓴 한 덩어리로는 맞을 수 있다 (가나문 스타터 → 가나문starter)
+      for(const v of qv){if(k.ns.indexOf(v)>=0){ok=true;break;}}
+      if(!ok)continue;
+    }
+    const hu=_bkHasUnits(b);
+    if(o.needUnits&&!hu){res.noUnits.push(b);continue;}
+    let st=0;for(const v of qv){if(k.tns.indexOf(v)===0){st=1;break;}}
+    const num=numW.length&&numW.every(n=>k.nums.has(n))?1:0;
+    // ① 제목이 친 글로 시작 · 숫자 낱말이 제목의 숫자와 맞음 ② 같은 영역 ③ 절판·구판 아님 ④ 단원 있음 ⑤ 우리 교재
+    rows.push({b,k,r:st*32+num*16+(area&&b.category===area?8:0)+(k.oop?0:4)+(hu?2:0)+(our&&our.has(b.id)?1:0)});
+  }
+  rows.sort((x,y)=>(y.r-x.r)||(x.k.tlen-y.k.tlen)                                      // ⑥ 짧은 제목
+    ||(x.k.og&&x.k.og===y.k.og?x.k.ord-y.k.ord:(x.k.nat<y.k.nat?-1:x.k.nat>y.k.nat?1:0)));   // ⑦ 자연 순서
+  res.hits=rows.map(x=>x.b);
+  return res;
+}
 // 교재 단원 키 목록 — 사용자 지정 순서(unitOrder) 우선, 나머지는 이름 숫자 정렬
 // (단원 목록 드래그로 순서를 바꾸면 unitOrder에 저장됨; 삭제된 단원 키는 걸러냄)
 function tbUnitKeys(tb){

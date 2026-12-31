@@ -2939,41 +2939,53 @@ function ppBookOpts(books,o){
   return list.map(b=>`<option value="${escAttr(val(b))}" data-bk-id="${escAttr(b.id||'')}"${isSel(b)?' selected':''}>${escAttr(b.title||'')}${b.level?' ('+escAttr(b.level)+')':''}</option>`).join('')
     +BK_FIND_OPT+(o.add?BK_ADD_OPT:'');
 }
-// '다른 교재 찾기…' — 고르기 바로 아래 뜨는 검색 칸 (두 글자 이상, 20개까지)
+// '다른 교재 찾기…' — 고르기 바로 아래 뜨는 검색 칸 (두 글자 이상, 줄 세워 20개씩 · ppBookSearch)
 let _bkFindSel=null;
 function bkFindClose(){document.getElementById('bk-find')?.remove();_bkFindSel=null;}
 function bkFindOpen(sel){
-  bkFindClose();_bkFindSel=sel;
+  bkFindClose();_bkFindSel=sel;_bkFindLim=20;_bkFindQ='';
   const r=sel.getBoundingClientRect();
   const box=document.createElement('div');box.id='bk-find';box.className='bk-find';
   const w=Math.min(Math.max(r.width,320),window.innerWidth-16);
   box.style.width=w+'px';
   box.style.left=Math.max(8,Math.min(r.left,window.innerWidth-w-8))+'px';
-  box.style.top=Math.min(r.bottom+4,window.innerHeight-220)+'px';
+  const top=Math.min(r.bottom+4,window.innerHeight-220);
+  box.style.top=top+'px';
+  box.style.maxHeight=Math.min(420,Math.max(200,window.innerHeight-top-8))+'px';   // 화면 아래로 넘치지 않게 — 셈 줄·[20권 더]가 늘 닿는다
   box.innerHTML='<input type="text" class="bk-find-q" id="bk-find-q" placeholder="교재 이름·시리즈·출판사 (두 글자 이상)" autocomplete="off" oninput="bkFindRender(this.value)">'
-    +'<div class="bk-find-r" id="bk-find-r"><div class="bk-find-n">두 글자 이상 쳐 주세요 — 등록 교재 전체에서 20개까지 찾아요</div></div>'
+    +'<div class="bk-find-r" id="bk-find-r"><div class="bk-find-n">두 글자 이상 쳐 주세요 — 등록 교재 전체에서 찾아요</div></div>'
     +'<div class="bk-find-f"><button type="button" class="btn bo bsm" onclick="bkFindClose()">닫기</button></div>';
   document.body.appendChild(box);
-  setTimeout(()=>{const q=document.getElementById('bk-find-q');if(q)q.focus();},0);
+  setTimeout(()=>{const q=document.getElementById('bk-find-q');if(q)q.focus();ppBookSearchWarm();},0);
 }
-function bkFindRender(q){
+let _bkFindLim=20,_bkFindQ='';
+function bkFindRender(q,more){
   const el=document.getElementById('bk-find-r');if(!el)return;
   q=_bkNrm(q);
-  if(q.length<2){el.innerHTML='<div class="bk-find-n">두 글자 이상 쳐 주세요 — 등록 교재 전체에서 20개까지 찾아요</div>';return;}
-  const needUnits=!!(_bkFindSel&&_bkFindSel.dataset.bkunits);
-  const ws=q.split(' ').filter(Boolean);
-  const hits=[];
-  for(const b of (_cache.globalTextbooks||[])){
-    if(!b||b._deleted)continue;
-    if(needUnits&&!tbUnitKeys(b).length)continue;
-    const hay=_bkNrm([b.title,b.series,b.publisher].join(' '));
-    if(ws.every(w=>hay.indexOf(w)>=0)){hits.push(b);if(hits.length>=20)break;}
-  }
-  el.innerHTML=hits.length?hits.map(b=>'<button type="button" class="bk-find-i" onclick="bkFindPick(\''+escJsA(b.id)+'\')">'
+  if(q.length<2){el.innerHTML='<div class="bk-find-n">두 글자 이상 쳐 주세요 — 등록 교재 전체에서 찾아요</div>';return;}
+  if(more)_bkFindLim+=20;else if(q!==_bkFindQ)_bkFindLim=20;
+  _bkFindQ=q;
+  const sel=_bkFindSel;
+  const needUnits=!!(sel&&sel.dataset.bkunits);
+  const area=(sel&&sel.dataset.basekey&&typeof _CAT_KO!=='undefined'&&_CAT_KO[sel.dataset.basekey])||'';
+  const {hits,noUnits}=ppBookSearch(q,{area,needUnits});
+  const show=hits.slice(0,_bkFindLim);
+  let h=show.length?show.map(b=>'<button type="button" class="bk-find-i" onclick="bkFindPick(\''+escJsA(b.id)+'\')">'
       +'<b>'+escAttr(b.title||'')+'</b><span>'+escAttr([b.category||'분류 없음',b.series||b.publisher||''].filter(Boolean).join(' · '))
-      +(b.src==='bank-auto'?' · 자료에서':'')+'</span></button>').join('')
+      +(b.src==='bank-auto'?' · 자료에서':'')+(Object.keys(b.units||{}).length?'':' · 단원 없음')+'</span></button>').join('')
     :'<div class="bk-find-n">찾는 교재가 없어요 — 맨 아래 [새 교재 추가] 로 넣을 수 있어요</div>';
+  if(hits.length>show.length)h+='<div class="bk-find-n bk-find-more">'+hits.length+'권 가운데 '+show.length+'권 — 낱말을 더 치면 좁혀져요'
+    +' <button type="button" class="btn bo bsm" onclick="bkFindMore()">20권 더</button></div>';
+  if(noUnits.length){
+    const names=noUnits.slice(0,3).map(b=>'<a href="#" class="bk-find-nu" onclick="bkFindUnits(\''+escJsA(b.id)+'\');return false">'+escAttr(b.title||'')+'</a>').join(', ');
+    h+='<div class="bk-find-n bk-find-nou">단원이 없어 여기서는 고를 수 없는 책 '+noUnits.length+'권: '+names
+      +(noUnits.length>3?' 외 '+(noUnits.length-3)+'권':'')+' — 교재 탭에서 단원을 넣으면 나와요</div>';
+  }
+  el.innerHTML=h;
 }
+function bkFindMore(){const q=document.getElementById('bk-find-q');bkFindRender(q?q.value:_bkFindQ,true);}
+// 단원 없는 책 이름을 누르면 — 교재 탭의 단원 넣는 창을 그 책으로 연다
+function bkFindUnits(id){bkFindClose();if(typeof openTbookUnits==='function')openTbookUnits(id);}
 function bkFindPick(id){
   const sel=_bkFindSel;const b=(_cache.globalTextbooks||[]).find(x=>x.id===id);
   if(!sel||!b){bkFindClose();return;}
@@ -2999,7 +3011,7 @@ document.addEventListener('change',e=>{
   bkFindOpen(s);
 },true);
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.getElementById('bk-find'))bkFindClose();});
-// 글자로 치는 교재 칸(datalist) — 처음엔 우리 교재만, 두 글자 이상 치면 전체에서 20개까지 더한다
+// 글자로 치는 교재 칸(datalist) — 처음엔 우리 교재만, 두 글자 이상 치면 전체에서 찾아 줄 세운 앞 20개를 더한다 (ppBookSearch)
 // dl: <datalist>, books: 후보(영역으로 거른 것), val: 값 짓기(기본 제목), extra: 교재 아닌 덧붙일 줄(원서 등)
 function ppBookDl(dl,books,val,extra){
   if(!dl)return;
@@ -3011,18 +3023,14 @@ function ppBookDl(dl,books,val,extra){
   dl._bkBase=new Set(base.map(v));
   dl._bkBaseHtml=base.map(b=>`<option value="${escAttr(v(b))}">`).join('');
   dl.innerHTML=dl._bkBaseHtml+dl._bkExtra;
+  setTimeout(()=>ppBookSearchWarm(pool),0);
 }
 document.addEventListener('input',e=>{
   const t=e.target,dl=t&&t.list;
   if(!dl||!dl.dataset||dl.dataset.bkdl!=='1')return;
   const q=_bkNrm(t.value);
   if(q.length<2){dl.innerHTML=dl._bkBaseHtml+dl._bkExtra;return;}
-  const ws=q.split(' ').filter(Boolean),hits=[];
-  for(const b of dl._bkPool){
-    if(dl._bkBase.has(dl._bkVal(b)))continue;
-    const hay=_bkNrm([b.title,b.series,b.publisher].join(' '));
-    if(ws.every(w=>hay.indexOf(w)>=0)){hits.push(b);if(hits.length>=20)break;}
-  }
+  const hits=ppBookSearch(q,{pool:dl._bkPool,area:dl.dataset.bkarea||'',skip:b=>dl._bkBase.has(dl._bkVal(b))}).hits.slice(0,20);
   dl.innerHTML=dl._bkBaseHtml+hits.map(b=>`<option value="${escAttr(dl._bkVal(b))}">`).join('')+dl._bkExtra;
 });
 document.addEventListener('change',e=>{
@@ -7906,6 +7914,7 @@ function clearColF(key){
 // 새 기능이 어디 있는지 알려 주는 곳이 없었다. 선생님 눈에 보이는 기능을 더하거나 옮기면
 // 여기에 한 줄을 넣는다(공통 규칙). go 는 [함수 이름, 인자…] — 실제로 있는 함수여야 한다.
 const PP_WHATSNEW=[
+ {date:'2026-12-31',title:'다른 교재 찾기 — 찾는 책이 위로: 붙여 써도 · 한글로 써도(스타터) 찾고, 몇 권 가운데 몇 권인지 보여요',where:'수업 기록 창 · 숙제 · 진도 캘린더 → 교재 고르기 → 다른 교재 찾기…',tab:'t-class',go:['swTab','t-class']},
  {date:'2026-12-07',title:'종이 — 미리 보기에서 글을 눌러 바로 고쳐요(이번 장만 또는 앞으로 계속 · 설정의 종이 글)',where:'주간 플래너 · 단어장 · 학습 리포트 → 미리 보기 · 설정 → 종이 글',tab:'t-cfg',go:['swTab','t-cfg']},
  {date:'2026-12-07',title:'학부모 화면 — 학습 리포트와 같은 직결영어 모양(그림 문자 없이, 선생님 글은 명조로)',where:'학부모 화면 — 수업 · 성장 탭',tab:'t-stu',go:['swTab','t-stu']},
  {date:'2026-12-07',title:'종이 — 주간 플래너 · 단어장 · 시험지가 학습 리포트와 같은 직결영어 모양이에요',where:'주간 플래너 · 단어장 · 단어 시험지 · 시험지 만들기 → 인쇄',tab:'t-class',go:['swTab','t-class']},
