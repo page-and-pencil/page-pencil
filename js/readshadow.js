@@ -144,13 +144,27 @@ function rsPickQs(pack,chs,seed,seen){
 function _rsRowDone(pack,r){return !!(r&&r.listen&&(!rsHasQs(pack,r.from,r.to)||(r.quiz&&r.quiz.pass)));}
 
 // 오늘의 묶음과 범위 — 오늘 기록이 있으면 그 범위, 없으면 청독을 끝낸 마지막 챕터의 다음부터
-function rsPlan(st,today){
+// 책이 둘 이상 열린 학생 (2026-12-31 feat/read-pick) — 오늘 책은 ① 고른 책 ② 가장 최근에 읽던 책 ③ 끝나지 않은 맨 앞 책.
+// 책이 하나뿐인 학생은 예전 길 그대로(결과가 한 글자도 다르지 않다).
+function rsPlan(st,today,pick){
   today=today||ppToday();
   const nIdx=(p,n)=>p.ch.findIndex(c=>+c.n===+n);
   const rowsOf=p=>st.prog.filter(r=>r.pack===p.key);
   const doneTo=p=>{let t=-1;rowsOf(p).filter(r=>r.date<today&&_rsRowDone(p,r)).forEach(r=>{const i=nIdx(p,r.to);if(i>t)t=i;});return t;};
-  let pack=st.packs.find(p=>rowsOf(p).some(r=>r.date===today));
-  if(!pack)pack=st.packs.find(p=>doneTo(p)<p.ch.length-1);
+  const multi=st.packs.length>1;
+  let pack;
+  if(!multi){
+    pack=st.packs.find(p=>rowsOf(p).some(r=>r.date===today));
+    if(!pack)pack=st.packs.find(p=>doneTo(p)<p.ch.length-1);
+  }else{
+    const open=st.packs.filter(p=>doneTo(p)<p.ch.length-1);
+    const lastDate=p=>rowsOf(p).reduce((m,r)=>String(r.date||'')>m?String(r.date||''):m,'');
+    if(pick===undefined)pick=rsPickGet(st.sid);
+    const pp=pick&&open.find(p=>p.key===pick.key);
+    if(pp){const other=st.packs.filter(p=>p!==pp).reduce((m,p)=>{const d=lastDate(p);return d>m?d:m;},'');if(!(String(pick.at||'')<other))pack=pp;}
+    if(!pack){let best='';open.forEach(p=>{const d=lastDate(p);if(d&&d>best){best=d;pack=p;}});}   // 같은 날이면 줄 세운 차례에서 앞선 책
+    if(!pack)pack=open[0];
+  }
   if(!pack)return {wait:true};
   const row=rowsOf(pack).find(r=>r.date===today)||null;
   let from,to;
@@ -170,15 +184,68 @@ function rsPlan(st,today){
   const quiz=(row&&row.quiz)||null;
   const past=rowsOf(pack).filter(r=>r.date<today).sort((a,b)=>String(b.date).localeCompare(String(a.date)))[0];
   const again=hasQ&&!(quiz&&quiz.pass)&&!!(past&&past.listen&&rsHasQs(pack,past.from,past.to)&&!(past.quiz&&past.quiz.pass));
-  return {pack,row,from,to,chs,sec:chs.reduce((s,c)=>s+_rsSec(c),0),listen:!!(row&&row.listen),shadow:!!(row&&row.shadow),
+  const out={pack,row,from,to,chs,sec:chs.reduce((s,c)=>s+_rsSec(c),0),listen:!!(row&&row.listen),shadow:!!(row&&row.shadow),
     shadowN:(row&&row.shadowN)||0,last,waitAfter:last&&!nextPack,locked:!!row,
     hasQ,quiz,quizPass:!!(quiz&&quiz.pass),again};
+  if(multi)out.multi=true;
+  return out;
+}
+// 책 이름 — 묶음 자료에서만: 시리즈 + 권, 시리즈가 없으면 예전 머리(권 또는 제목)
+function rsBookName(pack){
+  if(!pack)return '';
+  const no=(pack.no!=null&&pack.no!=='')?pack.no+'권':'';
+  if(pack.series)return String(pack.series)+(no?' '+no:'');
+  return no||(pack.title?String(pack.title):'');
 }
 function rsLabel(P){
   if(!P||P.wait)return '';
   const a=P.chs[0],b=P.chs[P.chs.length-1];
-  const head=(P.pack.no!=null&&P.pack.no!=='')?P.pack.no+'권 ':(P.pack.title?P.pack.title+' ':'');
+  let head=(P.pack.no!=null&&P.pack.no!=='')?P.pack.no+'권 ':(P.pack.title?P.pack.title+' ':'');
+  if(P.multi){const nm=rsBookName(P.pack);head=nm?nm+' ':'';}
   return head+'Ch.'+a.n+(b.n!==a.n?'~'+b.n:'')+', 음원 '+rsDur(P.sec);
+}
+// ── 책 고르기 — 기기에만 {sid:{key, at}} (서버에 쓰지 않는다) ──
+const RS_PICK_KEY='pp_rs_pick';
+const RS_PK_WHATSNEW={date:'2026-12-31',title:'청독과 섀도잉에 책이 두 권 이상 열려 있으면 학생이 읽을 책을 골라요.',where:'학생 화면 → 오늘',tab:'t-stu',go:['swTab','t-stu']};
+function _rsPickAll(){try{const o=JSON.parse(localStorage.getItem(RS_PICK_KEY)||'null');return o&&typeof o==='object'?o:{};}catch(e){return {};}}
+function rsPickGet(sid){const x=_rsPickAll()[sid];return x&&x.key?x:null;}
+// 책마다 — 끝났는지(오늘 전 기록으로, rsPlan 과 같은 셈) · 어디까지 읽었는지(오늘 끝낸 줄까지)
+function rsBookStates(st,today){
+  today=today||ppToday();
+  return st.packs.map(p=>{
+    const nIdx=n=>p.ch.findIndex(c=>+c.n===+n);
+    let before=-1,upto=-1;
+    st.prog.filter(r=>r.pack===p.key&&r.date<=today&&_rsRowDone(p,r)).forEach(r=>{const i=nIdx(r.to);if(i>upto)upto=i;if(r.date<today&&i>before)before=i;});
+    const done=before>=p.ch.length-1;
+    return {pack:p,done,sub:done?'다 읽었어요':(upto>=0?'Ch.'+p.ch[upto].n+'까지 읽음':'아직 안 읽음')};
+  });
+}
+function _rsBooksHtml(st,P){
+  if(!st||st.packs.length<2)return '';
+  const cur=P&&!P.wait?P.pack.key:null;
+  return '<div class="rs-books" role="group" aria-label="읽을 책">'+rsBookStates(st).map(b=>{
+    const on=b.pack.key===cur;
+    return '<button type="button" class="rs-bk'+(on?' on':'')+(b.done?' rs-dim':'')+'" aria-pressed="'+(on?'true':'false')+'"'+(b.done?' aria-disabled="true"':'')
+      +' data-key="'+_rsE(b.pack.key)+'" onclick="rsPickBook(this.dataset.key)"><span class="rs-bkn">'+_rsE(rsBookName(b.pack))+'</span><span class="rs-bks">'+_rsE(b.sub)+'</span></button>';
+  }).join('')+'</div>';
+}
+function rsPickBook(key){
+  const sid=typeof currentStudentSid!=='undefined'?currentStudentSid:'';
+  if(!sid||(typeof ppSandbox==='function'&&ppSandbox()))return;
+  return _rsLoad(sid).then(st=>{
+    if(!st||st.packs.length<2)return;
+    const b=rsBookStates(st).find(x=>x.pack.key===key);
+    if(!b||b.done)return;                                   // 다 읽은 책은 눌리지 않는다
+    const all=_rsPickAll();all[sid]={key,at:ppToday()};
+    try{localStorage.setItem(RS_PICK_KEY,JSON.stringify(all));}catch(e){}
+    const m=document.getElementById('m-rs');
+    if(_rsCur&&_rsCur.sid===sid&&m&&m.style.display!=='none'&&getComputedStyle(m).display!=='none'){
+      _rsCur.st=st;_rsCur.P=rsPlan(st);
+      document.getElementById('rs-msub').textContent=_rsCur.P.wait?'':rsLabel(_rsCur.P);
+      _rsHome();
+    }
+    _rsRefresh();
+  });
 }
 // 이번 주 — 월요일부터 일요일까지, 청독과 섀도잉을 둘 다 한 날
 function rsWeek(st,today){
@@ -202,7 +269,7 @@ async function rsHomeHook(sid){
     const div=document.createElement('div');
     div.id='rs-card';div.className='rs-card';
     div.innerHTML=_rsCardHtml(st);
-    div.addEventListener('click',e=>{if(e.target.closest('button,select'))return;rsOpen(sid);});
+    div.addEventListener('click',e=>{if(e.target.closest('button,select,.rs-books'))return;rsOpen(sid);});
     const anchor=home.querySelector('#stu-hw-card');
     if(anchor&&anchor.parentNode)anchor.parentNode.insertBefore(div,anchor.nextSibling);
     else (home.firstElementChild||home).appendChild(div);
@@ -214,7 +281,8 @@ function _rsCardHtml(st){
   const dots='<div class="rs-week" aria-label="이번 주"><span class="rs-week-l">이번 주</span>'
     +W.on.map((on,i)=>'<span class="rs-dot'+(on?' on':'')+'" title="'+_rsE(W.days[i])+'"></span>').join('')
     +'<span class="rs-week-n">'+W.n+' / 5일</span></div>';
-  if(P.wait)return '<div class="rs-h">청독과 섀도잉</div><div class="rs-sub">다음 책을 기다리는 중이에요.</div>'+dots;
+  const books=_rsBooksHtml(st,P);   // 책이 둘 이상일 때만 (하나면 빈 글)
+  if(P.wait)return '<div class="rs-h">청독과 섀도잉</div>'+books+'<div class="rs-sub">다음 책을 기다리는 중이에요.</div>'+dots;
   const m=rsMinutes();
   const mins=[10,15,20,25,30,35,40,45].map(x=>'<option value="'+x+'"'+(x===m?' selected':'')+'>'+x+'분</option>').join('');
   const stLine='<div class="rs-st"><span class="rs-pill'+(P.listen?' on':'')+'">청독 '+(P.listen?'했어요':'아직')+'</span>'
@@ -223,7 +291,7 @@ function _rsCardHtml(st){
   const adj=P.locked?'':'<div class="rs-adj"><button type="button" class="btn bo bsm" onclick="rsAdjust(-1)">한 챕터 덜</button>'
     +'<button type="button" class="btn bo bsm" onclick="rsAdjust(1)">한 챕터 더</button>'
     +'<label class="rs-min">하루 청독 시간 <select class="filter-sel" aria-label="하루 청독 시간" onchange="rsSetMinutes(this.value)">'+mins+'</select></label></div>';
-  return '<div class="rs-h">청독과 섀도잉</div>'
+  return '<div class="rs-h">청독과 섀도잉</div>'+books
     +'<div class="rs-range">'+_rsE(rsLabel(P))+'</div>'
     +(P.again?'<div class="rs-sub">'+RS_AGAIN+'</div>':'')
     +stLine
@@ -289,8 +357,9 @@ function _rsHome(){
   const b=document.getElementById('rs-body');if(!b||!_rsCur)return;
   rsStopAll();
   const P=_rsCur.P;
-  if(P.wait){b.innerHTML='<div class="rs-sub">다음 책을 기다리는 중이에요.</div>';return;}
-  b.innerHTML='<div class="rs-range">'+_rsE(rsLabel(P))+'</div>'
+  const books=_rsBooksHtml(_rsCur.st,P);
+  if(P.wait){b.innerHTML=books+'<div class="rs-sub">다음 책을 기다리는 중이에요.</div>';return;}
+  b.innerHTML=books+'<div class="rs-range">'+_rsE(rsLabel(P))+'</div>'
     +(P.again?'<div class="rs-sub">'+RS_AGAIN+'</div>':'')
     +(P.hasQ?'<div class="rs-st"><span class="rs-pill'+(P.quizPass?' on':'')+'">'+_rsE(_rsQzPill(P))+'</span></div>':'')
     +'<div class="rs-go"><button type="button" class="btn bt" onclick="rsListen()">청독'+(P.listen?' (했어요)':'')+'</button>'
@@ -318,8 +387,10 @@ function _rsSavePos(){
   const L=_rsL;if(!L||L.done||!_rsCur)return;
   const A=document.getElementById('rs-audio');
   const t=(A&&A.currentTime)||L.lastT||0;
-  try{localStorage.setItem(RS_POS_KEY,JSON.stringify({sid:_rsCur.sid,key:_rsCur.P.pack.key,date:ppToday(),i:L.i,t:Math.round(t*10)/10}));}catch(e){}
+  try{localStorage.setItem(RS_POS_KEY,JSON.stringify({sid:L.sid||_rsCur.sid,key:L.key||_rsCur.P.pack.key,date:ppToday(),i:L.i,t:Math.round(t*10)/10}));}catch(e){}
 }
+// 자리 지우기 — 그 책의 자리일 때만 (다른 책의 자리는 그대로)
+function _rsDropPos(L){const pos=_rsPos();if(pos&&L&&L.key&&(pos.key!==L.key||pos.sid!==L.sid))return;try{localStorage.removeItem(RS_POS_KEY);}catch(e){}}
 function rsListen(re){
   if(!_rsCur||_rsCur.P.wait)return;
   rsStopAll();
@@ -328,7 +399,7 @@ function rsListen(re){
   const resume=pos&&pos.sid===_rsCur.sid&&pos.key===P.pack.key&&pos.date===ppToday()&&pos.i>=0&&pos.i<P.chs.length?pos:null;
   const A0=document.getElementById('rs-audio');if(A0)A0.dataset.src='';   // 다시 열면 주소를 다시 확인한다(메모리의 서명 주소가 살아 있으면 그대로)
   // re: 질문을 통과하지 못해 [청독 다시 듣기] — 이미 들은 날이라 다시 들을 수 있게 열고, 끝나도 기록은 다시 쓰지 않는다
-  _rsL={chs:P.chs,i:resume?resume.i:0,t:resume?resume.t:null,started:!!resume,playing:false,done:re?false:P.listen,retry:0,lastT:resume?resume.t:0,err:''};
+  _rsL={chs:P.chs,i:resume?resume.i:0,t:resume?resume.t:null,started:!!resume,playing:false,done:re?false:P.listen,retry:0,lastT:resume?resume.t:0,err:'',sid:_rsCur.sid,key:P.pack.key};
   if(re)_rsL.re=true;
   _rsPaintListen();
 }
@@ -441,14 +512,14 @@ function rsBack10(){
 function rsRestart(){
   const L=_rsL;if(!L)return;
   if(L.playing)_rsPlayAt(0,+L.chs[0].a||0);
-  else{L.i=0;L.lastT=+L.chs[0].a||0;L.started=false;L.t=null;try{localStorage.removeItem(RS_POS_KEY);}catch(e){}_rsPaintListen();}
+  else{L.i=0;L.lastT=+L.chs[0].a||0;L.started=false;L.t=null;_rsDropPos(L);_rsPaintListen();}
 }
 function rsListenDone(){_rsFinishListen();}
 async function _rsFinishListen(){
   const L=_rsL;if(!L||L.done)return;
   const A=document.getElementById('rs-audio');try{A.pause();}catch(e){}
   L.playing=false;L.done=true;
-  try{localStorage.removeItem(RS_POS_KEY);}catch(e){}
+  _rsDropPos(L);
   _rsPaintListen();
   if(L.re)return;
   await _rsSave({listen:true});
@@ -463,6 +534,7 @@ async function _rsSave(patch){
   const old=C.st.prog.find(r=>r.id===id)||{};
   const row=Object.assign({date:today,pack:P.pack.key,no:P.pack.no!=null?P.pack.no:'',from:P.chs[0].n,to:P.chs[P.chs.length-1].n,listen:false,shadow:false,shadowN:0},old,patch);
   delete row.id;
+  if(C.st.packs.length>1)row.bk=rsBookName(P.pack);   // 책이 둘 이상 열린 학생만 — 하나면 줄이 예전과 같다
   try{
     const ok=await supaUpsert('read_progress',id,row,C.sid);
     if(ok===false)throw new Error('blocked');
@@ -1000,6 +1072,7 @@ async function rsTeacherLog(sid){
     if(rows&&typeof PP_WHATSNEW!=='undefined'&&Array.isArray(PP_WHATSNEW)&&!PP_WHATSNEW.some(x=>x&&x.title===RS_WHATSNEW.title))PP_WHATSNEW.unshift(RS_WHATSNEW);   // 표가 생긴 서버에서만
     if(rows&&typeof PP_WHATSNEW!=='undefined'&&Array.isArray(PP_WHATSNEW)&&!PP_WHATSNEW.some(x=>x&&x.title===RS_QZ_WHATSNEW.title))PP_WHATSNEW.unshift(RS_QZ_WHATSNEW);
     if(rows&&typeof PP_WHATSNEW!=='undefined'&&Array.isArray(PP_WHATSNEW)&&!PP_WHATSNEW.some(x=>x&&x.title===RS_SH_WHATSNEW.title))PP_WHATSNEW.unshift(RS_SH_WHATSNEW);
+    if(rows&&typeof PP_WHATSNEW!=='undefined'&&Array.isArray(PP_WHATSNEW)&&!PP_WHATSNEW.some(x=>x&&x.title===RS_PK_WHATSNEW.title))PP_WHATSNEW.unshift(RS_PK_WHATSNEW);
     if(!rows||!rows.length)return;
     const el=document.getElementById('sp-rdlog');if(!el||typeof _spLogSid!=='undefined'&&_spLogSid!==sid)return;
     el.querySelector('.rs-tlog')?.remove();
@@ -1008,7 +1081,7 @@ async function rsTeacherLog(sid){
     const hasQz=D.some(d=>d.quiz&&d.quiz.n);   // 질문 기록이 한 줄도 없으면 '질문' 열을 만들지 않는다 (예전 표 그대로)
     box.innerHTML='<div class="pl-head"><span>청독과 섀도잉</span><span class="rs-tn">최근 '+D.length+'줄</span></div>'
       +'<table class="pl-table rs-ttable"><thead><tr><th>날짜</th><th>범위</th><th>청독</th><th>섀도잉</th>'+(hasQz?'<th>질문</th>':'')+'</tr></thead><tbody>'
-      +D.map(d=>'<tr><td>'+_rsE(d.date||'')+'</td><td>'+_rsE((d.no!==''&&d.no!=null?d.no+'권 ':'')+'Ch.'+(d.from||'')+(d.to&&d.to!==d.from?'~'+d.to:''))+'</td>'
+      +D.map(d=>'<tr><td>'+_rsE(d.date||'')+'</td><td>'+_rsE((d.bk?d.bk+' ':(d.no!==''&&d.no!=null?d.no+'권 ':''))+'Ch.'+(d.from||'')+(d.to&&d.to!==d.from?'~'+d.to:''))+'</td>'
         +'<td>'+(d.listen?'했어요':'—')+'</td><td>'+(d.shadowN?d.shadowN+'문장':'—')+'</td>'+(hasQz?'<td>'+_rsE(_rsQzCell(d.quiz))+'</td>':'')+'</tr>').join('')
       +'</tbody></table>';
     el.appendChild(box);
