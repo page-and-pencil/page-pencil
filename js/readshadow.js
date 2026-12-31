@@ -306,10 +306,9 @@ function rsStopAll(){
   ['rs-audio','rs-clip'].forEach(id=>{const a=document.getElementById(id);if(a){try{a.pause();}catch(e){}}});
   if(_rsL)_rsL.playing=false;
   if(_rsS){
-    try{if(_rsS.rec&&_rsS.rec.state==='recording')_rsS.rec.stop();}catch(e){}
-    try{(_rsS.stream&&_rsS.stream.getTracks()||[]).forEach(t=>t.stop());}catch(e){}
-    _rsS.stream=null;_rsS.rec=null;_rsS.paused=false;
-    if(_rsS.mine){try{URL.revokeObjectURL(_rsS.mine);}catch(e){}_rsS.mine=null;}
+    _rsS.live=false;
+    _rsMicOff(_rsS);                          // track stop · AudioContext close · 녹음 주소 revoke · 화면 잠금 놓기
+    _rsS.paused=false;
   }
 }
 
@@ -551,22 +550,164 @@ function rsPickSents(pack,chs){
   for(let r=0;out.length<6;r++){let any=false;by.forEach(arr=>{if(out.length<6&&arr[r]){out.push(arr[r]);any=true;}});if(!any)break;}
   return out.sort((x,y)=>ns.indexOf(+x.c)-ns.indexOf(+y.c)||all.indexOf(x)-all.indexOf(y));
 }
-const RS_STEPS=['see','see','see','hide','hide','hide','rec'];
+const RS_STEPS=['see','see','hide','hide','rec'];
+const RS_AUTO_KEY='pp_rs_auto';                  // '말하면 바로 녹음' — 기기에 기억 ('0' 이면 끔, 없으면 켬)
+// 말 듣기 · 따라 말하기 시간 — 값은 모두 여기에서 고친다 (ms · 크기는 0~1 RMS). 쓸 때 _rsScale() 을 곱한다
+const RS_VAD={
+  tickMs:50,          // 소리 크기를 읽는 간격
+  guardMs:250,        // 단계에 들어오고 이만큼은 말로 치지 않는다 (앞 소리 울림) — 이 동안의 가장 작은 값이 첫 '조용할 때 크기'
+  floor:0.02,         // 문턱의 바닥값
+  mult:3,             // 문턱 = max(floor, 조용할 때 크기 × mult)
+  noiseA:0.1,         // 조용할 때 크기를 다시 잴 때 새 값의 비중
+  startMs:150,        // 문턱을 넘은 시간이 이만큼 이어지면 말 시작
+  endMs:1200,         // 말이 시작된 뒤 문턱 아래가 이만큼 이어지면 말 끝
+  endShortMs:2000,    // 말한 시간이 문장 길이의 절반이 안 될 때의 말 끝 (머뭇거림)
+  maxPlusMs:3000,     // 말이 시작되고 문장 길이×2 + 이만큼이 지나면 그냥 끝
+  padMs:300,          // 내 목소리는 말 시작 앞 · 말 끝 뒤로 이만큼 붙여서 들려준다
+  hintMs:6000,        // 말이 없으면 이때 안내 한 줄
+  skipMs:12000,       // 말이 없으면 이때 녹음 없이 다음 문장
+  afterMs:1200,       // 번갈아 듣기가 끝나고 다음 문장까지
+  noMicGapMs:800,     // 마이크가 없을 때 가리고 따라 하기 뒤 다음 문장까지
+  speakEndMs:700,     // 따라 말하기 — 말이 끝나고 이만큼 조용하면 다음으로
+  speakMin:0.6,       // 따라 말하기 — 문장 길이 × 이 값보다 빨리 넘어가지 않는다
+  speakMaxX:2,        // 따라 말하기 — 문장 길이 × 이 값 + speakMaxPlusMs 보다 오래 기다리지 않는다
+  speakMaxPlusMs:2000,
+};
+const RS_SH_WHATSNEW={date:'2026-12-31',title:'섀도잉이 보고 두 번, 가리고 두 번으로 줄었어요. 녹음은 단추 없이 말하면 바로 시작해요.',where:'학생 화면 → 오늘',tab:'t-stu',go:['swTab','t-stu']};
+const RS_NOMIC='마이크를 쓸 수 없어서 녹음 없이 해요.';
+const RS_QUIET='소리가 들리지 않아요. 조금 더 크게 말해 보세요.';
+const _rsKoN=n=>['','한','두','세','네','다섯','여섯'][n]||String(n);
+function rsAutoOn(){try{return localStorage.getItem(RS_AUTO_KEY)!=='0';}catch(e){return true;}}
+
+// 말 듣기 판단 — 순수 함수. 크기(level 0~1)와 지난 시간(dtMs)을 넣으면 새 상태와 사건('start' · 'end' · 'none')
+// opt: {durMs 문장 길이, maxMs 말 시작 뒤 최대 길이(없으면 끝없음), 나머지는 RS_VAD 와 같은 이름}
+function rsVadStep(state,level,dtMs,opt){
+  const o=Object.assign({},RS_VAD,{durMs:2000,maxMs:null},opt||{});
+  const s=Object.assign({t:0,noise:null,above:0,speaking:false,startAt:-1,lastAt:-1,below:0,endAt:-1,done:false},state||{});
+  const lv=Math.max(0,+level||0),dt=Math.max(0,+dtMs||0);
+  s.t+=dt;
+  if(s.done)return {state:s,ev:'none'};
+  if(!s.speaking){
+    if(s.t<=o.guardMs){s.noise=s.noise==null?lv:Math.min(s.noise,lv);return {state:s,ev:'none'};}
+    if(s.noise==null)s.noise=Math.min(lv,o.floor);
+    const thr=Math.max(o.floor,s.noise*o.mult);
+    if(lv>thr){
+      s.above+=dt;
+      if(s.above>=o.startMs){s.speaking=true;s.startAt=Math.max(0,s.t-s.above);s.lastAt=s.t;s.below=0;return {state:s,ev:'start'};}
+    }else{s.above=0;s.noise=s.noise*(1-o.noiseA)+lv*o.noiseA;}
+    return {state:s,ev:'none'};
+  }
+  const thr=Math.max(o.floor,s.noise*o.mult);
+  if(lv>thr){s.lastAt=s.t;s.below=0;}else s.below+=dt;
+  const need=(s.lastAt-s.startAt)<o.durMs/2?o.endShortMs:o.endMs;
+  if(s.below>=need){s.done=true;s.endAt=s.lastAt;return {state:s,ev:'end'};}
+  if(o.maxMs!=null&&s.t-s.startAt>=o.maxMs){s.done=true;s.endAt=s.t;return {state:s,ev:'end'};}
+  return {state:s,ev:'none'};
+}
+// 따라 말하기를 언제 끝낼지 — 순수 함수. t: 따라 말하기에 들어온 뒤 시간, v: rsVadStep 상태
+// 말이 한 번도 없으면 정해진 시간(fixedMs), 말이 끝났으면 minMs 를 넘긴 때, 아무리 길어도 maxMs
+function rsFollowDone(t,v,fixedMs,minMs,maxMs){
+  if(t>=maxMs)return true;
+  if(!v||!v.speaking)return t>=fixedMs;
+  return !!v.done&&t>=minMs;
+}
+// 문장 길이(ms, 배율 · 속도 적용)
+const _rsDurMs=(s,S)=>(+s.dur||2)/((S&&S.speed)||1)*1000*_rsScale();
+function _rsVadOpt(durMs,follow){
+  const k=_rsScale();
+  const o={durMs,guardMs:RS_VAD.guardMs*k,startMs:RS_VAD.startMs*k,endMs:RS_VAD.endMs*k,endShortMs:RS_VAD.endShortMs*k,maxMs:durMs*2+RS_VAD.maxPlusMs*k};
+  if(follow){o.endMs=o.endShortMs=RS_VAD.speakEndMs*k;o.maxMs=null;}
+  return o;
+}
+
+// 마이크 — 섀도잉을 시작할 때 한 번 받고, 끝나거나 그만둘 때까지 그 흐름 하나를 쓴다 (녹음은 기기 안에서만)
+function _rsMicCan(){return !!(typeof navigator!=='undefined'&&navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&typeof MediaRecorder!=='undefined');}
+function _rsMicOpen(S){
+  if(!_rsMicCan()){S.micSt='off';return;}
+  S.micSt='wait';
+  try{const AC=window.AudioContext||window.webkitAudioContext;if(AC&&!S.ac){S.ac=new AC();try{S.ac.resume();}catch(e){}}}catch(e){S.ac=null;}   // 누른 손짓 안에서
+  let p;
+  try{p=navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});}catch(e){p=Promise.reject(e);}
+  Promise.resolve(p).then(stream=>{
+    if(_rsS!==S||!S.live||S.micSt!=='wait'){try{stream.getTracks().forEach(t=>t.stop());}catch(e){}return;}   // 그 사이 그만두었거나 [마이크 없이 하기]
+    S.stream=stream;
+    try{
+      if(!S.ac)throw new Error('no ac');
+      const src=S.ac.createMediaStreamSource(stream);const an=S.ac.createAnalyser();an.fftSize=1024;src.connect(an);
+      S.an=an;S.srcNode=src;
+    }catch(e){S.an=null;}
+    S.micSt=S.an?'on':'off';
+    if(!S.an)_rsMicOff(S,true);
+    _rsPaintShadow();_rsRun();
+  },()=>{
+    if(_rsS!==S||!S.live||S.micSt!=='wait')return;
+    S.micSt='off';_rsMicOff(S,true);_rsPaintShadow();_rsRun();
+  });
+}
+function rsNoMic(){const S=_rsS;if(!S||S.micSt!=='wait')return;S.micSt='off';_rsMicOff(S,true);_rsPaintShadow();_rsRun();}
+const _rsMicOk=S=>!!(S&&S.micSt==='on'&&S.an&&S.stream);
+// 소리 크기 — 0~1 RMS (AnalyserNode)
+function _rsLevel(){
+  const S=_rsS,an=S&&S.an;if(!an)return 0;
+  try{
+    const b=S.lvBuf&&S.lvBuf.length===an.fftSize?S.lvBuf:(S.lvBuf=new Float32Array(an.fftSize));
+    an.getFloatTimeDomainData(b);let q=0;for(let i=0;i<b.length;i++)q+=b[i]*b[i];
+    return Math.min(1,Math.sqrt(q/b.length));
+  }catch(e){return 0;}
+}
+// 듣기 · 녹음 · 재생을 멈춘다 (흐름은 그대로)
+function _rsHalt(S){
+  if(!S)return;
+  const A=typeof document!=='undefined'&&document.getElementById('rs-clip');if(A){try{A.pause();}catch(e){}}
+  if(S.rec){S.recDrop=true;try{if(S.rec.state!=='inactive')S.rec.stop();}catch(e){}S.rec=null;}
+  if(S.play){try{S.play.onended=null;S.play.stop();}catch(e){}S.play=null;}
+}
+function _rsDropMine(S){
+  if(S.mine){try{URL.revokeObjectURL(S.mine);}catch(e){}}
+  S.mine=null;S.mineBlob=null;S.mineBuf=null;S.cut=null;
+}
+// 마이크 · 소리 상자 · 화면 잠금을 모두 놓는다. keepWake: 마이크만 놓고 섀도잉은 이어 간다
+function _rsMicOff(S,keepWake){
+  if(!S)return;
+  _rsHalt(S);
+  try{(S.stream&&S.stream.getTracks()||[]).forEach(t=>t.stop());}catch(e){}
+  try{if(S.srcNode)S.srcNode.disconnect();}catch(e){}
+  S.stream=null;S.an=null;S.srcNode=null;
+  if(S.ac){try{S.ac.close();}catch(e){}S.ac=null;}
+  _rsDropMine(S);
+  if(!keepWake)_rsWakeOff(S);
+}
+// 화면이 꺼지지 않게 — 없는 기기는 그냥 넘어간다
+function _rsWakeOn(S){
+  if(!S||!S.live||S.finished||S.wake||typeof navigator==='undefined'||!navigator.wakeLock||(typeof document!=='undefined'&&document.hidden))return;
+  try{Promise.resolve(navigator.wakeLock.request('screen')).then(l=>{if(_rsS===S&&S.live&&!S.finished&&!S.wake)S.wake=l;else{try{l.release();}catch(e){}}}).catch(()=>{});}catch(e){}
+}
+function _rsWakeOff(S){if(S&&S.wake){try{S.wake.release();}catch(e){}S.wake=null;}}
+if(typeof document!=='undefined')document.addEventListener('visibilitychange',()=>{
+  const S=_rsS;if(!S||!S.live||S.finished)return;
+  if(document.hidden){_rsWakeOff(S);if(!S.paused&&S.micSt!=='wait')rsShPause();}   // 가려지면 [잠깐 멈춤] 과 같게 — 돌아와도 저절로 잇지 않는다
+  else _rsWakeOn(S);
+});
+
 function rsShadow(){
   if(!_rsCur||_rsCur.P.wait)return;
   rsStopAll();
   const P=_rsCur.P;
   const list=rsPickSents(P.pack,P.chs);
-  _rsS={list,i:0,step:0,phase:'ready',speed:1,paused:false,peek:false,mine:null,stream:null,rec:null,mic:'',doneN:0,log:[]};
+  _rsS={list,i:0,step:0,phase:'ready',phAt:0,speed:1,paused:false,peek:false,mine:null,stream:null,rec:null,mic:'',doneN:0,log:[],auto:rsAutoOn(),micSt:'',live:true,hint:''};
   if(!list.length){document.getElementById('rs-body').innerHTML='<div class="rs-sub">오늘 따라 말할 문장이 없어요.</div><div class="rs-go"><button type="button" class="btn bo" onclick="rsBackHome()">처음으로</button></div>';return;}
+  const S=_rsS;
+  if(S.auto)_rsMicOpen(S);     // [섀도잉] 을 누른 손짓 안에서 한 번
+  _rsWakeOn(S);
   _rsPaintShadow();
-  _rsRun();
+  if(S.micSt!=='wait')_rsRun();
 }
 function _rsSentHtml(s,hide){
   const seg=Array.isArray(s.seg)&&s.seg.length?s.seg:[[s.t||'',0]];
   const txt=seg.map(([t,v])=>v?'<span class="rs-voc">'+_rsE(t)+'</span>':_rsE(t)).join('');
   return '<div class="rs-sent'+(hide?' hid':'')+'">'+(hide?'<span class="rs-mask">문장을 가렸어요</span>':txt)+'</div>';
 }
+function _rsPh(S,ph){S.phase=ph;S.phAt=(typeof performance!=='undefined'?performance.now():Date.now());_rsPaintShadow();}
 function _rsPaintShadow(){
   const b=document.getElementById('rs-body');const S=_rsS;if(!b||!S)return;
   if(S.finished){
@@ -578,24 +719,43 @@ function _rsPaintShadow(){
   }
   const s=S.list[S.i],st=RS_STEPS[S.step];
   const hide=st==='hide'&&!S.peek;
-  const rep=st==='see'?S.step+1:st==='hide'?S.step-2:0;
-  const head='<div class="rs-sh-h">문장 '+(S.i+1)+' / '+S.list.length+' · '+(st==='see'?'보고 따라 하기 '+rep+' / 3':st==='hide'?'가리고 따라 하기 '+rep+' / 3':'녹음해서 들어 보기')+'</div>';
+  const of=RS_STEPS.filter(x=>x===st).length,rep=RS_STEPS.slice(0,S.step+1).filter(x=>x===st).length;
+  const head='<div class="rs-sh-h">문장 '+(S.i+1)+' / '+S.list.length+' · '+(st==='see'?'보고 따라 하기 '+rep+' / '+of:st==='hide'?'가리고 따라 하기 '+rep+' / '+of:'녹음해서 들어 보기')+'</div>'
+    +(S.auto&&S.micSt==='off'?'<div class="rs-sub rs-nomic">'+RS_NOMIC+'</div>':'');
+  const spd='<div class="rs-ctl rs-ctl2"><span class="rs-spd">'+[0.8,1].map(v=>'<button type="button" class="btn bsm '+(S.speed===v?'bt':'bo')+'" onclick="rsSpeed('+v+')">'+(v===1?'1':'0.8')+'배</button>').join('')
+    +'<button type="button" class="btn bsm '+(S.auto?'bt':'bo')+'" aria-pressed="'+(S.auto?'true':'false')+'" onclick="rsAutoToggle()">말하면 바로 녹음 '+(S.auto?'켬':'끔')+'</button></span>'
+    +'<button type="button" class="btn bo bsm" onclick="rsShStop()">그만하기</button></div>';
+  if(S.micSt==='wait'){
+    b.innerHTML='<div class="rs-sh">'+head+'<div class="rs-sub rs-micw">마이크를 켜는 중이에요</div><div class="rs-ctl"><button type="button" class="btn bo" onclick="rsNoMic()">마이크 없이 하기</button></div>'+spd+'</div>';
+    return;
+  }
   const phase=st==='rec'?'':'<div class="rs-phase '+(S.phase==='speak'?'speak':'listen')+'" id="rs-phase">'+(S.phase==='speak'?'따라 말하기':'듣기')+'</div>';
   const voc=(s.voc||[]).length?'<div class="rs-vocl">'+s.voc.map(v=>'<span><b>'+_rsE(v.w)+'</b>'+(v.pos?' '+_rsE(v.pos):'')+' '+_rsE(v.ko||'')+'</span>').join('')+'</div>':'';
+  const pauseB='<button type="button" class="btn bo" onclick="rsShPause()">'+(S.paused?'이어서':'잠깐 멈춤')+'</button>';
   let ctl='';
-  if(st==='rec'){
+  if(st==='rec'&&S.auto&&_rsMicOk(S)){
+    const ph=S.paused?'':S.phase;
+    const play=ph==='orig'||ph==='mine'||ph==='after';
+    ctl=(S.paused?'<div class="rs-sub">잠깐 멈췄어요. [이어서] 를 누르면 이 단계 처음부터 해요.</div>'
+      :play?'<div class="rs-st rs-ab"><span class="rs-pill'+(ph==='orig'?' on':'')+'">원래 소리</span><span class="rs-pill'+(ph==='mine'?' on':'')+'">내 목소리</span></div>'
+      :'<div class="rs-phase '+(ph==='rec'?'speak':'listen')+'" id="rs-phase">'+(ph==='rec'?'녹음하는 중':'이제 혼자 말해 보세요')+'</div>'
+        +'<div class="rs-lv" aria-hidden="true"><i id="rs-lv-i"></i></div>'
+        +(S.hint?'<div class="rs-sub rs-hint">'+_rsE(S.hint)+'</div>':''))
+      +'<div class="rs-ctl">'+(play?'<button type="button" class="btn bo" onclick="rsReRec()">다시 녹음</button>':'')
+      +'<button type="button" class="btn bo" onclick="rsNextSent()">다음 문장</button>'+pauseB+'</div>';
+  }else if(st==='rec'&&!(S.auto&&S.micSt==='off')){
     if(S.mic){ctl='<div class="rs-err">'+_rsE(S.mic)+'</div><div class="rs-ctl"><button type="button" class="btn bt" onclick="rsNextSent()">녹음 없이 다음 문장</button></div>';}
     else ctl='<div class="rs-ctl">'
       +(S.phase==='rec'?'<button type="button" class="btn bt" disabled>녹음하는 중…</button>'
         :'<button type="button" class="btn bt" onclick="rsRecord()">'+(S.mine?'다시 녹음':'내 목소리 녹음')+'</button>')
       +(S.mine?'<button type="button" class="btn bo" onclick="rsCompare()">번갈아 듣기 (원래 소리, 내 목소리)</button>':'')
       +'<button type="button" class="btn bo" onclick="rsNextSent()">다음 문장</button></div>';
-  }else ctl='<div class="rs-ctl">'+(st==='hide'?'<button type="button" class="btn bo" onclick="rsPeek()">문장 보기</button>':'')
-    +'<button type="button" class="btn bo" onclick="rsShPause()">'+(S.paused?'이어서':'잠깐 멈춤')+'</button></div>';
-  b.innerHTML=head+_rsSentHtml(s,hide)+(s.ko?'<div class="rs-ko">'+_rsE(s.ko)+'</div>':'')+voc+phase+ctl
-    +'<div class="rs-ctl rs-ctl2"><span class="rs-spd">'+[0.8,1].map(v=>'<button type="button" class="btn bsm '+(S.speed===v?'bt':'bo')+'" onclick="rsSpeed('+v+')">'+(v===1?'1':'0.8')+'배</button>').join('')+'</span>'
-    +'<button type="button" class="btn bo bsm" onclick="rsShStop()">그만하기</button></div>'
-    +(st!=='rec'?'<div class="rs-note">듣기일 때 듣고, 따라 말하기일 때 따라 말해요. 한 문장을 보고 세 번, 가리고 세 번 해요.</div>':'');
+  }else if(st==='rec'){
+    ctl='<div class="rs-ctl"><button type="button" class="btn bo" onclick="rsNextSent()">다음 문장</button>'+pauseB+'</div>';
+  }else ctl='<div class="rs-ctl">'+(st==='hide'?'<button type="button" class="btn bo" onclick="rsPeek()">문장 보기</button>':'')+pauseB+'</div>';
+  const nSee=RS_STEPS.filter(x=>x==='see').length,nHide=RS_STEPS.filter(x=>x==='hide').length;
+  b.innerHTML='<div class="rs-sh">'+head+_rsSentHtml(s,hide)+(s.ko?'<div class="rs-ko">'+_rsE(s.ko)+'</div>':'')+voc+phase+ctl+spd
+    +(st!=='rec'?'<div class="rs-note">듣기일 때 듣고, 따라 말하기일 때 따라 말해요. 한 문장을 보고 '+_rsKoN(nSee)+' 번, 가리고 '+_rsKoN(nHide)+' 번 해요.</div>':'')+'</div>';
 }
 // 기다리기 — 멈춤이면 멈춘 동안은 세지 않는다. 흐름이 끊기면(run id) false
 async function _rsWait(ms,run){
@@ -617,38 +777,167 @@ async function _rsClip(s,run){
     if(A.dataset.src!==s.clip){A.dataset.src=s.clip;A.src=url;}
     A.playbackRate=_rsS.speed;A.currentTime=0;
     await new Promise(res=>{
-      let done=false;const fin=()=>{if(done)return;done=true;A.removeEventListener('ended',fin);A.removeEventListener('error',fin);clearTimeout(tm);res();};
+      let done=false;const fin=()=>{if(done)return;done=true;A.removeEventListener('ended',fin);A.removeEventListener('error',fin);A.removeEventListener('pause',fin);clearTimeout(tm);res();};
       A.addEventListener('ended',fin);A.addEventListener('error',fin);
       const tm=setTimeout(fin,((+s.dur||2)/_rsS.speed+3)*1000);
-      A.play().catch(fin);
+      A.play().then(()=>{if(!done)A.addEventListener('pause',fin);}).catch(fin);
     });
     return run===_rsRunId;
   }catch(e){return run===_rsRunId;}
 }
+const _rsNow=()=>(typeof performance!=='undefined'?performance.now():Date.now());
+const _rsSleep=ms=>new Promise(r=>setTimeout(r,ms));
+// 소리 크기 막대 — 다시 그리지 않고 폭만
+function _rsLvBar(lv){const i=document.getElementById('rs-lv-i');if(i)i.style.width=Math.round(Math.min(1,Math.sqrt(Math.max(0,lv))*1.6)*100)+'%';}
 async function _rsRun(){
   const run=++_rsRunId;const S=_rsS;
-  while(_rsS===S&&!S.finished){
+  while(_rsS===S&&!S.finished&&run===_rsRunId){
+    if(S.paused||S.micSt==='wait')return;
     const s=S.list[S.i],st=RS_STEPS[S.step];
-    if(st==='rec'){S.phase='ready';_rsPaintShadow();return;}       // 녹음은 아이가 단추로
+    if(st==='rec'){
+      if(S.auto&&_rsMicOk(S)){S.log.push(S.i+':rec');await _rsAutoRec(S,s,run);return;}
+      if(S.auto&&S.micSt==='off'){                       // 마이크 없이 — 녹음만 건너뛴다
+        S.log.push(S.i+':skip');_rsPh(S,'ready');
+        if(!await _rsWait(RS_VAD.noMicGapMs*_rsScale(),run))return;
+        rsNextSent();return;
+      }
+      _rsPh(S,'ready');return;                             // 끔 — 녹음은 아이가 단추로
+    }
     if(!await _rsWaitResume(run))return;
-    S.phase='listen';S.peek=false;_rsPaintShadow();
+    S.peek=false;_rsPh(S,'listen');
     S.log.push(S.i+':'+st);
     if(!await _rsClip(s,run))return;
-    S.phase='speak';_rsPaintShadow();
-    const ms=((+s.dur||2)/S.speed*1.15+0.7)*1000*_rsScale();
-    if(!await _rsWait(ms,run))return;
+    _rsPh(S,'speak');
+    if(S.auto&&_rsMicOk(S)){if(!await _rsFollow(S,s,run))return;}
+    else{
+      const ms=((+s.dur||2)/S.speed*1.15+0.7)*1000*_rsScale();
+      if(!await _rsWait(ms,run))return;
+    }
     S.step++;
   }
 }
-function rsShPause(){const S=_rsS;if(!S)return;S.paused=!S.paused;const A=document.getElementById('rs-clip');if(S.paused){try{A.pause();}catch(e){}}_rsPaintShadow();}
+// 따라 말하기 — 말이 끝나면 조금 뒤에, 말이 없으면 정해진 시간에
+async function _rsFollow(S,s,run){
+  const k=_rsScale(),dur=_rsDurMs(s,S);
+  const fixed=((+s.dur||2)/S.speed*1.15+0.7)*1000*k,minT=dur*RS_VAD.speakMin,maxT=dur*RS_VAD.speakMaxX+RS_VAD.speakMaxPlusMs*k;
+  const opt=_rsVadOpt(dur,true);
+  let v=null,t=0,prev=_rsNow();
+  while(true){
+    await _rsSleep(RS_VAD.tickMs);
+    if(run!==_rsRunId||_rsS!==S)return false;
+    const now=_rsNow(),dt=now-prev;prev=now;t+=dt;
+    v=rsVadStep(v,_rsLevel(),dt,opt).state;
+    if(rsFollowDone(t,v,fixed,minT,maxT)){S.fol=(S.fol||0)+1;S.folMs=t;return true;}
+  }
+}
+// 녹음 단계 (말하면 바로 녹음) — ① 기다림 ② 말 시작 ③ 말 끝 ④ 번갈아 듣기 ⑤ 다음 문장 ⑥ 말이 없을 때
+async function _rsAutoRec(S,s,run){
+  _rsDropMine(S);S.hint='';
+  // 녹음기는 지금 바로 돌린다 — 말의 첫소리가 잘리지 않게
+  const chunks=[];let rec;
+  try{rec=new MediaRecorder(S.stream);}catch(e){rec=null;}
+  let recT0=_rsNow();
+  const stopped=rec?new Promise(r=>{rec.onstop=r;}):Promise.resolve();
+  if(rec){rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};rec.onstart=()=>{recT0=_rsNow();};S.recDrop=false;S.rec=rec;try{rec.start();}catch(e){rec=null;S.rec=null;}}
+  _rsPh(S,'wait');
+  const dur=_rsDurMs(s,S),opt=_rsVadOpt(dur,false),k=_rsScale();
+  const vT0=_rsNow();
+  let v=null,prev=vT0,ev='none';
+  while(true){
+    await _rsSleep(RS_VAD.tickMs);
+    if(run!==_rsRunId||_rsS!==S){if(rec&&S.rec===rec)_rsHalt(S);return;}
+    const now=_rsNow(),dt=now-prev;prev=now;
+    const lv=_rsLevel();_rsLvBar(lv);
+    const r=rsVadStep(v,lv,dt,opt);v=r.state;ev=r.ev;
+    if(ev==='start'){S.log.push(S.i+':start');S.hint='';_rsPh(S,'rec');}
+    if(ev==='end')break;
+    if(!v.speaking){
+      if(v.t>=RS_VAD.skipMs*k){                           // 12초 — 녹음 없이 다음 문장
+        S.log.push(S.i+':quiet');
+        if(rec&&S.rec===rec)_rsHalt(S);
+        rsNextSent();return;
+      }
+      if(v.t>=RS_VAD.hintMs*k&&!S.hint){S.hint=RS_QUIET;_rsPaintShadow();}
+    }
+  }
+  // ③ 말 끝 — 녹음을 닫고 내 목소리 구간을 정한다
+  if(rec){try{if(rec.state!=='inactive')rec.stop();}catch(e){}await stopped;}
+  if(run!==_rsRunId||_rsS!==S||S.recDrop){return;}
+  S.rec=null;
+  if(rec&&chunks.length){
+    S.mineBlob=new Blob(chunks,{type:rec.mimeType||'audio/webm'});   // 기기 안에서만 — 서버로 보내지 않는다
+    S.mine=URL.createObjectURL(S.mineBlob);
+    const off=(vT0-recT0)/1000,pad=RS_VAD.padMs/1000*k;
+    S.cut={a:Math.max(0,off+v.startAt/1000-pad),b:off+v.endAt/1000+pad};
+  }
+  // ④ 번갈아 듣기 — 원래 소리 → 내 목소리
+  S.log.push(S.i+':orig');_rsPh(S,'orig');
+  if(!await _rsClip(s,run))return;
+  S.log.push(S.i+':mine');_rsPh(S,'mine');
+  if(!await _rsPlayMine(S,run))return;
+  // ⑤ 1.2초 뒤 다음 문장
+  _rsPh(S,'after');
+  if(!await _rsWait(RS_VAD.afterMs*k,run))return;
+  rsNextSent();
+}
+// 내 목소리 — 녹음 덩어리를 decodeAudioData 로 풀어 말한 구간만 튼다 (안 되면 <audio> 로 그 구간)
+async function _rsPlayMine(S,run){
+  if(!S.mineBlob)return run===_rsRunId;
+  const cut=S.cut||{a:0,b:null};
+  try{
+    if(!S.ac)throw new Error('no ac');
+    try{await S.ac.resume();}catch(e){}
+    if(!S.mineBuf){const ab=await S.mineBlob.arrayBuffer();S.mineBuf=await S.ac.decodeAudioData(ab);}
+    if(run!==_rsRunId||!S.ac)return false;
+    const buf=S.mineBuf,a=Math.min(cut.a,buf.duration),b=cut.b==null?buf.duration:Math.min(cut.b,buf.duration),len=Math.max(0.05,b-a);
+    const src=S.ac.createBufferSource();src.buffer=buf;src.connect(S.ac.destination);S.play=src;S.mineHow='buf';
+    await new Promise(res=>{let d=false;const f=()=>{if(d)return;d=true;clearTimeout(tm);res();};src.onended=f;const tm=setTimeout(f,(len+1)*1000);try{src.start(0,a,len);}catch(e){f();}});
+    if(S.play===src)S.play=null;
+    return run===_rsRunId;
+  }catch(e){
+    if(run!==_rsRunId)return false;
+    const A=document.getElementById('rs-clip');if(!A||!S.mine)return run===_rsRunId;
+    A.dataset.src='';A.src=S.mine;A.playbackRate=1;S.mineHow='el';
+    try{A.currentTime=cut.a||0;}catch(e2){}
+    await new Promise(res=>{let d=false;const f=()=>{if(d)return;d=true;clearTimeout(tm);A.removeEventListener('ended',f);try{A.pause();}catch(e3){}res();};
+      A.addEventListener('ended',f);const tm=setTimeout(f,((cut.b!=null?cut.b-(cut.a||0):5)+0.2)*1000);A.play().catch(f);});
+    return run===_rsRunId;
+  }
+}
+// [다시 녹음] — 번갈아 듣기 동안에만, ① 기다림으로
+function rsReRec(){
+  const S=_rsS;if(!S||S.finished||RS_STEPS[S.step]!=='rec'||!_rsMicOk(S))return;
+  if(['orig','mine','after'].indexOf(S.phase)<0)return;
+  _rsRunId++;_rsHalt(S);_rsDropMine(S);S.paused=false;_rsRun();
+}
+// [잠깐 멈춤] — 듣기 · 녹음 · 재생 · 시간 세기를 모두 멈춘다. [이어서] 는 그 단계 처음부터
+function rsShPause(){
+  const S=_rsS;if(!S||S.finished)return;
+  if(!S.paused){S.paused=true;_rsRunId++;_rsHalt(S);if(RS_STEPS[S.step]==='rec')_rsDropMine(S);S.hint='';_rsPaintShadow();return;}
+  S.paused=false;if(RS_STEPS[S.step]==='rec'&&S.auto&&_rsMicOk(S))_rsDropMine(S);
+  _rsWakeOn(S);_rsPaintShadow();_rsRun();
+}
+// [말하면 바로 녹음 켬/끔] — 기기에 기억. 켜면 그 손짓 안에서 마이크를 받고, 끄면 마이크를 놓는다(녹음은 단추 방식)
+function rsAutoToggle(){
+  const S=_rsS;const on=!rsAutoOn();
+  try{localStorage.setItem(RS_AUTO_KEY,on?'1':'0');}catch(e){}
+  if(!S||S.finished){if(S)_rsPaintShadow();return;}
+  _rsRunId++;_rsHalt(S);_rsDropMine(S);S.auto=on;S.hint='';S.mic='';S.paused=false;
+  if(on){if(!S.stream){S.micSt='';_rsMicOpen(S);}}
+  else{_rsMicOff(S,true);S.micSt='';}
+  _rsPaintShadow();
+  if(S.micSt!=='wait')_rsRun();
+}
 function rsPeek(){const S=_rsS;if(!S)return;S.peek=true;_rsPaintShadow();setTimeout(()=>{if(_rsS===S&&S.peek){S.peek=false;_rsPaintShadow();}},2000*_rsScale());}
 function rsSpeed(v){const S=_rsS;if(!S)return;S.speed=v===1?1:0.8;const A=document.getElementById('rs-clip');if(A)A.playbackRate=S.speed;_rsPaintShadow();}
+// 끔일 때의 단추 녹음 — 정해진 시간만큼. 다 녹음하면 마이크를 놓는다(끔은 마이크를 켜 두지 않는 길)
 async function rsRecord(){
   const S=_rsS;if(!S)return;const s=S.list[S.i];
   try{
-    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||typeof MediaRecorder==='undefined')throw new Error('no');
-    if(!S.stream)S.stream=await navigator.mediaDevices.getUserMedia({audio:true});
-    const chunks=[];const rec=new MediaRecorder(S.stream);S.rec=rec;
+    if(!_rsMicCan())throw new Error('no');
+    const own=!S.stream;
+    if(own)S.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+    const chunks=[];const rec=new MediaRecorder(S.stream);S.rec=rec;S.recDrop=false;
     rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};
     const stopped=new Promise(r=>{rec.onstop=r;});
     rec.start();S.phase='rec';_rsPaintShadow();
@@ -656,7 +945,8 @@ async function rsRecord(){
     await _rsWait(((+s.dur||2)/S.speed*1.15+0.7)*1000*_rsScale(),run);
     try{if(rec.state==='recording')rec.stop();}catch(e){}
     await stopped;
-    if(_rsS!==S)return;
+    if(own&&!S.an){try{(S.stream&&S.stream.getTracks()||[]).forEach(t=>t.stop());}catch(e){}S.stream=null;}
+    if(_rsS!==S||S.recDrop)return;
     if(S.mine){try{URL.revokeObjectURL(S.mine);}catch(e){}}
     S.mine=URL.createObjectURL(new Blob(chunks,{type:rec.mimeType||'audio/webm'}));   // 기기 안에서만 — 서버로 보내지 않는다
     S.rec=null;S.phase='ready';_rsPaintShadow();
@@ -674,17 +964,17 @@ async function rsCompare(){
 function rsNextSent(){
   const S=_rsS;if(!S)return;
   _rsRunId++;
-  const A=document.getElementById('rs-clip');try{A.pause();}catch(e){}
-  if(S.mine){try{URL.revokeObjectURL(S.mine);}catch(e){}S.mine=null;}
+  _rsHalt(S);
+  _rsDropMine(S);
   S.doneN=Math.max(S.doneN,S.i+1);
   if(S.i+1>=S.list.length){
-    S.finished=true;
-    try{(S.stream&&S.stream.getTracks()||[]).forEach(t=>t.stop());}catch(e){}S.stream=null;
+    S.finished=true;S.live=false;
+    _rsMicOff(S);
     _rsPaintShadow();
     _rsSave({shadow:true,shadowN:S.list.length});
     return;
   }
-  S.i++;S.step=0;S.mic='';S.phase='ready';S.peek=false;
+  S.i++;S.step=0;S.mic='';S.hint='';S.phase='ready';S.peek=false;S.paused=false;
   _rsPaintShadow();_rsRun();
 }
 function rsShStop(){
@@ -709,6 +999,7 @@ async function rsTeacherLog(sid){
     const rows=await _rsTMemo[sid];
     if(rows&&typeof PP_WHATSNEW!=='undefined'&&Array.isArray(PP_WHATSNEW)&&!PP_WHATSNEW.some(x=>x&&x.title===RS_WHATSNEW.title))PP_WHATSNEW.unshift(RS_WHATSNEW);   // 표가 생긴 서버에서만
     if(rows&&typeof PP_WHATSNEW!=='undefined'&&Array.isArray(PP_WHATSNEW)&&!PP_WHATSNEW.some(x=>x&&x.title===RS_QZ_WHATSNEW.title))PP_WHATSNEW.unshift(RS_QZ_WHATSNEW);
+    if(rows&&typeof PP_WHATSNEW!=='undefined'&&Array.isArray(PP_WHATSNEW)&&!PP_WHATSNEW.some(x=>x&&x.title===RS_SH_WHATSNEW.title))PP_WHATSNEW.unshift(RS_SH_WHATSNEW);
     if(!rows||!rows.length)return;
     const el=document.getElementById('sp-rdlog');if(!el||typeof _spLogSid!=='undefined'&&_spLogSid!==sid)return;
     el.querySelector('.rs-tlog')?.remove();

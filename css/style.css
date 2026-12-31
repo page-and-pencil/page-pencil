@@ -5136,3 +5136,11 @@ html.pp-wordapp-off [data-wordapp]{display:none!important;}
 .rs-qw{padding:8px 2px;border-bottom:1px solid var(--border);min-width:0;}
 .rs-qwq{font-size:var(--fs-base);color:var(--text);overflow-wrap:anywhere;}
 .rs-qwa{font-size:var(--fs-md);color:var(--text-muted);margin-top:2px;overflow-wrap:anywhere;}
+/* 섀도잉 — 말하면 바로 녹음 (2026-12-31 feat/shadow-auto) */
+.rs-sh .btn{min-height:44px;}
+.rs-sh .rs-spd{flex-wrap:wrap;}
+.rs-lv{height:8px;max-width:240px;background:var(--cream2);border-radius:99px;overflow:hidden;margin-top:10px;}
+.rs-lv i{display:block;height:100%;width:0;background:var(--teal);transition:width .05s linear;}
+.rs-ab{margin-top:12px;}
+.rs-ab .rs-pill{font-size:var(--fs-md);padding:4px 14px;}
+.rs-hint{color:var(--warnt);}

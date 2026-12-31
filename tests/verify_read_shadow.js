@@ -1,5 +1,5 @@
 require('./_guard_assert');                 // 막음 장치 없이는 돌지 않는다
-// 청독과 섀도잉 (2026-12-30 feat/read-shadow · 질문 2026-12-31 feat/read-quiz) — 지어낸 묶음 · 지어낸 문장 · 지어낸 질문 · 코드로 만든 신호음만 쓴다.
+// 청독과 섀도잉 (2026-12-30 feat/read-shadow · 질문 2026-12-31 feat/read-quiz · 섀도잉 2번씩 · 말하면 바로 녹음 2026-12-31 feat/shadow-auto) — 지어낸 묶음 · 지어낸 문장 · 지어낸 질문 · 코드로 만든 신호음만 쓴다.
 // 서버 응답은 모두 가짜(표 · 서명 주소 · 음원). 책 문장 · 챕터 제목 · 음원 파일은 이 검사에도 없다.
 const path = require('path');
 const fs = require('fs');
@@ -117,7 +117,24 @@ function serveStorage(route) {
     opts = opts || {};
     const ctx = await browser.newContext({ viewport: vp || { width: 390, height: 800 }, locale: 'ko-KR', permissions: ['microphone'] });
     await ctx.addInitScript(s => { try { localStorage.setItem('pp_session', JSON.stringify(s)); localStorage.setItem('pp_lastBackup', '2026-12'); } catch (e) { } }, sess);
-    if (opts.noMic) await ctx.addInitScript(() => { try { navigator.mediaDevices.getUserMedia = () => Promise.reject(new Error('NotAllowedError')); } catch (e) { } });
+    // 마이크(getUserMedia) 를 센다 — 받은 track 을 모아 두고, noMic 이면 거절, __gumHang 이면 __gumRelease() 때까지 기다린다. 화면 잠금은 가짜
+    await ctx.addInitScript(o => {
+      window.__gum = { n: 0, tracks: [], last: null }; window.__wake = { req: 0, rel: 0, live: 0 };
+      try {
+        const md = navigator.mediaDevices; const real = md.getUserMedia.bind(md);
+        const take = c => real(c).then(st => { st.getTracks().forEach(t => window.__gum.tracks.push(t)); return st; });
+        md.getUserMedia = c => {
+          window.__gum.n++; window.__gum.last = JSON.stringify(c);
+          if (o.noMic) return Promise.reject(new Error('NotAllowedError'));
+          if (window.__gumHang) return new Promise((res, rej) => { window.__gumRelease = () => take(c).then(res, rej); });
+          return take(c);
+        };
+      } catch (e) { }
+      try {
+        Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: () => { window.__wake.req++; window.__wake.live++;
+          return Promise.resolve({ released: false, release() { if (!this.released) { this.released = true; window.__wake.rel++; window.__wake.live--; } return Promise.resolve(); } }); } } });
+      } catch (e) { }
+    }, { noMic: !!opts.noMic });
     const page = await ctx.newPage();
     await page.clock.setFixedTime(T);
     await page.route('**/rest/v1/**', serveRest);
@@ -242,9 +259,10 @@ function serveStorage(route) {
       net.sign - s0 === 2 && r4.playing && !r4.err && r4.i === r.pos.i && Math.abs(r4.t - r.pos.t) < 0.8 && !r4.signInLs, JSON.stringify({ ...r4, signs: net.sign - s0, pos: r.pos }));
 
     // ── [5] 섀도잉 ──
-    console.log('\n[5] 섀도잉');
+    console.log('\n[5] 섀도잉 — 끔(단추 방식)');
     r = await page.evaluate(async () => {
       window.__rsTimeScale = 0.02;
+      localStorage.setItem('pp_rs_auto', '0');          // 끔 — 녹음 단계는 단추 방식
       const P = rsPlan(_rsCur.st);
       const pick3 = rsPickSents(P.pack, P.pack.ch.slice(0, 3)).map(s => s.id);
       const pick4 = rsPickSents(P.pack, P.pack.ch).map(s => s.id);
@@ -256,11 +274,12 @@ function serveStorage(route) {
       await rsRecord();
       const mine = !!_rsS.mine;
       const n = _rsS.list.length;
-      return { pick3, pick4, flow, recUi, mine, n };
+      return { pick3, pick4, flow, recUi, mine, n, gum: window.__gum.n, fol: _rsS.fol || 0, auto: _rsS.auto, tog: [...document.querySelectorAll('#rs-body button')].map(b => b.textContent).filter(t => /말하면 바로 녹음/.test(t)).join() };
     });
     ok('문장 고르기 — Ch.1~3: 챕터마다 돌아가며 6개, 챕터 순서 · Ch.1~4: 6개를 넘지 않는다',
       r.pick3.join() === 's11,s12,s21,s22,s31,s32' && r.pick4.join() === 's11,s12,s21,s22,s31,s41' && r.n === 6, JSON.stringify({ a: r.pick3, b: r.pick4 }));
-    ok('한 문장 — 보고 따라 하기 3번 → 가리고 따라 하기 3번 → 녹음해서 들어 보기', r.flow.join() === '0:see,0:see,0:see,0:hide,0:hide,0:hide' && /녹음해서 들어 보기/.test(r.recUi) && /내 목소리 녹음/.test(r.recUi), JSON.stringify(r.flow));
+    ok('끔 — 한 문장: 보고 따라 하기 2번 → 가리고 따라 하기 2번 → 녹음해서 들어 보기 · 녹음은 [내 목소리 녹음] 단추', r.flow.join() === '0:see,0:see,0:hide,0:hide' && /녹음해서 들어 보기/.test(r.recUi) && /내 목소리 녹음/.test(r.recUi) && !r.auto && r.tog === '말하면 바로 녹음 끔', JSON.stringify(r.flow) + ' ' + r.tog);
+    ok('끔 — 따라 말하기는 정해진 시간 그대로(말 듣기 0번) · 마이크는 [내 목소리 녹음] 을 눌렀을 때 한 번', r.fol === 0 && r.gum === 1, JSON.stringify({ fol: r.fol, gum: r.gum }));
     ok('녹음 — 기기 안에서만(blob) · 녹음을 올리는 요청 0 (저장소 올리기 0 · Cloudinary 0 · logs 0)', r.mine && !net.upload && !net.cloud && !net.writes.some(x => /^logs /.test(x)), JSON.stringify({ up: net.upload, cl: net.cloud }));
     net.writes.length = 0;
     r = await page.evaluate(async () => {
@@ -301,6 +320,7 @@ function serveStorage(route) {
       const o = await open({ role: 'student', sid: 'rs-s1' }, null, { noMic: true });
       const rr = await o.page.evaluate(async () => {
         window.__rsTimeScale = 0.02;
+        localStorage.setItem('pp_rs_auto', '0');
         await new Promise(r => setTimeout(r, 300));
         await rsOpen('rs-s1', 'shadow');
         const t0 = Date.now();
@@ -313,7 +333,20 @@ function serveStorage(route) {
         const i = _rsS.i; rsClose();
         return { ui, i };
       });
-      ok("마이크가 없으면 안내 한 줄과 [녹음 없이 다음 문장] → 다음 문장으로", /마이크를 쓸 수 없어요/.test(rr.ui) && /녹음 없이 다음 문장/.test(rr.ui) && rr.i === 1, JSON.stringify(rr));
+      ok("끔 · 마이크가 없으면 안내 한 줄과 [녹음 없이 다음 문장] → 다음 문장으로", /마이크를 쓸 수 없어요/.test(rr.ui) && /녹음 없이 다음 문장/.test(rr.ui) && rr.i === 1, JSON.stringify(rr));
+      // 켬 · 마이크 거절 — 안내 한 줄, 녹음 단계 없이 6문장 끝까지, 쓰기 한 번
+      net.writes.length = 0;
+      const nm = await o.page.evaluate(async () => {
+        localStorage.removeItem('pp_rs_auto'); window.__gum.n = 0;
+        await rsOpen('rs-s1', 'shadow');
+        const texts = new Set(); const t0 = Date.now();
+        while (!(_rsS && _rsS.finished) && Date.now() - t0 < 40000) { texts.add(document.getElementById('rs-body').innerText); await new Promise(r => setTimeout(r, 40)); }
+        const out = { fin: !!(_rsS && _rsS.finished), log: _rsS.log.join(), gum: window.__gum.n, note: [...texts].some(t => t.includes('마이크를 쓸 수 없어서 녹음 없이 해요.')) };
+        rsClose(); return out;
+      });
+      const wnm = net.writes.filter(x => /^read_progress /.test(x));
+      ok("켬 · 마이크 거절 — '마이크를 쓸 수 없어서 녹음 없이 해요.' · 녹음 단계 없이 6문장 끝 · 쓰기 한 번(shadow true · 6)",
+        nm.fin && nm.note && nm.gum === 1 && !/:rec/.test(nm.log) && (nm.log.match(/:skip/g) || []).length === 6 && wnm.length === 1 && /"shadow":true/.test(wnm[0]) && /"shadowN":6/.test(wnm[0]), JSON.stringify(nm).slice(0, 200));
       // 마지막 날 · 다음 책 없음
       const last = await o.page.evaluate(async () => {
         const st = await _rsLoad('rs-s1');
@@ -375,11 +408,15 @@ function serveStorage(route) {
         const over = sel => { const el = document.querySelector(sel); if (!el) return 'none'; const bad = [...el.querySelectorAll('*')].filter(x => { const r = x.getBoundingClientRect(); return r.width && (r.right > window.innerWidth + 1 || r.left < -1); }); return bad.length ? bad.slice(0, 3).map(x => x.className || x.tagName).join(',') : ''; };
         const res = { card: over('#rs-card'), docW: document.documentElement.scrollWidth <= w + 1 };
         await rsOpen('rs-s1', 'listen'); await new Promise(r => setTimeout(r, 200)); res.listen = over('#m-rs .mdl');
-        window.__rsTimeScale = 0.02; await rsOpen('rs-s1', 'shadow'); await new Promise(r => setTimeout(r, 300)); res.shadow = over('#m-rs .mdl');
+        const small = () => [...document.querySelectorAll('#rs-body button')].filter(x => { const r = x.getBoundingClientRect(); return r.width && r.height < 44; }).map(x => x.textContent.trim() + ':' + Math.round(x.getBoundingClientRect().height));
+        window.__rsTimeScale = 0.02; window._rsLevel = () => 0.005;
+        await rsOpen('rs-s1', 'shadow'); await new Promise(r => setTimeout(r, 300)); res.shadow = over('#m-rs .mdl'); res.small = small();
+        const t0 = Date.now(); while (!(_rsS && RS_STEPS[_rsS.step] === 'rec' && _rsS.phase === 'wait') && Date.now() - t0 < 15000) await new Promise(r => setTimeout(r, 30));
+        res.rec = over('#m-rs .mdl'); res.small = res.small.concat(small());
         rsClose();
         return res;
       }, w);
-      ok(w + 'px — 카드 · 청독 · 섀도잉 화면이 넘치지 않는다', m.card === '' && m.listen === '' && m.shadow === '' && m.docW, JSON.stringify(m));
+      ok(w + 'px — 카드 · 청독 · 섀도잉(따라 하기 · 녹음 기다림) 화면이 넘치지 않는다 · 섀도잉 단추는 모두 44px 이상', m.card === '' && m.listen === '' && m.shadow === '' && m.rec === '' && m.docW && !m.small.length, JSON.stringify(m));
       await o.ctx.close();
     }
 
@@ -675,6 +712,7 @@ function serveStorage(route) {
         const out = {};
         for (const sid of ['rs-s1', 'rs-s2']) { renderSpRdlog(sid); await new Promise(r => setTimeout(r, 700)); const b = document.querySelector('#sp-rdlog .rs-tlog'); out[sid] = b ? b.innerText.replace(/\s+/g, ' ') : ''; out[sid + 'th'] = b ? [...b.querySelectorAll('th')].map(x => x.textContent) : []; }
         out.wn = PP_WHATSNEW.filter(x => /질문 10개가 생겼어요/.test(x.title)).length;
+        out.sh = PP_WHATSNEW.filter(x => x.title === '섀도잉이 보고 두 번, 가리고 두 번으로 줄었어요. 녹음은 단추 없이 말하면 바로 시작해요.' && x.where === '학생 화면 → 오늘').length;
         out.wnOld = PP_WHATSNEW.some(x => /학생 화면에 청독과 섀도잉이 생겼어요/.test(x.title));
         out.bk = PP_WHATSNEW.some(x => /^다른 교재 찾기/.test(x.title));
         return out;
@@ -682,15 +720,265 @@ function serveStorage(route) {
       ok("선생님 표 — '질문' 열 · '80점 (2번, 처음 70점)' · '60점, 통과 못 함'", t['rs-s1th'].includes('질문') && /80점 \(2번, 처음 70점\)/.test(t['rs-s1']) && /60점, 통과 못 함/.test(t['rs-s1']), t['rs-s1']);
       ok('질문 기록이 없는 학생 — 열이 없다(예전 표 그대로)', t['rs-s2th'].length === 4 && !t['rs-s2th'].includes('질문'), JSON.stringify(t['rs-s2th']));
       ok('새 기능 줄 — 표가 답하면 한 줄 · 청독과 섀도잉 줄 · 다른 교재 찾기 줄은 그대로', t.wn === 1 && t.wnOld && t.bk, JSON.stringify({ wn: t.wn, old: t.wnOld, bk: t.bk }));
+      ok("새 기능 줄 — '섀도잉이 보고 두 번, 가리고 두 번으로 줄었어요. …' 한 줄 (학생 화면 → 오늘)", t.sh === 1, String(t.sh));
       await o.ctx.close();
       MODE = 'missing';
       const o2 = await open({ role: 'teacher' }, { width: 1440, height: 900 });
-      const t2 = await o2.page.evaluate(async () => { renderSpRdlog('rs-s1'); await new Promise(r => setTimeout(r, 600)); return PP_WHATSNEW.some(x => /질문 10개가 생겼어요/.test(x.title)); });
-      ok('표가 없는 서버(404) — 질문 새 기능 줄 없음', !t2, String(t2));
+      const t2 = await o2.page.evaluate(async () => { renderSpRdlog('rs-s1'); await new Promise(r => setTimeout(r, 600)); return PP_WHATSNEW.some(x => /질문 10개가 생겼어요|섀도잉이 보고 두 번/.test(x.title)); });
+      ok('표가 없는 서버(404) — 질문 · 섀도잉 새 기능 줄 없음', !t2, String(t2));
       await o2.ctx.close();
       MODE = 'ok';
     }
     D.read_packs = [{ id: PK, data: PACK }];
+
+    // ── [11] 섀도잉 2번씩 · 말하면 바로 녹음 (feat/shadow-auto) — 마이크는 가짜 장치, 소리 크기는 가짜 값 ──
+    console.log('\n[11] 섀도잉 — 말 듣기(순수 함수) · 손대지 않고 끝까지 · 다시 녹음 · 잠깐 멈춤 · 말 없음 · 마이크 없이 · 끔 · 닫기');
+    D.read_progress = [];
+    // 가짜 소리 크기 — 기다림 · 따라 말하기에 들어오고 from ms 뒤부터 ms 동안 크게, 그 밖에는 조용하게 (page 안에서 돈다)
+    const LV = () => {
+      window.__speak = { mode: 'talk', from: 60, ms: 200 };
+      let base = 0;
+      window._rsLevel = () => {
+        const S = _rsS, q = 0.005, sp = window.__speak; if (!S) return q;
+        if (S.phase === 'wait' || S.phase === 'speak') base = S.phAt;
+        if (sp.mode === 'quiet' || ['wait', 'rec', 'speak'].indexOf(S.phase) < 0) return q;
+        const el = performance.now() - base;
+        return el >= sp.from && el < sp.from + sp.ms ? 0.2 : q;
+      };
+      window.__until = async (f, ms) => { const t0 = Date.now(); while (!f() && Date.now() - t0 < (ms || 15000)) await new Promise(r => setTimeout(r, 15)); return !!f(); };
+      window.__btn = t => [...document.querySelectorAll('#rs-body button')].find(x => x.textContent.trim() === t);
+    };
+    {
+      const o = await open({ role: 'student', sid: 'rs-s1' });
+      const pg = o.page;
+      await pg.evaluate(LV);
+      // (가) 순수 함수
+      r = await pg.evaluate(() => {
+        const O = { durMs: 1000, maxMs: 1000 * 2 + 3000 };
+        const run = (seq, opt) => { let v = null; const ev = []; let t = 0; for (const [lv, ms] of seq) { for (let k = 0; k < ms; k += 50) { const x = rsVadStep(v, lv, 50, opt || O); v = x.state; t += 50; if (x.ev !== 'none') ev.push(x.ev + '@' + t); } } return ev; };
+        const Q = 0.005, L = 0.2;
+        const F = sp => {
+          const dur = 3000, fixed = 3000 * 1.15 + 700, minT = dur * 0.6, maxT = dur * 2 + 2000;
+          const opt = { durMs: dur, endMs: 700, endShortMs: 700, maxMs: null };
+          let v = null, t = 0;
+          while (t < 20000) { t += 50; const lv = sp && t > sp[0] && t <= sp[1] ? L : Q; v = rsVadStep(v, lv, 50, opt).state; if (rsFollowDone(t, v, fixed, minT, maxT)) return t; }
+          return -1;
+        };
+        return {
+          steps: RS_STEPS.join(),
+          quiet: run([[Q, 10000]]), start: run([[Q, 300], [L, 150]]), start100: run([[Q, 300], [L, 100]]),
+          end12: run([[Q, 300], [L, 1000], [Q, 1200]]), end12b: run([[Q, 300], [L, 1000], [Q, 1150]]),
+          short: run([[Q, 300], [L, 300], [Q, 1200]], { durMs: 2000 }), short2: run([[Q, 300], [L, 300], [Q, 2000]], { durMs: 2000 }),
+          click: run([[Q, 300], [L, 100], [Q, 3000]]),
+          noisy: run([[0.06, 3000], [0.1, 500], [0.3, 200]]), quiet01: run([[Q, 300], [0.1, 200]]),
+          max: run([[Q, 300], [L, 10000]], { durMs: 1000, maxMs: 5000 }),
+          fol: { none: F(null), early: F([300, 1300]), tiny: F([300, 600]), long: F([300, 6000]), huge: F([300, 20000]) },
+          vad: Object.keys(RS_VAD).length,
+        };
+      });
+      ok("한 문장의 단계 — 보고 2 · 가리고 2 · 녹음 1 (RS_STEPS)", r.steps === 'see,see,hide,hide,rec', r.steps);
+      ok("rsVadStep — 조용함만: start 없음 · 0.15초 큰 소리: start · 0.1초 딱 소리: start 아님", !r.quiet.length && r.start.join() === 'start@450' && !r.start100.length && !r.click.length, JSON.stringify([r.quiet, r.start, r.start100, r.click]));
+      ok("rsVadStep — 말한 뒤 1.2초 조용: end (1.15초는 아직)", r.end12.join() === 'start@450,end@2500' && r.end12b.join() === 'start@450', JSON.stringify([r.end12, r.end12b]));
+      ok("rsVadStep — 말한 시간이 dur 의 절반이 안 되면 1.2초로는 end 아님 · 2초에 end", r.short.join() === 'start@450' && r.short2.join() === 'start@450,end@2600', JSON.stringify([r.short, r.short2]));
+      ok("rsVadStep — 시끄러운 바탕에서는 문턱이 따라 올라간다(0.1 은 말이 아님, 0.3 은 말) · 조용한 바탕에서는 0.1 이 말", r.noisy.length === 1 && /^start@/.test(r.noisy[0]) && +r.noisy[0].split('@')[1] > 3500 && r.quiet01.join() === 'start@450', JSON.stringify([r.noisy, r.quiet01]));
+      ok("rsVadStep — 말이 시작된 뒤 dur×2+3초면 그냥 end", r.max.join() === 'start@450,end@5300', JSON.stringify(r.max));
+      ok("따라 말하기 — 말 없음: 정해진 시간(4150) · 일찍 끝: 더 빨리(2000) · 아래 한계(1800) · 길게: 더 기다림(6700) · 위 한계(8000)",
+        r.fol.none === 4150 && r.fol.early === 2000 && r.fol.tiny === 1800 && r.fol.long === 6700 && r.fol.huge === 8000, JSON.stringify(r.fol));
+
+      // (나) [섀도잉] 한 번 — 아무것도 누르지 않고 6문장 끝까지
+      net.writes.length = 0; const up0 = net.upload, cl0 = net.cloud;
+      const a = await pg.evaluate(async () => {
+        window.__rsTimeScale = 0.02;
+        const texts = new Set(), hows = new Set(); const body = () => document.getElementById('rs-body').innerText;
+        const mo = new MutationObserver(() => texts.add(body()));
+        mo.observe(document.getElementById('m-rs') || document.body, { childList: true, subtree: true, characterData: true });
+        await rsOpen('rs-s1', 'shadow');
+        mo.observe(document.getElementById('rs-body'), { childList: true, subtree: true, characterData: true });
+        const t0 = Date.now();
+        while (!(_rsS && _rsS.finished) && Date.now() - t0 < 60000) { texts.add(body()); if (_rsS && _rsS.mineHow) hows.add(_rsS.mineHow); await new Promise(r => setTimeout(r, 20)); }
+        mo.disconnect();
+        await new Promise(r => setTimeout(r, 300));
+        const T = [...texts];
+        return { fin: !!(_rsS && _rsS.finished), log: _rsS.log.slice(), gum: window.__gum.n, gc: window.__gum.last, tracks: window.__gum.tracks.map(t => t.readyState), wake: Object.assign({}, window.__wake), fol: _rsS.fol || 0, ac: _rsS.ac, stream: !!_rsS.stream, mine: _rsS.mine,
+          see: T.some(t => t.includes('보고 따라 하기 1 / 2')) && T.some(t => t.includes('보고 따라 하기 2 / 2')), hide: T.some(t => t.includes('가리고 따라 하기 1 / 2')) && T.some(t => t.includes('가리고 따라 하기 2 / 2')),
+          three: T.filter(t => /\/ 3(?!\d)|세 번/.test(t)).slice(0, 2), note: T.some(t => t.includes('한 문장을 보고 두 번, 가리고 두 번 해요.')),
+          recing: T.some(t => t.includes('녹음하는 중')), waitT: T.some(t => t.includes('이제 혼자 말해 보세요')), ab: T.some(t => t.includes('원래 소리') && t.includes('내 목소리')),
+          tog: T.some(t => t.includes('말하면 바로 녹음 켬')), done: body(), hows: [...hows].join() };
+      });
+      const wa = net.writes.filter(x => /^read_progress /.test(x));
+      const pat = i => [i + ':see', i + ':see', i + ':hide', i + ':hide', i + ':rec', i + ':start', i + ':orig', i + ':mine'].join();
+      ok("머리글 '보고 따라 하기 1 / 2 · 2 / 2' · '가리고 따라 하기 1 / 2 · 2 / 2' · 도움말 '보고 두 번, 가리고 두 번' · '/ 3' · '세 번' 은 어디에도 없다",
+        a.see && a.hide && a.note && !a.three.length, JSON.stringify(a.three));
+      ok("[섀도잉] 한 번 누른 뒤 손대지 않고 6문장 끝 · 문장마다 보고 2 → 가리고 2 → 기다림 → 말 시작 → 원래 소리 → 내 목소리",
+        a.fin && /오늘 섀도잉 끝/.test(a.done) && [0, 1, 2, 3, 4, 5].every(i => a.log.filter(x => x.startsWith(i + ':')).join() === pat(i)), JSON.stringify(a.log).slice(0, 300));
+      ok("화면 — '이제 혼자 말해 보세요' → '녹음하는 중' → '원래 소리' · '내 목소리' · [말하면 바로 녹음 켬]", a.waitT && a.recing && a.ab && a.tog, JSON.stringify({ w: a.waitT, r: a.recing, ab: a.ab, tog: a.tog }));
+      ok("마이크 — getUserMedia 1번(echoCancellation · noiseSuppression · autoGainControl) · 끝에 track 이 모두 stop · AudioContext 닫음 · 녹음 주소 없음",
+        a.gum === 1 && /"echoCancellation":true/.test(a.gc) && /"noiseSuppression":true/.test(a.gc) && /"autoGainControl":true/.test(a.gc) && a.tracks.length >= 1 && a.tracks.every(x => x === 'ended') && a.ac === null && !a.stream && !a.mine,
+        JSON.stringify({ gum: a.gum, gc: a.gc, tr: a.tracks, ac: a.ac }));
+      ok("따라 말하기가 말을 듣고 넘어간다(켬) · 화면 잠금을 잡았다가 끝에 놓는다", a.fol === 24 && a.wake.req >= 1 && a.wake.live === 0, JSON.stringify({ fol: a.fol, wake: a.wake }));
+      ok("내 목소리 — 녹음 덩어리를 decodeAudioData 로 풀어 말한 구간만 튼다(크롬)", a.hows === 'buf', a.hows);
+      ok("끝에 read_progress 쓰기 한 번(shadow true · shadowN 6) · 녹음을 올리는 요청 0", wa.length === 1 && /"shadow":true/.test(wa[0]) && /"shadowN":6/.test(wa[0]) && net.upload === up0 && net.cloud === cl0 && !net.writes.some(x => /^logs /.test(x)), JSON.stringify(wa));
+
+      // (다) [다시 녹음] · [잠깐 멈춤] · [이어서] · [그만하기]
+      const b = await pg.evaluate(async () => {
+        window.__rsTimeScale = 0.02; window.__speak = { mode: 'talk', from: 60, ms: 200 };
+        const n0 = window.__gum.tracks.length;
+        await rsOpen('rs-s1', 'shadow');
+        const out = {};
+        out.orig = await __until(() => _rsS && _rsS.i === 0 && (_rsS.phase === 'orig' || _rsS.phase === 'mine'));
+        const nRec = () => _rsS.log.filter(x => x === '0:rec').length;
+        out.reBtn = !!__btn('다시 녹음'); const r0 = nRec();
+        window.__rsTimeScale = 1; window.__speak.ms = 100000;      // 길게 말한다 — '녹음하는 중' 이 이어진다
+        __btn('다시 녹음').click();
+        out.back = _rsS.phase === 'wait' && !_rsS.mine && nRec() === r0 + 1 && _rsS.i === 0;
+        out.rec = await __until(() => _rsS.phase === 'rec', 5000);
+        const rec = _rsS.rec; out.recOn = !!rec && rec.state === 'recording';
+        __btn('잠깐 멈춤').click();
+        out.stopped = !!rec && rec.state === 'inactive' && !_rsS.rec && _rsS.paused;
+        const snap = JSON.stringify([_rsS.i, _rsS.step, _rsS.log.length]);
+        await new Promise(r => setTimeout(r, 700));
+        out.still = snap === JSON.stringify([_rsS.i, _rsS.step, _rsS.log.length]) && !!__btn('이어서') && !_rsS.rec;
+        const r1 = nRec();
+        __btn('이어서').click();
+        out.resume = !_rsS.paused && _rsS.phase === 'wait' && nRec() === r1 + 1;
+        __btn('그만하기').click();
+        await new Promise(r => setTimeout(r, 200));
+        out.stop = { tracks: window.__gum.tracks.slice(n0).map(t => t.readyState), wake: window.__wake.live, s: _rsS };
+        return out;
+      });
+      ok("[다시 녹음](원래 소리 · 내 목소리 동안) → 기다림으로", b.orig && b.reBtn && b.back, JSON.stringify(b));
+      ok("[잠깐 멈춤] — 녹음 중에 누르면 녹음기가 멈추고 시간이 가지 않는다 · [이어서] 는 그 단계 처음(기다림)부터", b.rec && b.recOn && b.stopped && b.still && b.resume, JSON.stringify(b));
+      ok("[그만하기] — track 이 모두 stop · 화면 잠금 놓음", b.stop.tracks.length >= 1 && b.stop.tracks.every(x => x === 'ended') && b.stop.wake === 0 && b.stop.s === null, JSON.stringify(b.stop));
+
+      // (라) 말이 없을 때 — 6초에 안내 한 줄, 12초에 다음 문장 (배율 0.1)
+      net.writes.length = 0;
+      const c = await pg.evaluate(async () => {
+        window.__rsTimeScale = 0.1; window.__speak = { mode: 'quiet', from: 60, ms: 200 };
+        await rsOpen('rs-s1', 'shadow');
+        const out = {};
+        out.w = await __until(() => _rsS && _rsS.i === 0 && _rsS.phase === 'wait', 20000);
+        const tW = performance.now();
+        out.hint = await __until(() => document.getElementById('rs-body').innerText.includes('소리가 들리지 않아요. 조금 더 크게 말해 보세요.') || _rsS.i > 0, 5000);
+        out.hintI = _rsS.i; out.tH = Math.round(performance.now() - tW);
+        out.next = await __until(() => _rsS.i === 1, 5000); out.tN = Math.round(performance.now() - tW);
+        out.log0 = _rsS.log.filter(x => x.startsWith('0:')).join();
+        window.__speak.mode = 'talk'; window.__rsTimeScale = 0.02;
+        out.fin = await __until(() => _rsS.finished, 60000);
+        rsClose();
+        return out;
+      });
+      const wc = net.writes.filter(x => /^read_progress /.test(x));
+      ok("말이 없으면 6초에 '소리가 들리지 않아요…' 한 줄 · 12초에 녹음 없이 다음 문장 (배율 0.1 → 0.6초 · 1.2초)",
+        c.w && c.hint && c.hintI === 0 && c.tH >= 500 && c.tH < 1100 && c.next && c.tN >= 1100 && c.tN < 1900 && c.log0 === '0:see,0:see,0:hide,0:hide,0:rec,0:quiet', JSON.stringify(c));
+      ok("말이 없던 문장이 있어도 기록은 남는다(쓰기 한 번 · shadowN 6)", c.fin && wc.length === 1 && /"shadowN":6/.test(wc[0]), JSON.stringify(wc));
+
+      // (마) 닫기 · 질문으로 감 · 탭 옮기기 — track stop · 화면 잠금 놓음
+      const d = await pg.evaluate(async () => {
+        window.__rsTimeScale = 0.02; window.__speak = { mode: 'talk', from: 60, ms: 200 };
+        const res = {};
+        for (const how of ['close', 'quiz', 'tab']) {
+          const n0 = window.__gum.tracks.length;
+          await rsOpen('rs-s1', 'shadow');
+          await __until(() => _rsS && _rsS.micSt === 'on' && _rsS.step >= 1);
+          const live = window.__gum.tracks.slice(n0).map(t => t.readyState).join();
+          const S = _rsS;
+          if (how === 'close') rsClose();
+          else if (how === 'quiz') { _rsCur.P = Object.assign({}, _rsCur.P, { hasQ: true, listen: true }); rsQuiz(); }
+          else swStuTab('st-vocab');
+          await new Promise(r => setTimeout(r, 150));
+          res[how] = { live, after: window.__gum.tracks.slice(n0).map(t => t.readyState).join(), wake: window.__wake.live, ac: S.ac, stream: !!S.stream };
+          rsClose(); swStuTab('st-home');
+        }
+        return res;
+      });
+      ok("닫기 · 질문으로 감 · 탭 옮기기 — 켜져 있던 track 이 모두 stop · AudioContext 닫음 · 화면 잠금 놓음",
+        ['close', 'quiz', 'tab'].every(k => /live/.test(d[k].live) && !/live/.test(d[k].after) && d[k].wake === 0 && d[k].ac === null && !d[k].stream), JSON.stringify(d));
+
+      // (바) 다른 창으로 갔다 오면 — 가려지면 멈추고, 돌아와도 저절로 잇지 않는다 · 화면 잠금은 다시 잡는다
+      const e = await pg.evaluate(async () => {
+        window.__rsTimeScale = 0.02;
+        await rsOpen('rs-s1', 'shadow');
+        await __until(() => _rsS && _rsS.micSt === 'on' && _rsS.step >= 1);
+        const req0 = window.__wake.req;
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => !!window.__hid });
+        window.__hid = true; document.dispatchEvent(new Event('visibilitychange'));
+        await new Promise(r => setTimeout(r, 300));
+        const A = { paused: _rsS.paused, wake: window.__wake.live, logN: _rsS.log.length };
+        window.__hid = false; document.dispatchEvent(new Event('visibilitychange'));
+        await new Promise(r => setTimeout(r, 400));
+        const B = { paused: _rsS.paused, req: window.__wake.req - req0, logN: _rsS.log.length, btn: !!__btn('이어서') };
+        delete document.hidden;
+        rsShStop();
+        return { A, B, wake: window.__wake.live };
+      });
+      ok("창이 가려지면 [잠깐 멈춤] 과 같게 멈춤 · 돌아와도 [이어서] 를 눌러야 · 화면 잠금은 놓았다가 다시 잡는다",
+        e.A.paused && e.A.wake === 0 && e.B.paused && e.B.btn && e.B.logN === e.A.logN && e.B.req === 1 && e.wake === 0, JSON.stringify(e));
+
+      // (사) [마이크 없이 하기] — 허락을 기다리는 동안 누르면 녹음 없이 끝까지. 늦게 온 마이크는 바로 놓는다
+      net.writes.length = 0;
+      const f = await pg.evaluate(async () => {
+        window.__rsTimeScale = 0.02; window.__gumHang = true; window.__gum.n = 0;
+        await rsOpen('rs-s1', 'shadow');
+        await new Promise(r => setTimeout(r, 100));
+        const ui = document.getElementById('rs-body').innerText;
+        __btn('마이크 없이 하기').click();
+        const texts = new Set(); const t0 = Date.now();
+        while (!(_rsS && _rsS.finished) && Date.now() - t0 < 40000) { texts.add(document.getElementById('rs-body').innerText); await new Promise(r => setTimeout(r, 30)); }
+        const out = { ui, fin: !!_rsS.finished, log: _rsS.log.join(), gum: window.__gum.n, note: [...texts].some(t => t.includes('마이크를 쓸 수 없어서 녹음 없이 해요.')) };
+        const n0 = window.__gum.tracks.length; await window.__gumRelease(); await new Promise(r => setTimeout(r, 300));
+        out.late = window.__gum.tracks.slice(n0).map(t => t.readyState);
+        window.__gumHang = false; rsClose();
+        return out;
+      });
+      const wf = net.writes.filter(x => /^read_progress /.test(x));
+      ok("허락을 기다리는 동안 '마이크를 켜는 중이에요' · [마이크 없이 하기] → 녹음 없이 6문장 끝 · 쓰기 한 번 · 늦게 온 track 은 바로 stop",
+        /마이크를 켜는 중이에요/.test(f.ui) && /마이크 없이 하기/.test(f.ui) && f.fin && f.note && f.gum === 1 && !/:rec/.test(f.log) && (f.log.match(/:skip/g) || []).length === 6
+        && wf.length === 1 && /"shadowN":6/.test(wf[0]) && f.late.length >= 1 && f.late.every(x => x === 'ended'), JSON.stringify(f).slice(0, 300));
+
+      // (아) 켬 · 끔 — 기기에 기억, 새로 열어도 남는다. 끔은 마이크를 켜 두지 않는다
+      const g1 = await pg.evaluate(async () => {
+        window.__rsTimeScale = 0.02;
+        await rsOpen('rs-s1', 'shadow');
+        await __until(() => _rsS && _rsS.micSt === 'on');
+        const n0 = window.__gum.tracks.length - 1;
+        __btn('말하면 바로 녹음 켬').click();
+        const out = { key: localStorage.getItem('pp_rs_auto'), btn: !!__btn('말하면 바로 녹음 끔'), tracks: window.__gum.tracks.slice(Math.max(0, n0)).map(t => t.readyState) };
+        rsClose(); return out;
+      });
+      const reopen = async () => { await pg.reload({ waitUntil: 'domcontentloaded' }); await pg.waitForFunction(() => { try { return (_cache.students || []).length > 0 && typeof rsOpen === 'function'; } catch (e) { return false; } }, null, { timeout: 90000 }); await wait(1200); await pg.evaluate(LV); };
+      await reopen();
+      const g2 = await pg.evaluate(async () => {
+        window.__rsTimeScale = 0.02;
+        const out = { on: rsAutoOn() };
+        await rsOpen('rs-s1', 'shadow');
+        await new Promise(r => setTimeout(r, 300));
+        out.btn = !!__btn('말하면 바로 녹음 끔'); out.gum0 = window.__gum.n;
+        out.recStep = await __until(() => _rsS && RS_STEPS[_rsS.step] === 'rec');
+        out.ui = document.getElementById('rs-body').innerText; out.fol = _rsS.fol || 0; out.gum1 = window.__gum.n;
+        __btn('말하면 바로 녹음 끔').click();
+        out.key = localStorage.getItem('pp_rs_auto'); out.gum2 = window.__gum.n;
+        out.auto = await __until(() => _rsS.micSt === 'on' && _rsS.phase === 'wait', 5000);
+        rsClose(); return out;
+      });
+      await reopen();
+      const g3 = await pg.evaluate(() => rsAutoOn());
+      ok("[말하면 바로 녹음 켬] 을 누르면 끔 · 기기에 기억('0') · 마이크를 놓는다", g1.key === '0' && g1.btn && g1.tracks.length >= 1 && g1.tracks.every(x => x === 'ended'), JSON.stringify(g1));
+      ok("새로 열어도 끔 — 마이크를 받지 않고, 녹음 단계는 [내 목소리 녹음] 단추 · 따라 말하기는 정해진 시간",
+        g2.on === false && g2.btn && g2.gum0 === 0 && g2.recStep && /내 목소리 녹음/.test(g2.ui) && g2.fol === 0 && g2.gum1 === 0, JSON.stringify(g2).slice(0, 300));
+      ok("끔에서 다시 켜면 — 그 손짓 안에서 마이크를 받아 기다림으로 · '1' 을 기억 · 새로 열어도 켬", g2.key === '1' && g2.gum2 === 1 && g2.auto && g3 === true, JSON.stringify({ key: g2.key, gum2: g2.gum2, auto: g2.auto, g3 }));
+
+      // (자) 체험 모드 — 섀도잉도 열리지 않는다 · getUserMedia 0번 · 요청 없음
+      const rest0 = net.rest.length;
+      const h = await pg.evaluate(async () => {
+        const o = window.ppSandbox; window.ppSandbox = () => true; window.__gum.n = 0;
+        await rsOpen('rs-s1', 'shadow'); await new Promise(r => setTimeout(r, 300));
+        const m = document.getElementById('m-rs');
+        const out = { gum: window.__gum.n, open: !!(m && m.classList.contains('open') && m.style.display !== 'none') };
+        window.ppSandbox = o; return out;
+      });
+      ok("체험 모드 — 섀도잉 화면 없음 · getUserMedia 0번 · 요청 없음", h.gum === 0 && !h.open && net.rest.length === rest0, JSON.stringify(h) + ' rest+' + (net.rest.length - rest0));
+      await o.ctx.close();
+    }
 
     // ── [9] 저장소 — SQL · 책 자료 ──
     console.log('\n[9] 저장소');
