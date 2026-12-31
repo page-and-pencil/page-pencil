@@ -1,5 +1,5 @@
 require('./_guard_assert');                 // 막음 장치 없이는 돌지 않는다
-// 청독과 섀도잉 (2026-12-30 feat/read-shadow · 질문 2026-12-31 feat/read-quiz · 섀도잉 2번씩 · 말하면 바로 녹음 2026-12-31 feat/shadow-auto) — 지어낸 묶음 · 지어낸 문장 · 지어낸 질문 · 코드로 만든 신호음만 쓴다.
+// 청독과 섀도잉 (2026-12-30 feat/read-shadow · 질문 2026-12-31 feat/read-quiz · 섀도잉 2번씩 · 말하면 바로 녹음 2026-12-31 feat/shadow-auto · 책 고르기 2026-12-31 feat/read-pick) — 지어낸 묶음 · 지어낸 문장 · 지어낸 질문 · 코드로 만든 신호음만 쓴다.
 // 서버 응답은 모두 가짜(표 · 서명 주소 · 음원). 책 문장 · 챕터 제목 · 음원 파일은 이 검사에도 없다.
 const path = require('path');
 const fs = require('fs');
@@ -30,7 +30,7 @@ const FILES = { 'tracks/a.wav': beep(2.2, 440), 'tracks/b.wav': beep(2.2, 523) }
 // 지어낸 묶음 — 챕터 4개, 파일 2개(파일마다 챕터 둘), 문장은 챕터마다 2개
 const PK = 'rs-pack-1';
 const PACK = {
-  key: PK, ver: 1, series: '지어낸 시리즈', no: 3, title: '지어낸 책',
+  key: PK, ver: 1, series: '지어낸 시리즈 나', no: 3, title: '지어낸 책',
   tracks: ['tracks/a.wav', 'tracks/b.wav'],
   ch: [
     { n: 1, title: '지어낸 첫 장', src: 'tracks/a.wav', a: 0, b: 1.0, sec: 300 },
@@ -65,6 +65,12 @@ PACKQ.qs.push({ id: 'bad1', c: 1, q: '', opts: ['a', 'b'], ans: 0 }, { id: 'bad2
   { id: 'bad3', c: 1, q: '지어낸 나쁜 줄', opts: ['a', 'b'], ans: 2 }, { id: 'bad4', c: 9, q: '지어낸 나쁜 줄', opts: ['a', 'b'], ans: 0 });
 // 메인(efba29d, 질문을 넣기 전)의 readshadow.js — qs 가 없는 묶음에서 그리는 것이 한 글자도 다르지 않은지 견준다
 const OLD_RS = execSync('git show efba29d:js/readshadow.js', { cwd: ROOT, encoding: 'utf8' });
+// 책 고르기(feat/read-pick) 앞의 main(d574f3d) — 한 권만 열린 학생에서 견준다
+const MAIN_RS = execSync('git show d574f3d:js/readshadow.js', { cwd: ROOT, encoding: 'utf8' });
+// 둘째 지어낸 묶음 — 이름이 앞선다(줄 세우면 맨 앞), 질문 없음, 챕터 5개
+const PK2 = 'rs-pack-2';
+const PACK2 = { key: PK2, ver: 1, series: '지어낸 시리즈 가', no: 1, title: '지어낸 다른 책', tracks: ['tracks/a.wav'],
+  ch: [1, 2, 3, 4, 5].map(n => ({ n, title: '지어낸 장 ' + n, src: 'tracks/a.wav', a: 0, b: 1.0, sec: 400 })), sents: [] };
 let MODE = 'ok';                 // 'ok' | 'missing'(표 없음 404)
 const net = { rest: [], writes: [], sign: 0, signPaths: [], media: 0, upload: 0, cloud: 0 };
 const dead = new Set();          // 끝난 서명 주소(token)
@@ -97,7 +103,7 @@ function serveStorage(route) {
     net.media++;
     const k = u.searchParams.get('token');
     if (dead.has(k)) return route.fulfill({ status: 400, contentType: 'application/json', body: '{"error":"InvalidJWT","message":"exp claim timestamp check failed"}' });
-    const body = FILES[p.replace(PK + '/', '')];
+    const body = FILES[p.replace(/^[^/]+\//, '')];
     if (!body) return route.fulfill({ status: 404, body: 'no' });
     const rg = /bytes=(\d+)-(\d*)/.exec(req.headers()['range'] || '');
     if (rg) {
@@ -979,6 +985,262 @@ function serveStorage(route) {
       ok("체험 모드 — 섀도잉 화면 없음 · getUserMedia 0번 · 요청 없음", h.gum === 0 && !h.open && net.rest.length === rest0, JSON.stringify(h) + ' rest+' + (net.rest.length - rest0));
       await o.ctx.close();
     }
+
+    // ── [12] 책 고르기 (feat/read-pick) — 지어낸 묶음 둘: '지어낸 시리즈 나 3권'(PK) · '지어낸 시리즈 가 1권'(PK2, 이름이 앞섬, 질문 없음) ──
+    console.log('\n[12] 책 고르기 — 한 권은 main 과 같다 · 읽던 책 · 고른 책 · 낡은 고르기 · 다 읽은 책 · 기록 · 선생님 표');
+    {
+      const y = shift(today, -1), y2 = shift(today, -2), y3 = shift(today, -3);
+      // (가) 한 권만 열린 학생 — main(d574f3d) 함수와 카드 · 첫 화면 · rsPlan · 저장되는 줄 · 선생님 표를 견준다 (기기에 낡은 고르기가 있어도)
+      D.read_packs = [{ id: PK, data: PACK }];
+      D.read_pack_access = [{ id: 'rs-s1|' + PK, sid: 'rs-s1', data: { pack: PK } }];
+      D.read_progress = [];
+      const o = await open({ role: 'student', sid: 'rs-s1' });
+      const cmp = await o.page.evaluate(async OLD => {
+        localStorage.setItem('pp_rs_pick', JSON.stringify({ 'rs-s1': { key: 'rs-pack-1', at: '2026-01-01' } }));
+        const old = new Function(OLD + '\n;return {card:_rsCardHtml, plan:rsPlan, label:rsLabel, home:c=>{_rsCur=c;_rsHome();return document.getElementById("rs-body").innerHTML;}, save:async(c,p)=>{_rsCur=c;return _rsSave(p);}};')();
+        const st = await _rsLoad('rs-s1');
+        const T0 = ppToday(), y = ppShiftDate(T0, -1), y2 = ppShiftDate(T0, -2);
+        const cases = [
+          [],
+          [{ id: 'a', date: y, pack: 'rs-pack-1', from: 1, to: 3, listen: true, shadow: false, shadowN: 0 }],
+          [{ id: 'a', date: y2, pack: 'rs-pack-1', from: 1, to: 2, listen: true, shadow: true, shadowN: 4 }, { id: 'rs-s1|' + T0 + '|rs-pack-1', date: T0, pack: 'rs-pack-1', from: 3, to: 3, listen: false, shadow: true, shadowN: 2 }],
+          [{ id: 'a', date: y, pack: 'rs-pack-1', from: 1, to: 3, listen: true, shadow: true, shadowN: 6 }],
+          [{ id: 'a', date: y, pack: 'rs-pack-1', from: 1, to: 4, listen: true, shadow: true, shadowN: 6 }],
+        ];
+        const keep = st.prog, diff = [];
+        const up = window.supaUpsert, rows = [];
+        window.supaUpsert = async (t, id, row) => { rows.push(t + ' ' + id + ' ' + JSON.stringify(row)); return true; };
+        await rsOpen('rs-s1');
+        for (let i = 0; i < cases.length; i++) {
+          st.prog = cases[i].map(x => Object.assign({}, x));
+          const oP = old.plan(st), nP = rsPlan(st);
+          if (JSON.stringify(oP) !== JSON.stringify(nP)) diff.push(i + ' plan');
+          if (old.card(st) !== _rsCardHtml(st)) diff.push(i + ' card');
+          if (/rs-books|rs-bk/.test(_rsCardHtml(st))) diff.push(i + ' books');
+          if (old.label(oP) !== rsLabel(nP)) diff.push(i + ' label');
+          const oh = old.home({ sid: 'rs-s1', st, P: oP });
+          _rsCur = { sid: 'rs-s1', st, P: nP }; _rsHome();
+          if (oh !== document.getElementById('rs-body').innerHTML) diff.push(i + ' home');
+          if (!oP.wait) {
+            rows.length = 0;
+            const s0 = st.prog.map(x => Object.assign({}, x));
+            await old.save({ sid: 'rs-s1', st, P: oP }, { listen: true });
+            st.prog = s0.map(x => Object.assign({}, x));
+            _rsCur = { sid: 'rs-s1', st, P: rsPlan(st) }; await _rsSave({ listen: true });
+            if (rows.length !== 2 || rows[0] !== rows[1] || /"bk"/.test(rows[1])) diff.push(i + ' save ' + rows.join(' / '));
+          }
+        }
+        window.supaUpsert = up; st.prog = keep; rsClose();
+        return { n: cases.length, diff };
+      }, MAIN_RS);
+      ok('한 권만 열린 학생 — rsPlan 결과 · 카드 · 범위 글 · 첫 화면 · 저장되는 줄이 main 함수와 한 글자도 같다 (책 단추 줄 없음 · bk 없음 · 기기의 고르기 무시)', cmp.diff.length === 0, JSON.stringify(cmp));
+      await o.ctx.close();
+      D.read_progress = [{ id: 'rs-s1|' + y + '|' + PK, sid: 'rs-s1', data: { date: y, pack: PK, no: 3, from: 1, to: 3, listen: true, shadow: true, shadowN: 6 } }];
+      const ot = await open({ role: 'teacher' }, { width: 1440, height: 900 });
+      const tt = await ot.page.evaluate(async OLD => {
+        const old = new Function(OLD + '\n;return {tlog:rsTeacherLog};')();
+        renderSpRdlog('rs-s1'); await new Promise(r => setTimeout(r, 700));
+        const a = (document.querySelector('#sp-rdlog .rs-tlog') || {}).outerHTML || '';
+        document.querySelector('#sp-rdlog .rs-tlog')?.remove();
+        await old.tlog('rs-s1');
+        const b = (document.querySelector('#sp-rdlog .rs-tlog') || {}).outerHTML || '';
+        return { same: !!a && a === b };
+      }, MAIN_RS);
+      ok('한 권만 열린 학생 — 선생님 표가 main 함수와 같다', tt.same, JSON.stringify(tt));
+      await ot.ctx.close();
+    }
+    // (나) 두 권 — 어느 책을 오늘 책으로 잡는가 (순수 계산)
+    D.read_packs = [{ id: PK, data: PACK }, { id: PK2, data: PACK2 }];
+    D.read_pack_access = [{ id: 'rs-s1|' + PK, sid: 'rs-s1', data: { pack: PK } }, { id: 'rs-s1|' + PK2, sid: 'rs-s1', data: { pack: PK2 } }];
+    D.read_progress = [];
+    {
+      const y = shift(today, -1), y2 = shift(today, -2), y3 = shift(today, -3);
+      const o = await open({ role: 'student', sid: 'rs-s1' });
+      const r2 = await o.page.evaluate(async ({ y, y2, y3, T0 }) => {
+        const st = await _rsLoad('rs-s1');
+        const keep = st.prog, out = {};
+        const R = (pack, from, to, date, extra) => Object.assign({ id: 'rs-s1|' + date + '|' + pack, date, pack, from, to, listen: true, shadow: true, shadowN: 6 }, extra || {});
+        out.order = st.packs.map(p => p.key).join(',');
+        st.prog = [R('rs-pack-1', 1, 2, y)];
+        let P = rsPlan(st, T0, null); out.reading = { key: P.pack.key, from: P.chs[0].n, multi: P.multi, label: rsLabel(P) };
+        st.prog = [];
+        P = rsPlan(st, T0, null); out.none = { key: P.pack.key, label: rsLabel(P) };
+        st.prog = [R('rs-pack-1', 1, 2, y)];
+        P = rsPlan(st, T0, { key: 'rs-pack-2', at: y3 }); out.stale = P.pack.key;
+        P = rsPlan(st, T0, { key: 'rs-pack-2', at: T0 }); out.fresh = { key: P.pack.key, from: P.chs[0].n };
+        P = rsPlan(st, T0, { key: 'rs-pack-2', at: y }); out.sameDay = P.pack.key;          // 고른 날 = 다른 책의 마지막 기록 날 — 앞서지 않으니 고른 책
+        st.prog = [R('rs-pack-1', 1, 2, y2), R('rs-pack-2', 1, 2, y2)];
+        P = rsPlan(st, T0, null); out.tie = P.pack.key;                                     // 날짜가 같으면 줄 세운 차례에서 앞선 책
+        st.prog = [R('rs-pack-2', 1, 5, y), R('rs-pack-1', 1, 1, y2)];
+        P = rsPlan(st, T0, { key: 'rs-pack-2', at: y2 }); out.pickedDone = { key: P.pack.key, from: P.chs[0].n, waitAfter: P.waitAfter };
+        st.prog = [R('rs-pack-2', 1, 5, y), R('rs-pack-1', 1, 4, y)];
+        P = rsPlan(st, T0, null); out.allDone = !!P.wait;
+        st.prog = [R('rs-pack-2', 1, 4, y), R('rs-pack-1', 1, 2, y2)];
+        P = rsPlan(st, T0, null); out.lastOther = { key: P.pack.key, last: P.last, waitAfter: P.waitAfter };
+        // 이번 주 동그라미 — 어느 책이든 그날 줄 하나가 다 되면
+        st.prog = [R('rs-pack-2', 1, 1, T0), R('rs-pack-1', 1, 1, y, { shadow: false })];
+        const W = rsWeek(st, T0); out.week = { t: W.on[W.days.indexOf(T0)], y: W.on[W.days.indexOf(y)] };
+        // 책 단추의 작은 글
+        st.prog = [R('rs-pack-1', 1, 2, y)];
+        out.subs = rsBookStates(st, T0).map(b => b.pack.key + ':' + b.sub + ':' + b.done).join('|');
+        st.prog = keep;
+        return out;
+      }, { y, y2, y3, T0: today });
+      ok("두 권은 줄 세우면 '가' 가 앞 (rs-pack-2, rs-pack-1)", r2.order === PK2 + ',' + PK, r2.order);
+      ok("두 권 · '나' 를 어제까지 읽던 학생 · 고르기 없음 — 오늘 책은 '나', 어제 다음(Ch.3)부터 · 범위 글 머리가 책 이름", r2.reading.key === PK && r2.reading.from === 3 && r2.reading.multi === true && /^지어낸 시리즈 나 3권 Ch\.3/.test(r2.reading.label), JSON.stringify(r2.reading));
+      ok("두 권 · 기록 없음 · 고르기 없음 — 줄 세운 맨 앞 책('가')", r2.none.key === PK2 && /^지어낸 시리즈 가 1권 Ch\.1/.test(r2.none.label), JSON.stringify(r2.none));
+      ok("낡은 고르기(3일 전에 '가', '나' 에 어제 기록) — 버리고 어제 읽던 '나'", r2.stale === PK, r2.stale);
+      ok("오늘 고른 '가' — '가' Ch.1 · 고른 날이 다른 책 마지막 기록 날과 같아도 고른 책", r2.fresh.key === PK2 && r2.fresh.from === 1 && r2.sameDay === PK2, JSON.stringify(r2));
+      ok('기록 날짜가 같으면 줄 세운 차례에서 앞선 책', r2.tie === PK2, r2.tie);
+      ok("고른 '가' 를 다 읽은 다음 날 — 남은 '나' 로 (Ch.2 부터)", r2.pickedDone.key === PK && r2.pickedDone.from === 2, JSON.stringify(r2.pickedDone));
+      ok("둘 다 다 읽으면 wait · 한 책의 마지막 범위는 다른 책이 남아 있으면 waitAfter 아님", r2.allDone && r2.lastOther.key === PK2 && r2.lastOther.last && !r2.lastOther.waitAfter, JSON.stringify(r2));
+      ok("이번 주 동그라미 — '가' 로 다 한 오늘이 켜진다 (섀도잉 안 한 어제는 꺼짐)", r2.week.t === true && r2.week.y === false, JSON.stringify(r2.week));
+      ok("책 단추 작은 글 — 'Ch.2까지 읽음' · '아직 안 읽음'", r2.subs === PK2 + ':아직 안 읽음:false|' + PK + ':Ch.2까지 읽음:false', r2.subs);
+      await o.ctx.close();
+    }
+    // (다) 화면 — 카드 단추 · 고르기 · 새로 열기 · 청독 기록 · 돌아가기 · 이어 듣기 자리
+    {
+      const y = shift(today, -1);
+      D.read_progress = [
+        { id: 'rs-s1|' + y + '|' + PK, sid: 'rs-s1', data: { date: y, pack: PK, no: 3, from: 1, to: 2, listen: true, shadow: true, shadowN: 4 } },
+        { id: 'rs-s1|' + today + '|' + PK, sid: 'rs-s1', data: { date: today, pack: PK, no: 3, from: 3, to: 3, listen: false, shadow: true, shadowN: 2 } },
+      ];
+      const naToday = JSON.stringify(D.read_progress[1]);
+      const o = await open({ role: 'student', sid: 'rs-s1' });
+      const pg = o.page;
+      const c1 = await pg.evaluate(async () => {
+        renderStudentHome('rs-s1'); await new Promise(r => setTimeout(r, 700));
+        const card = document.getElementById('rs-card');
+        const bks = [...card.querySelectorAll('.rs-bk')];
+        const out = { n: bks.length, pressed: bks.map(b => b.dataset.key + ':' + b.getAttribute('aria-pressed')).join(','), range: card.querySelector('.rs-range').textContent,
+          afterH: card.firstElementChild.className + '>' + (card.children[1] || {}).className, txt: bks.map(b => b.innerText.replace(/\s+/g, ' ')).join('|') };
+        bks.find(b => b.dataset.key === 'rs-pack-2').click();
+        await new Promise(r => setTimeout(r, 500));
+        const m = document.getElementById('m-rs');
+        const card2 = document.getElementById('rs-card');
+        out.range2 = card2.querySelector('.rs-range').textContent;
+        out.pressed2 = [...card2.querySelectorAll('.rs-bk')].map(b => b.dataset.key + ':' + b.getAttribute('aria-pressed')).join(',');
+        out.modal = !!(m && m.style.display !== 'none' && getComputedStyle(m).display !== 'none');
+        out.pick = localStorage.getItem('pp_rs_pick');
+        return out;
+      });
+      ok("책 단추가 둘 · '청독과 섀도잉' 제목 바로 아래 · 지금 책('나')만 aria-pressed true · 글은 책 이름과 작은 글", c1.n === 2 && c1.pressed === PK2 + ':false,' + PK + ':true' && c1.afterH === 'rs-h>rs-books' && /^지어낸 시리즈 나 3권 Ch\.3,/.test(c1.range) && /지어낸 시리즈 가 1권 아직 안 읽음/.test(c1.txt) && /지어낸 시리즈 나 3권 Ch\.2까지 읽음/.test(c1.txt), JSON.stringify(c1));
+      ok("'가' 를 누르면 — 카드 범위 글이 '지어낸 시리즈 가 1권 Ch.1…' · 눌린 단추가 '가' · 전체 화면은 열리지 않는다 · 기기에 기억", /^지어낸 시리즈 가 1권 Ch\.1/.test(c1.range2) && c1.pressed2 === PK2 + ':true,' + PK + ':false' && !c1.modal && JSON.parse(c1.pick)['rs-s1'].key === PK2 && JSON.parse(c1.pick)['rs-s1'].at === today, JSON.stringify(c1));
+      const rest0 = net.rest.length, w0 = net.writes.length;   // 다시 열기 전부터 센다
+      await pg.reload({ waitUntil: 'domcontentloaded' });
+      await pg.waitForFunction(() => { try { return (_cache.students || []).length > 0 && typeof rsOpen === 'function'; } catch (e) { return false; } }, null, { timeout: 90000 }); await wait(1200);
+      const c2 = await pg.evaluate(async () => {
+        renderStudentHome('rs-s1'); await new Promise(r => setTimeout(r, 700));
+        const out = { range: document.querySelector('#rs-card .rs-range').textContent };
+        // '나' 에서 이어 듣기 자리를 만든 뒤 — 책을 바꿔도 그 자리는 '나' 의 것으로 남는다
+        localStorage.setItem('pp_rs_pick', JSON.stringify({ 'rs-s1': { key: 'rs-pack-1', at: ppToday() } }));
+        await rsOpen('rs-s1'); rsListen(); _rsL.started = true; _rsL.lastT = 0.4; rsBackHome();
+        out.pos0 = JSON.parse(localStorage.getItem('pp_rs_pos') || 'null');
+        out.home0 = document.getElementById('rs-body').firstElementChild.className;
+        await rsPickBook('rs-pack-2');
+        out.msub = document.getElementById('rs-msub').textContent;
+        out.homeRange = document.querySelector('#rs-body .rs-range').textContent;
+        out.homePressed = [...document.querySelectorAll('#rs-body .rs-bk')].map(b => b.dataset.key + ':' + b.getAttribute('aria-pressed')).join(',');
+        out.pos1 = JSON.parse(localStorage.getItem('pp_rs_pos') || 'null');
+        rsListen(); out.resume = _rsL.started; out.lKey = _rsL.key;
+        out.noBooksInListen = !document.querySelector('#rs-body .rs-books');
+        await _rsFinishListen(); await new Promise(r => setTimeout(r, 300));
+        out.pos2 = JSON.parse(localStorage.getItem('pp_rs_pos') || 'null');
+        rsBackHome();
+        out.after = document.querySelector('#rs-body .rs-range').textContent;
+        await rsPickBook('rs-pack-1');
+        out.back = document.querySelector('#rs-body .rs-range').textContent;
+        out.backPill = _rsCur.P.locked + ':' + _rsCur.P.shadowN + ':' + _rsCur.P.chs.map(c => c.n).join(',');
+        rsClose(); await new Promise(r => setTimeout(r, 400));
+        out.card = document.querySelector('#rs-card .rs-range').textContent;
+        return out;
+      });
+      const wp = net.writes.slice(w0).filter(x => /^read_progress /.test(x));
+      const rq = net.rest.slice(rest0).filter(x => /^GET read_/.test(x));
+      ok("새로 열어도 '가' (기기에 기억한 고르기)", /^지어낸 시리즈 가 1권 Ch\.1/.test(c2.range), c2.range);
+      ok("첫 화면 맨 위에 책 단추 줄 · '가' 를 누르면 첫 화면 범위 글 · 위 작은 글 · 눌린 단추가 '가' 로", c2.home0 === 'rs-books' && /^지어낸 시리즈 가 1권 Ch\.1/.test(c2.homeRange) && /^지어낸 시리즈 가 1권 Ch\.1/.test(c2.msub) && c2.homePressed === PK2 + ':true,' + PK + ':false', JSON.stringify(c2).slice(0, 400));
+      ok("이어 듣기 자리 — '나' 에서 만든 자리가 책을 바꿔도 '나' 의 것 · '가' 청독은 처음부터 · '가' 를 끝내도 '나' 의 자리는 남는다 · 재생 화면에는 책 단추 없음",
+        c2.pos0 && c2.pos0.key === PK && c2.pos1 && c2.pos1.key === PK && c2.pos1.t === c2.pos0.t && c2.resume === false && c2.lKey === PK2 && c2.pos2 && c2.pos2.key === PK && c2.noBooksInListen, JSON.stringify({ p0: c2.pos0, p1: c2.pos1, p2: c2.pos2, r: c2.resume }));
+      const naNow = JSON.stringify(D.read_progress.find(x => x.id === 'rs-s1|' + today + '|' + PK));
+      ok("'가' 로 청독을 끝내면 — read_progress 쓰기 하나('가' 의 줄 · bk '지어낸 시리즈 가 1권') · '나' 의 오늘 줄은 그대로", wp.length === 1 && /"pack":"rs-pack-2"/.test(wp[0]) && /"bk":"지어낸 시리즈 가 1권"/.test(wp[0]) && /"listen":true/.test(wp[0]) && naNow === naToday, JSON.stringify(wp) + ' 나=' + naNow);
+      ok("같은 날 '나' 로 돌아가면 — '나' 의 오늘 줄 범위(Ch.3 · 섀도잉 2문장) 그대로 · 카드도 '나'", /^지어낸 시리즈 나 3권 Ch\.3,/.test(c2.back) && c2.backPill === 'true:2:3' && /^지어낸 시리즈 나 3권 Ch\.3,/.test(c2.card), JSON.stringify({ b: c2.back, p: c2.backPill, c: c2.card }));
+      ok('조회 — 다시 열어도 read_pack_access · read_packs · read_progress 한 번씩', rq.length === 3 && rq.filter(x => /read_pack_access/.test(x)).length === 1 && rq.filter(x => /read_packs/.test(x)).length === 1 && rq.filter(x => /read_progress/.test(x)).length === 1, JSON.stringify(rq));
+      // 다 읽은 책 — 흐리고 눌러도 바뀌지 않는다
+      const c3 = await pg.evaluate(async y => {
+        const st = await _rsLoad('rs-s1');
+        st.prog = [{ id: 'x1', date: y, pack: 'rs-pack-2', from: 1, to: 5, listen: true, shadow: true, shadowN: 6 }, { id: 'x2', date: y, pack: 'rs-pack-1', from: 1, to: 2, listen: true, shadow: true, shadowN: 6 }];
+        localStorage.removeItem('pp_rs_pick');
+        renderStudentHome('rs-s1'); await new Promise(r => setTimeout(r, 600));
+        const b = document.querySelector('#rs-card .rs-bk[data-key="rs-pack-2"]');
+        const out = { dim: b.classList.contains('rs-dim'), dis: b.getAttribute('aria-disabled'), txt: b.innerText.replace(/\s+/g, ' ') };
+        b.click(); await new Promise(r => setTimeout(r, 400));
+        out.pick = localStorage.getItem('pp_rs_pick');
+        out.range = document.querySelector('#rs-card .rs-range').textContent;
+        const m = document.getElementById('m-rs'); out.modal = !!(m && m.style.display !== 'none' && getComputedStyle(m).display !== 'none');
+        st.prog.push({ id: 'x3', date: y, pack: 'rs-pack-1', from: 3, to: 4, listen: true, shadow: true, shadowN: 6 });
+        renderStudentHome('rs-s1'); await new Promise(r => setTimeout(r, 600));
+        out.wait = document.getElementById('rs-card').innerText.replace(/\s+/g, ' ');
+        out.waitBk = document.querySelectorAll('#rs-card .rs-bk.rs-dim').length;
+        return out;
+      }, y);
+      ok("다 읽은 책 — 흐리고(aria-disabled) '다 읽었어요' · 눌러도 고르기 · 카드 · 전체 화면이 바뀌지 않는다", c3.dim && c3.dis === 'true' && /다 읽었어요/.test(c3.txt) && c3.pick === null && /^지어낸 시리즈 나 3권 Ch\.3/.test(c3.range) && !c3.modal, JSON.stringify(c3));
+      ok("둘 다 다 읽으면 '다음 책을 기다리는 중이에요' (책 단추는 둘 다 흐림)", /다음 책을 기다리는 중이에요/.test(c3.wait) && c3.waitBk === 2, c3.wait);
+      // 체험 모드 — 카드 없음, 요청 없음, 고르기 무시
+      const r0 = net.rest.length;
+      const sb = await pg.evaluate(async () => {
+        const o = window.ppSandbox; window.ppSandbox = () => true;
+        document.getElementById('rs-card')?.remove();
+        renderStudentHome('rs-s1'); await new Promise(r => setTimeout(r, 500));
+        await rsPickBook('rs-pack-2');
+        const out = { card: !!document.getElementById('rs-card'), pick: localStorage.getItem('pp_rs_pick') };
+        window.ppSandbox = o; return out;
+      });
+      ok('체험 모드 — 카드 없음 · 요청 없음 · 고르기도 남지 않는다', !sb.card && sb.pick === null && net.rest.slice(r0).filter(x => / read_/.test(x)).length === 0, JSON.stringify(sb));
+      await o.ctx.close();
+    }
+    // (라) 선생님 표 · 새 기능 줄
+    {
+      const y = shift(today, -1);
+      D.read_progress = [
+        { id: 'rs-s1|' + today + '|' + PK2, sid: 'rs-s1', data: { date: today, pack: PK2, no: 1, bk: '지어낸 시리즈 가 1권', from: 1, to: 2, listen: true, shadow: false, shadowN: 0 } },
+        { id: 'rs-s1|' + y + '|' + PK, sid: 'rs-s1', data: { date: y, pack: PK, no: 3, from: 1, to: 2, listen: true, shadow: true, shadowN: 6 } },
+      ];
+      const o = await open({ role: 'teacher' }, { width: 1440, height: 900 });
+      const t = await o.page.evaluate(async () => {
+        renderSpRdlog('rs-s1'); await new Promise(r => setTimeout(r, 700));
+        const box = document.querySelector('#sp-rdlog .rs-tlog');
+        return { txt: box ? box.innerText.replace(/\s+/g, ' ') : '', wn: PP_WHATSNEW.filter(x => x && x.title === RS_PK_WHATSNEW.title).length, where: (PP_WHATSNEW.find(x => x && x.title === RS_PK_WHATSNEW.title) || {}).where };
+      });
+      ok("선생님 표 — bk 가 있는 줄은 '지어낸 시리즈 가 1권 Ch.1~2', 없는 줄은 '3권 Ch.1~2'", /지어낸 시리즈 가 1권 Ch\.1~2/.test(t.txt) && /3권 Ch\.1~2/.test(t.txt) && !/지어낸 시리즈 나/.test(t.txt), t.txt);
+      ok("새 기능 줄 — 표가 답하면 '책이 두 권 이상 …' 한 줄 (학생 화면 → 오늘)", t.wn === 1 && t.where === '학생 화면 → 오늘', JSON.stringify(t));
+      await o.ctx.close();
+      MODE = 'missing';
+      const o2 = await open({ role: 'teacher' }, { width: 1440, height: 900 });
+      const t2 = await o2.page.evaluate(async () => { renderSpRdlog('rs-s1'); await new Promise(r => setTimeout(r, 600)); return PP_WHATSNEW.filter(x => x && x.title === RS_PK_WHATSNEW.title).length; });
+      ok('표가 없는 서버 — 새 기능 줄 없음', t2 === 0, String(t2));
+      await o2.ctx.close();
+      MODE = 'ok';
+    }
+    // (마) 320 · 390 · 1440 — 카드와 첫 화면 가로 넘침 0 · 44px 미만 책 단추 0
+    D.read_progress = [];
+    for (const w of [320, 390, 1440]) {
+      const o = await open({ role: 'student', sid: 'rs-s1' }, { width: w, height: 800 });
+      const m = await o.page.evaluate(async w => {
+        renderStudentHome('rs-s1'); await new Promise(r => setTimeout(r, 600));
+        const over = sel => { const el = document.querySelector(sel); if (!el) return 'none'; const bad = [...el.querySelectorAll('*')].filter(x => { const r = x.getBoundingClientRect(); return r.width && (r.right > window.innerWidth + 1 || r.left < -1); }); return bad.length ? bad.slice(0, 3).map(x => x.className || x.tagName).join(',') : ''; };
+        const small = sel => [...document.querySelectorAll(sel + ' .rs-bk')].filter(x => x.getBoundingClientRect().height < 44).map(x => Math.round(x.getBoundingClientRect().height));
+        const cut = sel => [...document.querySelectorAll(sel + ' .rs-bkn')].filter(x => x.scrollWidth > x.clientWidth + 1).length;
+        const res = { card: over('#rs-card'), cardBk: document.querySelectorAll('#rs-card .rs-bk').length, small: small('#rs-card'), cut: cut('#rs-card'), docW: document.documentElement.scrollWidth <= w + 1 };
+        await rsOpen('rs-s1'); await new Promise(r => setTimeout(r, 200));
+        res.home = over('#m-rs .mdl'); res.homeBk = document.querySelectorAll('#rs-body .rs-bk').length; res.small = res.small.concat(small('#rs-body')); res.cut += cut('#rs-body');
+        rsClose(); return res;
+      }, w);
+      ok(w + 'px — 책 단추가 있는 카드 · 첫 화면이 넘치지 않는다 · 책 단추 44px 이상 · 책 이름이 잘리지 않는다', m.card === '' && m.home === '' && m.cardBk === 2 && m.homeBk === 2 && !m.small.length && !m.cut && m.docW, JSON.stringify(m));
+      await o.ctx.close();
+    }
+    D.read_packs = [{ id: PK, data: PACK }];
+    D.read_pack_access = [{ id: 'rs-s1|' + PK, sid: 'rs-s1', data: { pack: PK } }];
+    D.read_progress = [];
 
     // ── [9] 저장소 — SQL · 책 자료 ──
     console.log('\n[9] 저장소');
